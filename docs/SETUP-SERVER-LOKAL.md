@@ -1,6 +1,6 @@
 # Setup Zoku di server lokal sampai installer Windows tersedia
 
-Panduan ini memakai [installer server dari GitHub Releases](https://github.com/KazokuCommunity/app/releases/tag/server-v0.0.2), server Linux AMD64, dan Docker Compose v2. Paket berisi installer server, website, panel, API, worker, migrator, CLI, dan migrasi. Installer Windows dibangun terpisah setelah alamat API dan penyimpanan tetap.
+Panduan ini memakai [installer server dari GitHub Releases](https://github.com/KazokuCommunity/app/releases/tag/server-v0.0.3), server Linux AMD64, dan Docker Compose v2. Paket berisi installer server, website, panel, API, worker, migrator, CLI, dan migrasi. Installer Windows dibangun terpisah setelah alamat API dan penyimpanan tetap.
 
 Siapkan juga **curl**, **jq**, **openssl**, dan **sha256sum** di server. Jalankan perintah Compose dari akun operator yang sudah punya akses ke Docker.
 
@@ -11,16 +11,16 @@ Website, Panel, dan Service dapat berjalan pada satu host Linux. Arahkan domain 
 Jalankan langsung di terminal server:
 
 ~~~bash
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.0.2/install.sh | bash
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.0.3/install.sh | bash
 ~~~
 
 Untuk menyimpan konfigurasi tanpa menyalakan layanan, gunakan:
 
 ~~~bash
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.0.2/install.sh | bash -s -- --configure-only
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.0.3/install.sh | bash -s -- --configure-only
 ~~~
 
-Paket disimpan di **~/.local/share/zoku-server/server-v0.0.2** untuk akun biasa, atau **/opt/zoku/server-v0.0.2** jika installer dijalankan sebagai root. Masuk ke direktori paket yang tercetak sebelum menjalankan perintah operator di bawah. Jika lebih suka mengunduh dan mengekstrak paket sendiri, gunakan kedua aset arsip dan checksum dari rilis yang sama:
+Paket disimpan di **~/.local/share/zoku-server/server-v0.0.3** untuk akun biasa, atau **/opt/zoku/server-v0.0.3** jika installer dijalankan sebagai root. Masuk ke direktori paket yang tercetak sebelum menjalankan perintah operator di bawah. Jika lebih suka mengunduh dan mengekstrak paket sendiri, gunakan kedua aset arsip dan checksum dari rilis yang sama:
 
 ~~~sh
 sha256sum -c zoku-server-linux-amd64.tar.gz.sha256

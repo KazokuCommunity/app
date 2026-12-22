@@ -23,7 +23,7 @@ main() {
   [[ $tag =~ ^server-v[0-9]+\.[0-9]+\.[0-9]+$ && $checksum =~ ^[0-9a-f]{64}$ ]] ||
     die 'Gunakan install.sh yang tersedia pada GitHub Releases.'
 
-  local base target tmp
+  local base target tmp digest
   if (( EUID == 0 )); then
     base=/opt/zoku
   else
@@ -43,13 +43,13 @@ main() {
     if command -v curl >/dev/null; then
       curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 -o "$tmp/$asset" "$url"
     elif command -v wget >/dev/null; then
-      wget --https-only -q -O "$tmp/$asset" "$url"
+      wget -q -O "$tmp/$asset" "$url"
     else
       die 'curl atau wget diperlukan.'
     fi
 
-    (cd "$tmp" && printf '%s  %s\n' "$checksum" "$asset" | sha256sum --check --status) ||
-      die 'Checksum paket tidak cocok.'
+    digest=$(cd "$tmp" && sha256sum "$asset") || die 'Gagal menghitung SHA-256 paket.'
+    [[ ${digest%%[[:space:]]*} == "$checksum" ]] || die 'Checksum paket tidak cocok.'
     mkdir "$tmp/paket"
     (umask 022; tar -xzf "$tmp/$asset" --no-same-owner --no-same-permissions -C "$tmp/paket")
     [[ -f $tmp/paket/install.sh ]] || die 'Paket tidak berisi installer.'

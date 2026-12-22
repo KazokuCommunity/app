@@ -50,6 +50,47 @@ jobs:
             ops/installer/server-bootstrap.sh > out/install.sh
           bash -n out/install.sh
           bash out/install.sh --help
+      - name: Uji installer dengan BusyBox
+        shell: bash
+        run: |
+          set -eu
+          docker run --rm -i -e SERVER_TAG -v "$PWD/out:/assets:ro" alpine:3.22 sh -es <<'EOF'
+          apk add --no-cache bash
+          mkdir /tmp/mock
+          cat > /tmp/mock/curl <<'MOCK'
+          #!/bin/sh
+          while [ "$#" -gt 0 ]; do
+            if [ "$1" = -o ]; then
+              if [ "${CORRUPT_ASSET:-0}" = 1 ]; then
+                printf 'corrupt' > "$2"
+              else
+                cp /assets/zoku-server-linux-amd64.tar.gz "$2"
+              fi
+              exit
+            fi
+            shift
+          done
+          exit 1
+          MOCK
+          chmod +x /tmp/mock/curl
+          export PATH="/tmp/mock:$PATH"
+          if CORRUPT_ASSET=1 bash /assets/install.sh --configure-only > /tmp/corrupt.log 2>&1; then
+            exit 1
+          fi
+          grep -F 'Checksum paket tidak cocok.' /tmp/corrupt.log
+          test ! -d "/opt/zoku/$SERVER_TAG"
+          if bash /assets/install.sh --configure-only > /tmp/download.log 2>&1; then
+            exit 1
+          fi
+          cat /tmp/download.log
+          grep -F 'Terminal interaktif diperlukan.' /tmp/download.log
+          test -x "/opt/zoku/$SERVER_TAG/ops/build/bin/zokuservice"
+          printf '%s\n' y y y example.net '' '' \
+            'postgres://zoku:fixture@127.0.0.1:55432/zoku' 'objects.example.net' \
+            '' fixture-access fixture-secret n y |
+            bash "/opt/zoku/$SERVER_TAG/install.sh" --configure-only
+          grep -F "API_HOST='api.example.net'" "$HOME/.config/zoku-install/compose.env"
+          EOF
       - name: Terbitkan aset installer server
         shell: bash
         env:
