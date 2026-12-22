@@ -12,7 +12,7 @@ case "$mode" in
     printf 'Pemakaian: bash uninstall.sh [--yes]\nHapus container dan paket server, lalu simpan konfigurasi, volume, dan data.\n'
     exit 0 ;;
   uninstall) (( $# <= 1 )) || die 'Opsi uninstall tidak valid.' ;;
-  update) (( $# == 2 )) || die 'Gunakan update.sh dari aset GitHub Release.' ;;
+  update) [[ $# == 2 || ( $# == 3 && $3 == --smtp ) ]] || die 'Gunakan update.sh dari aset GitHub Release.' ;;
   *) die 'Opsi tidak dikenal.' ;;
 esac
 
@@ -80,9 +80,60 @@ start_services() {
   compose "$root" up -d --force-recreate edge && container_ready "$root" edge
 }
 
+configure_smtp() (
+  local root=$1 api_env sender password backup draft changed=0
+  api_env=$(sed -n 's/^API_ENV=//p' "$config/compose.env")
+  case "$api_env" in
+    \'*\') api_env=${api_env:1:-1} ;;
+    \"*\") api_env=${api_env:1:-1} ;;
+  esac
+  [[ $api_env == /* && $api_env != *$'\n'* && -f $api_env && ! -L $api_env ]] ||
+    die 'Berkas API_ENV tidak ditemukan. Periksa compose.env.'
+
+  printf 'Email Gmail atau Google Workspace pengirim: ' >&2
+  IFS= read -r sender || die 'Pengaturan SMTP dihentikan.'
+  [[ $sender =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || die 'Alamat email pengirim tidak valid.'
+  printf 'Gmail App Password: ' >&2
+  IFS= read -rs password || die 'Pengaturan SMTP dihentikan.'
+  printf '\n' >&2
+  password=${password// /}
+  [[ -n $password && $password != *$'\r'* ]] || die 'App Password wajib diisi.'
+
+  backup=$(mktemp "${api_env}.backup.XXXXXXXX")
+  draft=
+  trap 'if (( changed )); then
+    if mv -f -- "$backup" "$api_env"; then
+      compose "$root" up -d --no-deps --force-recreate api >/dev/null 2>&1 ||
+        printf "Zoku: konfigurasi dipulihkan. Jalankan ulang API.\n" >&2
+    else
+      printf "Zoku: konfigurasi cadangan tersimpan di %s.\n" "$backup" >&2
+    fi
+  else
+    rm -f -- "$backup"
+  fi
+  if [[ -n $draft ]]; then rm -f -- "$draft"; fi' EXIT
+  cp -- "$api_env" "$backup"
+  draft=$(mktemp "${api_env}.smtp.XXXXXXXX")
+  awk '!/^[[:space:]]*(export[[:space:]]+)?SMTP_(USERNAME|APP_PASSWORD)[[:space:]]*=/' "$api_env" > "$draft"
+  printf "SMTP_USERNAME='%s'\nSMTP_APP_PASSWORD='%s'\n" "${sender//\'/\\\'}" "${password//\'/\\\'}" >> "$draft"
+  unset sender password
+  mv -f -- "$draft" "$api_env"
+  changed=1
+  if ! compose "$root" up -d --no-deps --force-recreate api >/dev/null 2>&1 ||
+     ! wait_api ||
+     ! compose "$root" exec -T api sh -c 'test -n "$SMTP_USERNAME" && test -n "$SMTP_APP_PASSWORD"' >/dev/null 2>&1; then
+    die 'SMTP belum terbaca oleh API. Konfigurasi sebelumnya akan dipulihkan.'
+  fi
+  changed=0
+  printf 'Konfigurasi SMTP terbaca oleh API. Uji kirim email melalui pendaftaran atau pemulihan kata sandi.\n'
+)
+
 read -r website panel service < "$config/components"
 [[ $website =~ ^[01]$ && $panel =~ ^[01]$ && $service =~ ^[01]$ ]] || die 'Pilihan komponen tidak valid.'
 (( website || panel || service )) || die 'Tidak ada komponen terpilih.'
+if [[ ${3:-} == --smtp ]] && (( ! service )); then
+  die 'SMTP hanya bisa diatur pada instalasi ZokuService.'
+fi
 docker compose version >/dev/null || die 'Docker Compose v2 diperlukan.'
 if [[ $mode == uninstall && $confirm == 1 ]]; then
   old=$(<"$config/install-root")
@@ -116,6 +167,7 @@ fi
 target=$(cd -- "$2" && pwd -P)
 managed_package "$target" || die 'Paket update tidak valid.'
 if [[ $old == "$target" ]]; then
+  if [[ ${3:-} == --smtp ]]; then configure_smtp "$target"; exit 0; fi
   if ! start_services "$target"; then die 'Layanan tidak siap. Periksa log Docker Compose.'; fi
   printf 'Paket %s aktif.\n' "${target##*/}"
   exit 0
@@ -157,3 +209,4 @@ if (( previous )); then
   rm -r -- "$old"
 fi
 printf 'Update ke %s selesai. Paket lama dibersihkan.\n' "${target##*/}"
+if [[ ${3:-} == --smtp ]]; then configure_smtp "$target"; fi

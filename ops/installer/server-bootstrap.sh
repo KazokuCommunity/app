@@ -14,23 +14,30 @@ main() {
   case "${1:-}" in
     -h|--help)
       if [[ $mode == update ]]; then
-        printf 'Update paket server Zoku ke %s. Gunakan akun yang memasang Zoku.\n' "$tag"
+        printf 'Update paket server Zoku ke %s. Gunakan akun yang memasang Zoku.\nOpsi: --smtp untuk mengatur email ZokuAccount.\n' "$tag"
       else
         printf 'Installer server Zoku untuk Linux AMD64.\nOpsi: --configure-only untuk menyimpan konfigurasi tanpa menjalankan Docker.\n'
       fi
       return
       ;;
-    ''|--configure-only) ;;
-    *) die 'Opsi yang tersedia: --configure-only, --help.' ;;
+    ''|--configure-only|--smtp) ;;
+    *) die 'Opsi tidak dikenal. Gunakan --help.' ;;
   esac
   (( $# <= 1 )) || die 'Gunakan maksimal satu opsi.'
   [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Paket ini memerlukan Linux AMD64.'
   [[ $tag =~ ^server-v[0-9]+\.[0-9]+\.[0-9]+$ && $checksum =~ ^[0-9a-f]{64}$ ]] ||
     die 'Gunakan install.sh yang tersedia pada GitHub Releases.'
   if [[ $mode == update ]]; then
-    (( $# == 0 )) || die 'update.sh tidak menerima opsi.'
+    [[ ${1:-} == '' || $1 == --smtp ]] || die 'Opsi update yang tersedia: --smtp, --help.'
     local config=${ZOKU_INSTALL_CONFIG_DIR:-"${XDG_CONFIG_HOME:-"$HOME/.config"}/zoku-install"}
     [[ -f $config/install-root ]] || die 'Instalasi Zoku tidak ditemukan.'
+    if [[ ${1:-} == --smtp && ! -t 0 ]]; then
+      if ! { exec 3</dev/tty; } 2>/dev/null; then
+        die 'Pengaturan SMTP memerlukan terminal interaktif.'
+      fi
+    fi
+  else
+    [[ ${1:-} != --smtp ]] || die 'Gunakan --smtp dengan update.sh.'
   fi
 
   local base target tmp digest
@@ -72,7 +79,10 @@ main() {
 
   printf 'Paket Zoku tersedia di %s.\n' "$target"
   if [[ $mode == update ]]; then
-    exec bash "$target/ops/installer/server-maintenance.sh" update "$target"
+    if [[ ${1:-} == --smtp && ! -t 0 ]]; then
+      exec bash "$target/ops/installer/server-maintenance.sh" update "$target" --smtp <&3 3<&-
+    fi
+    exec bash "$target/ops/installer/server-maintenance.sh" update "$target" "$@"
   fi
   if [[ -t 0 ]]; then
     exec bash "$target/install.sh" "$@"

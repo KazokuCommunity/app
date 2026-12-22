@@ -55,6 +55,8 @@ jobs:
           cp ops/installer/server-maintenance.sh out/uninstall.sh
           bash -n out/install.sh
           bash out/install.sh --help
+          bash -n out/update.sh
+          bash out/update.sh --help | grep -F -- --smtp
       - name: Uji installer dengan BusyBox
         shell: bash
         run: |
@@ -87,6 +89,7 @@ jobs:
             'compose version') exit 0 ;;
             inspect*) printf 'running\n' ;;
             *' ps -q '*) printf 'fixture-container\n' ;;
+            *' exec -T api '*) test "${ZOKU_FIXTURE_SMTP_UNREAD:-0}" = 0 ;;
             *' up '*)
               if [ "${ZOKU_FIXTURE_FAILURE:-0}" = 1 ] && printf '%s\n' "$*" | grep -Fq "/$SERVER_TAG/"; then
                 exit 1
@@ -131,6 +134,23 @@ jobs:
           test "$(cat "$c/install-root")" = "$target"
           grep -F '# Fixture Cloudflare Tunnel' "$c/Caddyfile"
           test "$(cat "$c/storage/fixture")" = fixture
+          cp "$c/api.env" "$c/api-custom.env"
+          printf "\nexport SMTP_USERNAME='old@example.net'\nSMTP_APP_PASSWORD='old-fixture'\n" >> "$c/api-custom.env"
+          sed -i 's@/api.env@/api-custom.env@' "$c/compose.env"
+          cp "$c/api-custom.env" /tmp/api.before
+          if printf '%s\n' smtp@example.net 'smtp-fixture-secret' |
+            ZOKU_FIXTURE_SMTP_UNREAD=1 bash "$target/ops/installer/server-maintenance.sh" update "$target" --smtp > /tmp/smtp.log 2>&1; then
+            exit 1
+          fi
+          cmp /tmp/api.before "$c/api-custom.env"
+          printf '%s\n' smtp@example.net 'smtp-fixture-secret' |
+            bash "$target/ops/installer/server-maintenance.sh" update "$target" --smtp >> /tmp/smtp.log 2>&1
+          ! grep -Fq 'smtp-fixture-secret' /tmp/smtp.log
+          grep -Fq 'Konfigurasi SMTP terbaca oleh API' /tmp/smtp.log
+          grep -Fq "SMTP_USERNAME='smtp@example.net'" "$c/api-custom.env"
+          test "$(grep -c 'SMTP_USERNAME=' "$c/api-custom.env")" = 1
+          ! grep -q '^SMTP_' "$c/api.env"
+          test "$(stat -c '%a' "$c/api-custom.env")" = 600
           bash /assets/uninstall.sh --yes
           test ! -e "$target"
           test "$(cat "$c/storage/fixture")" = fixture
