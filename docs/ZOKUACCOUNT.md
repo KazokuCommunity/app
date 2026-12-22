@@ -36,7 +36,7 @@ Terapkan migrasi 007 sebelum menggunakan tab **ZokuAccount**. Cari akun berdasar
 - Cabut seluruh sesi, kirim tautan reset kata sandi ke email terverifikasi, atau kirim tautan pemasangan MFA pertama bagi staf. Staff membuka tautan dan membuktikan kata sandinya sebelum menerima kunci autentikator. Panel admin tidak menampilkan kata sandi atau kunci MFA milik akun lain.
 - Perubahan akun mencatat alasan dan memerlukan sesi staf yang dibuat dalam lima menit terakhir. Jika sudah kedaluwarsa, masuk kembali. Pengiriman undangan dan tautan memerlukan SMTP aktif.
 
-Pemain tetap dapat mendaftar, memverifikasi email, dan meminta reset dari website. Panel menangani pengelolaan oleh admin. Penggantian email yang sudah terverifikasi dan penghapusan permanen akun belum tersedia.
+Pemain dapat mendaftar, memverifikasi email, dan meminta reset dari Website. Untuk menghapus akun, admin memilih **Hapus akun**, mengisi alasan, lalu mengetik **HAPUS**. Penghapusan mencabut sesi dan Support serta menghapus kredensial dan alamat email. Riwayat audit dan rilis tetap tersimpan dengan ID akun yang sudah dianonimkan. Admin tidak dapat menghapus akun yang sedang dipakai. Penggantian alamat email yang sudah terverifikasi belum tersedia.
 
 ## SMTP Gmail
 

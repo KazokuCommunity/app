@@ -110,6 +110,14 @@ func changeAccount(ctx context.Context, tx pgx.Tx, p principal, id, match, actio
 		return accountChange{id: id, action: "account.invited", status: 201, revision: 1, emailPurpose: "invite", emailAddress: email}, err
 	}
 
+	if action == "delete" {
+		if id == p.ID {
+			return reject(409)
+		}
+		if _, err = tx.Exec(ctx, "SELECT revision FROM operations FOR UPDATE"); err != nil {
+			return accountChange{}, err
+		}
+	}
 	var email string
 	var verified, pending, mfa bool
 	err = tx.QueryRow(ctx, `SELECT COALESCE(email,''),email_verified_at IS NOT NULL,invite_pending,totp_key IS NOT NULL
@@ -129,6 +137,26 @@ func changeAccount(ctx context.Context, tx pgx.Tx, p principal, id, match, actio
 	}
 	res := accountChange{id: id, revision: revision + 1, status: 200}
 	switch action {
+	case "delete":
+		if err = revokeAllSessions(ctx, tx, id); err != nil {
+			return accountChange{}, err
+		}
+		if _, err = tx.Exec(ctx, "DELETE FROM account_roles WHERE account_id=$1", id); err != nil {
+			return accountChange{}, err
+		}
+		if _, err = tx.Exec(ctx, "DELETE FROM local_credentials WHERE account_id=$1", id); err != nil {
+			return accountChange{}, err
+		}
+		if _, err = tx.Exec(ctx, `WITH revoked AS (
+ UPDATE support_grants SET revoked_at=now() WHERE account_id=$1 AND revoked_at IS NULL RETURNING id
+) UPDATE operations SET revision=revision+1 WHERE EXISTS(SELECT FROM revoked)`, id); err != nil {
+			return accountChange{}, err
+		}
+		// Keep the anonymized ID so audit and published releases retain their references.
+		_, err = tx.Exec(ctx, `UPDATE accounts SET issuer='zoku:deleted',subject=id::text,
+display_name='Akun dihapus',active=false,revision=$2 WHERE id=$1`, id, res.revision)
+		res.action = "account.deleted"
+		return res, err
 	case "edit":
 		if name == "" || utf8.RuneCountInString(name) > 80 || active == nil {
 			return reject(422)

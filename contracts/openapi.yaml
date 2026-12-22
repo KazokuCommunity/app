@@ -578,8 +578,11 @@ paths:
               type: object
               required: [action, reason]
               properties:
-                action: {enum: [revoke-sessions, send-invite, send-reset, setup-mfa]}
+                action: {enum: [revoke-sessions, send-invite, send-reset, setup-mfa, delete]}
                 reason: {type: string, minLength: 1, maxLength: 240}
+                confirm: {const: HAPUS}
+              if: {properties: {action: {const: delete}}}
+              then: {required: [confirm]}
       responses:
         '200': {description: Tindakan diterima. mail_queued bernilai false jika pengiriman sedang sibuk.}
         default: {$ref: '#/components/responses/Error'}

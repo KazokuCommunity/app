@@ -38,8 +38,8 @@
   onMount(()=>{void run(load)})
 </script>
 
-<div class="bar"><h1>Operasi</h1><IconButton icon="refresh" label="Muat ulang" disabled={busy} onclick={()=>run(load)} /></div>
-<p role="status">{result}</p>
+<div class="bar page-heading"><h1>Operasi</h1><IconButton icon="refresh" label="Muat ulang" disabled={busy} onclick={()=>run(load)} /></div>
+{#if result}<p class="panel-feedback" role="status">{result}</p>{/if}
 {#if snapshot}
   <section>
     <label>Alasan perubahan untuk audit<input maxlength="240" bind:value={reason} placeholder="Isi sebelum menyimpan perubahan"></label>

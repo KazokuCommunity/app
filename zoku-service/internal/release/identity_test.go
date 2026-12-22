@@ -465,6 +465,33 @@ func TestIdentity(t *testing.T) {
 	}
 	call(admin, "POST", accounts+"/"+invitee+"/actions", `{"action":"setup-mfa","reason":"uji"}`, detail(invitee), 409)
 	login(panel, "invited-staff", staffCode("invited-staff"), 303)
+	deleteForm := `{"action":"delete","reason":"uji penghapusan","confirm":"HAPUS"}`
+	deletePath := accounts + "/" + emailID + "/actions"
+	call(admin, "POST", accounts+"/"+adminID+"/actions", deleteForm, detail(adminID), 409)
+	call(admin, "POST", deletePath, `{"action":"delete","reason":"tanpa konfirmasi"}`, detail(emailID), 422)
+	call(admin, "POST", deletePath, deleteForm, etag(999), 412)
+	exec("INSERT INTO support_grants(account_id,granted_by,reason) VALUES($1,$2,'fixture')", emailID, adminID)
+	deletedBrowser := session{origin: web, token: random()}
+	deletedNative := session{origin: web, bearer: random()}
+	exec("INSERT INTO web_sessions VALUES($1,$2,$3,'test',NULL,now()+interval '1 minute')", digest(deletedBrowser.token), emailID, web)
+	exec("INSERT INTO native_sessions VALUES($1,$2,'launcher',NULL,now()+interval '1 minute')", digest(deletedNative.bearer), emailID)
+	call(admin, "POST", deletePath, deleteForm, detail(emailID), 200)
+	call(admin, "GET", accounts+"/"+emailID, "", "", 404)
+	call(deletedBrowser, "GET", "/api/v1/me", "", "", 401)
+	call(deletedNative, "GET", "/api/v1/me", "", "", 401)
+	var removed bool
+	must(db.QueryRow(ctx, `SELECT a.issuer='zoku:deleted' AND NOT a.active
+AND NOT EXISTS(SELECT FROM local_credentials WHERE account_id=a.id)
+AND NOT EXISTS(SELECT FROM account_roles WHERE account_id=a.id)
+AND NOT EXISTS(SELECT FROM account_email_tokens WHERE account_id=a.id)
+AND EXISTS(SELECT FROM support_grants WHERE account_id=a.id AND revoked_at IS NOT NULL)
+AND EXISTS(SELECT FROM audit_events WHERE target=a.id::text AND action='account.deleted')
+FROM accounts a WHERE a.id=$1`, emailID).Scan(&removed))
+	if !removed {
+		t.Fatal("akun belum terhapus atau referensi audit hilang")
+	}
+	_, err = s.registerLocal(ctx, username, password, email)
+	must(err)
 	if endpoint := os.Getenv("ZOKU_ZIP_LAB_S3"); endpoint != "" {
 		exerciseZipPublication(t, s, endpoint, panel, panelAdmin.token, panelAdmin.csrf, playerID)
 	}

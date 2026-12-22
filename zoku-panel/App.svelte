@@ -10,7 +10,15 @@
   type Member = { id: string; name: string; status: keyof typeof labels; revision: number; reference: string; game_uuid: string | null }
   type EventRow = { action: string; reason: string; created_at: string; actor: string }
   type Profile = { account_id: string; display_name: string; roles: string[] }
-  let tab = $state<'modpack' | 'accounts' | 'operations' | 'members'>('modpack')
+  const tabs = [
+    { id: 'modpack', label: 'Modpack' },
+    { id: 'accounts', label: 'Manajemen User' },
+    { id: 'members', label: 'Anggota' },
+    { id: 'operations', label: 'Rilis launcher & server' },
+  ] as const
+  type Tab = (typeof tabs)[number]['id']
+  let tab = $state<Tab>('modpack')
+  let visited = $state<Record<Tab, boolean>>({ modpack: true, accounts: false, members: false, operations: false })
   let emailEnabled = $state(false)
   let profile = $state<Profile | null>(null)
   let members = $state<Member[]>([]), events = $state<EventRow[]>([])
@@ -38,6 +46,9 @@
     if (zip && res.status === 409) throw Error('Versi ini sudah pernah diunggah atau diterbitkan.')
     if (zip && res.status === 413) throw Error('ZIP kosong atau melebihi 512 MiB.')
     if (zip && res.status === 422) throw Error('Masukkan versi dalam format x.y.z dan pilih satu file ZIP.')
+    if (res.status === 409 && body && 'action' in body && body.action === 'delete') {
+      throw Error('Akun yang sedang dipakai tidak dapat dihapus.')
+    }
     if (res.status === 409) throw Error(url.startsWith(path + 'accounts')
       ? 'Perubahan akun bertentangan dengan data saat ini. Periksa status, nama pengguna, email, atau admin aktif terakhir.'
       : 'Nama, UUID atau perubahan status bertentangan dengan data saat ini.')
@@ -75,9 +86,13 @@
     if (!me.roles.includes('admin')) throw Error('ZokuPanel memerlukan peran Admin.')
     profile = me
   }
-  function showMembers() {
-    tab = 'members'
-    void run(() => load(selected?.id))
+  function openTab(next: Tab) {
+    tab = next
+    error = ''; message = ''
+    if (!visited[next]) {
+      visited[next] = true
+      if (next === 'members') void run(() => load())
+    }
   }
   async function create() {
     const item = await api(path + 'members', 'POST', {name, reference, game_uuid: game.trim()})
@@ -95,19 +110,21 @@
   onMount(() => { void run(init) })
 </script>
 
-<header><div class="wrap bar">
+<header><div class="bar panel-header">
   <strong><img src={mark} width="34" height="34" alt=""> ZokuPanel</strong>
+  <span class={['panel-spinner', busy && 'working']} aria-hidden="true"></span>
   {#if profile}<span>{profile.display_name}</span><IconButton icon="logout" label="Keluar" disabled={busy} onclick={() => run(() => api('/auth/logout','POST'))} />{/if}
 </div></header>
-<main class="wrap">
-  <div role="status">{busy ? 'Memuat…' : message}</div>
-  {#if error}<p role="alert">{error}</p>{/if}
+<main>
+  <div class="sr-only" role="status">{busy ? 'Memproses' : ''}</div>
+  {#if error || message}
+    <p class="panel-feedback" role={error ? 'alert' : 'status'}>{error || message}</p>
+  {/if}
   {#if profile}
-    <nav aria-label="Panel">
-      <button class={tab === 'modpack' ? '' : 'plain'} aria-pressed={tab === 'modpack'} disabled={busy} onclick={() => tab='modpack'}>Modpack</button>
-      <button class={tab === 'accounts' ? '' : 'plain'} aria-pressed={tab === 'accounts'} disabled={busy} onclick={() => tab='accounts'}>Manajemen User</button>
-      <button class={tab === 'members' ? '' : 'plain'} aria-pressed={tab === 'members'} disabled={busy} onclick={showMembers}>Anggota</button>
-      <button class="plain" aria-pressed={tab === 'operations'} disabled={busy} onclick={() => tab='operations'}>Rilis launcher & server</button>
+    <nav class="panel-tabs" aria-label="Panel">
+      {#each tabs as item (item.id)}
+        <button aria-pressed={tab === item.id} disabled={busy} onclick={() => openTab(item.id)}>{item.label}</button>
+      {/each}
     </nav>
   {/if}
   {#if !profile}
@@ -123,14 +140,17 @@
         {#if error}<IconButton icon="refresh" label="Coba lagi" onclick={() => run(init)} />{/if}
       {/if}
     </section>
-  {:else if tab === 'modpack'}
-    <Modpack {api} {run} {busy}/>
-  {:else if tab === 'accounts'}
-    <Accounts {api} {run} {busy} {emailEnabled} currentID={profile.account_id}/>
-  {:else if tab === 'operations'}
-    <Operations {api} {run} {busy}/>
   {:else}
-    <div class="bar"><h1>Anggota</h1><IconButton icon="plus" label="Pengajuan baru" primary disabled={busy} onclick={() => {adding = true; error = ''; message = ''}} /></div>
+    <div hidden={tab !== 'modpack'}><Modpack {api} {run} {busy} visible={tab === 'modpack'}/></div>
+    {#if visited.accounts}
+      <div hidden={tab !== 'accounts'}><Accounts {api} {run} {busy} {emailEnabled} currentID={profile.account_id}/></div>
+    {/if}
+    {#if visited.operations}
+      <div hidden={tab !== 'operations'}><Operations {api} {run} {busy}/></div>
+    {/if}
+    {#if visited.members}
+    <div hidden={tab !== 'members'}>
+    <div class="bar page-heading"><h1>Anggota</h1><IconButton icon="plus" label="Pengajuan baru" primary disabled={busy} onclick={() => {adding = true; error = ''; message = ''}} /></div>
     <div class="grid">
       <section>
         <form class="bar" onsubmit={e => {e.preventDefault(); run(() => load())}}>
@@ -169,5 +189,7 @@
         {:else}<h2>Detail anggota</h2><p>Pilih anggota atau buat pengajuan baru.</p>{/if}
       </section>
     </div>
+    </div>
+    {/if}
   {/if}
 </main>

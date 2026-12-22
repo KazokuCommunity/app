@@ -78,6 +78,7 @@ func (s *Service) manage(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name, Reference, Status, Reason string
 		Username, Email, Action         string
+		Confirm                         string
 		Active                          *bool
 		UUID                            string `json:"game_uuid"`
 		Roles                           []string
@@ -97,6 +98,10 @@ func (s *Service) manage(w http.ResponseWriter, r *http.Request) {
 		if (r.Method == "PATCH" && in.Action != "edit") ||
 			(r.Method == "POST" && id == "" && in.Action != "invite") ||
 			(r.Method == "POST" && id != "" && (in.Action == "edit" || in.Action == "invite")) {
+			fail(w, 422)
+			return
+		}
+		if in.Action == "delete" && in.Confirm != "HAPUS" {
 			fail(w, 422)
 			return
 		}

@@ -3,10 +3,10 @@
   import IconButton from './IconButton.svelte'
   type Upload = {version:string; state:'uploading'|'pending'|'ready'|'failed'; detail:string; active:boolean}
   type Snapshot = {active_version:string|null; uploads:Upload[]}
-  let { api, run, busy }: {
+  let { api, run, busy, visible }: {
     api:(path:string,method?:string,body?:object)=>Promise<any>
     run:(task:()=>Promise<void>)=>Promise<void>
-    busy:boolean
+    busy:boolean; visible:boolean
   } = $props()
   const endpoint = '/api/v1/staff/modpack-zips'
   const status = {uploading:'Sedang diunggah', pending:'Diproses worker', ready:'Tersedia', failed:'Gagal'}
@@ -31,13 +31,13 @@
   onMount(() => {
     void run(load)
     const timer = window.setInterval(() => {
-      if (!busy && snapshot?.uploads?.some(item=>item.state==='pending'||item.state==='uploading')) void run(load)
+      if (visible && !busy && snapshot?.uploads?.some(item=>item.state==='pending'||item.state==='uploading')) void run(load)
     }, 4000)
     return () => clearInterval(timer)
   })
 </script>
 
-<div class="bar"><h1>Modpack</h1><IconButton icon="refresh" label="Muat ulang" disabled={busy} onclick={() => run(load)} /></div>
+<div class="bar page-heading"><h1>Modpack</h1><IconButton icon="refresh" label="Muat ulang" disabled={busy} onclick={() => run(load)} /></div>
 <div class="grid">
   <section>
     <h2>Unggah instance</h2>
