@@ -40,7 +40,7 @@ services:
       PANEL_HOST: ${PANEL_HOST:?}
       API_HOST: ${API_HOST:?}
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${CADDY_CONFIG:-./Caddyfile}:/etc/caddy/Caddyfile:ro
       - ../../kazoku-website/dist:/srv/web:ro
       - ../../zoku-panel/dist:/srv/panel:ro
       - certificates:/data

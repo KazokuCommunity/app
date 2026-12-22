@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+tag='@@TAG@@'
+checksum='@@SHA256@@'
+asset='zoku-server-linux-amd64.tar.gz'
+url="https://github.com/KazokuCommunity/app/releases/download/$tag/$asset"
+
+die() { printf 'Zoku: %s\n' "$*" >&2; exit 1; }
+
+main() {
+  case "${1:-}" in
+    -h|--help)
+      printf 'Installer server Zoku untuk Linux AMD64.\nOpsi: --configure-only untuk menyimpan konfigurasi tanpa menjalankan Docker.\n'
+      return
+      ;;
+    ''|--configure-only) ;;
+    *) die 'Opsi yang tersedia: --configure-only, --help.' ;;
+  esac
+  (( $# <= 1 )) || die 'Gunakan maksimal satu opsi.'
+  [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Paket ini memerlukan Linux AMD64.'
+  [[ $tag =~ ^server-v[0-9]+\.[0-9]+\.[0-9]+$ && $checksum =~ ^[0-9a-f]{64}$ ]] ||
+    die 'Gunakan install.sh yang tersedia pada GitHub Releases.'
+
+  local base target tmp
+  if (( EUID == 0 )); then
+    base=/opt/zoku
+  else
+    base=${XDG_DATA_HOME:-"$HOME/.local/share"}/zoku-server
+  fi
+  mkdir -p -- "$base"
+  target="$base/$tag"
+
+  if [[ -e $target || -L $target ]]; then
+    [[ ! -L $target && -f $target/install.sh && -f $target/.zoku-release &&
+       $(<"$target/.zoku-release") == "$checksum" ]] ||
+      die "Folder $target sudah dipakai. Letakkan paket pada folder yang kosong."
+  else
+    tmp=$(mktemp -d "$base/.unduhan-XXXXXXXX")
+    trap 'rm -r -- "$tmp"' EXIT
+    printf 'Mengunduh paket Zoku dari GitHub Releases…\n'
+    if command -v curl >/dev/null; then
+      curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 -o "$tmp/$asset" "$url"
+    elif command -v wget >/dev/null; then
+      wget --https-only -q -O "$tmp/$asset" "$url"
+    else
+      die 'curl atau wget diperlukan.'
+    fi
+
+    (cd "$tmp" && printf '%s  %s\n' "$checksum" "$asset" | sha256sum --check --status) ||
+      die 'Checksum paket tidak cocok.'
+    mkdir "$tmp/paket"
+    (umask 022; tar -xzf "$tmp/$asset" --no-same-owner --no-same-permissions -C "$tmp/paket")
+    [[ -f $tmp/paket/install.sh ]] || die 'Paket tidak berisi installer.'
+    printf '%s\n' "$checksum" > "$tmp/paket/.zoku-release"
+    mv -Tn -- "$tmp/paket" "$target"
+    [[ ! -d $tmp/paket ]] || die 'Proses lain sudah memasang paket ini.'
+    rm -r -- "$tmp"
+    trap - EXIT
+  fi
+
+  printf 'Paket Zoku tersedia di %s.\n' "$target"
+  if [[ -t 0 ]]; then
+    exec bash "$target/install.sh" "$@"
+  fi
+  # A curl/wget pipeline occupies stdin. Give the interactive installer the terminal.
+  if ! { exec 3</dev/tty; } 2>/dev/null; then
+    die "Terminal interaktif diperlukan. Jalankan bash '$target/install.sh' dari terminal."
+  fi
+  exec bash "$target/install.sh" "$@" <&3 3<&-
+}
+
+main "$@"

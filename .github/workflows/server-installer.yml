@@ -1,0 +1,69 @@
+name: Installer server Zoku
+
+on:
+  push:
+    tags: ['server-v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: server-installer-${{ github.ref }}
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env:
+      SERVER_TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: zoku-service/go.mod
+          cache-dependency-path: zoku-service/go.sum
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Build paket server Linux AMD64
+        shell: bash
+        run: |
+          set -eu
+          [[ "$SERVER_TAG" =~ ^server-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          bash -n install.sh
+          bash -n ops/installer/server-bootstrap.sh
+          bun install --frozen-lockfile
+          bun run build
+          mkdir -p ops/build/bin out
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go -C zoku-service build -mod=readonly -trimpath -o ../ops/build/bin/ ./cmd/...
+          chmod +x install.sh
+          tar -czf out/zoku-server-linux-amd64.tar.gz \
+            install.sh \
+            ops/build/bin/{migrator,sign-update,zoku,zokuservice} \
+            ops/staging/{compose.yaml,Caddyfile} \
+            kazoku-website/dist zoku-panel/dist zoku-service/db/migrations \
+            docs/{SETUP-SERVER-LOKAL,ZOKUACCOUNT,OPERASI,ALUR-UTAMA}.md
+          (cd out && sha256sum zoku-server-linux-amd64.tar.gz > zoku-server-linux-amd64.tar.gz.sha256)
+          checksum=$(cut -d ' ' -f1 out/zoku-server-linux-amd64.tar.gz.sha256)
+          sed -e "s/@@TAG@@/$SERVER_TAG/" -e "s/@@SHA256@@/$checksum/" \
+            ops/installer/server-bootstrap.sh > out/install.sh
+          bash -n out/install.sh
+          bash out/install.sh --help
+      - name: Terbitkan aset installer server
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          assets=(out/install.sh out/zoku-server-linux-amd64.tar.gz out/zoku-server-linux-amd64.tar.gz.sha256)
+          if gh release view "$SERVER_TAG" >/dev/null 2>&1; then
+            [[ "$(gh release view "$SERVER_TAG" --json isDraft --jq .isDraft)" == true ]]
+            gh release upload "$SERVER_TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$SERVER_TAG" --verify-tag --draft \
+              --title "Installer Server Zoku $SERVER_TAG" \
+              --notes "Paket Linux AMD64 untuk ZokuWebsite, ZokuPanel, dan ZokuService. Gunakan install.sh untuk konfigurasi interaktif." \
+              "${assets[@]}"
+          fi
+          gh release edit "$SERVER_TAG" --draft=false --latest=false

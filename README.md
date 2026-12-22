@@ -34,6 +34,16 @@ Aset yang dipakai saat build launcher ada di `zoku-launcher/assets`. Hasil build
 
 ## Pengembangan lokal
 
+### Instal cepat di server Linux AMD64
+
+Jalankan di server yang akan memakai Zoku. Installer dari GitHub akan mengunduh paket, memeriksa checksum, lalu meminta pilihan komponen dan domain.
+
+~~~bash
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.0.2/install.sh | bash
+~~~
+
+Jalankan dari terminal dengan akun yang memiliki akses Docker. Siapkan PostgreSQL dan S3 HTTPS jika memasang ZokuService. Ikuti [panduan setup server](docs/SETUP-SERVER-LOKAL.md) untuk DNS, pendaftaran akun, dan penerbitan launcher.
+
 ZokuAccount memakai PostgreSQL dan autentikasi dari ZokuService. Gunakan [panduan ZokuAccount](docs/ZOKUACCOUNT.md) untuk migrasi, pendaftaran, login perangkat, penyiapan staf, dan konfigurasi SMTP.
 
 Di Linux, jalankan `sh ops/local.sh launcher-local` setelah [persiapan F3](docs/F3.md) untuk mencoba profil tanpa Logto. Lihat [daftar pekerjaan tersisa](docs/BELUM-TERSEDIA.md) sebelum merilis.
