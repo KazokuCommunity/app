@@ -33,6 +33,7 @@ jobs:
           [[ "$SERVER_TAG" =~ ^server-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           bash -n install.sh
           bash -n ops/installer/server-bootstrap.sh
+          bash -n ops/installer/server-maintenance.sh
           bun install --frozen-lockfile
           bun run build
           mkdir -p ops/build/bin out
@@ -40,14 +41,18 @@ jobs:
           chmod +x install.sh
           tar -czf out/zoku-server-linux-amd64.tar.gz \
             install.sh \
+            ops/installer/server-maintenance.sh \
             ops/build/bin/{migrator,sign-update,zoku,zokuservice} \
             ops/staging/{compose.yaml,Caddyfile} \
             kazoku-website/dist zoku-panel/dist zoku-service/db/migrations \
             docs/{SETUP-SERVER-LOKAL,ZOKUACCOUNT,OPERASI,ALUR-UTAMA}.md
           (cd out && sha256sum zoku-server-linux-amd64.tar.gz > zoku-server-linux-amd64.tar.gz.sha256)
           checksum=$(cut -d ' ' -f1 out/zoku-server-linux-amd64.tar.gz.sha256)
-          sed -e "s/@@TAG@@/$SERVER_TAG/" -e "s/@@SHA256@@/$checksum/" \
-            ops/installer/server-bootstrap.sh > out/install.sh
+          for mode in install update; do
+            sed -e "s/@@TAG@@/$SERVER_TAG/" -e "s/@@SHA256@@/$checksum/" -e "s/@@MODE@@/$mode/" \
+              ops/installer/server-bootstrap.sh > "out/$mode.sh"
+          done
+          cp ops/installer/server-maintenance.sh out/uninstall.sh
           bash -n out/install.sh
           bash out/install.sh --help
       - name: Uji installer dengan BusyBox
@@ -60,6 +65,9 @@ jobs:
           cat > /tmp/mock/curl <<'MOCK'
           #!/bin/sh
           while [ "$#" -gt 0 ]; do
+            if [ "$1" = http://127.0.0.1:8080/readyz ]; then
+              exit 0
+            fi
             if [ "$1" = -o ]; then
               if [ "${CORRUPT_ASSET:-0}" = 1 ]; then
                 printf 'corrupt' > "$2"
@@ -73,6 +81,19 @@ jobs:
           exit 1
           MOCK
           chmod +x /tmp/mock/curl
+          cat > /tmp/mock/docker <<'MOCK'
+          #!/bin/sh
+          case "$*" in
+            'compose version') exit 0 ;;
+            inspect*) printf 'running\n' ;;
+            *' ps -q '*) printf 'fixture-container\n' ;;
+            *' up '*)
+              if [ "${ZOKU_FIXTURE_FAILURE:-0}" = 1 ] && printf '%s\n' "$*" | grep -Fq "/$SERVER_TAG/"; then
+                exit 1
+              fi ;;
+          esac
+          MOCK
+          chmod +x /tmp/mock/docker
           export PATH="/tmp/mock:$PATH"
           if CORRUPT_ASSET=1 bash /assets/install.sh --configure-only > /tmp/corrupt.log 2>&1; then
             exit 1
@@ -94,6 +115,26 @@ jobs:
           ! grep -q '^S3_' "$HOME/.config/zoku-install/api.env"
           test "$(stat -c '%a:%u:%g' "$HOME/.config/zoku-install/storage")" = 700:65534:65534
           test "$(stat -c '%a' "$HOME/.config/zoku-install/migrator.env")" = 600
+          c="$HOME/.config/zoku-install"
+          old=/opt/zoku/server-v0.0.0
+          target="/opt/zoku/$SERVER_TAG"
+          cp -a "$target" "$old"
+          rm -r "$target"
+          printf '%s\n' "$old" > "$c/install-root"
+          printf '\n# Fixture Cloudflare Tunnel\n' >> "$c/Caddyfile"
+          printf 'fixture\n' > "$c/storage/fixture"
+          if ZOKU_FIXTURE_FAILURE=1 bash /assets/update.sh; then exit 1; fi
+          test ! -e "$target"
+          test "$(cat "$c/install-root")" = "$old"
+          bash /assets/update.sh
+          test ! -e "$old"
+          test "$(cat "$c/install-root")" = "$target"
+          grep -F '# Fixture Cloudflare Tunnel' "$c/Caddyfile"
+          test "$(cat "$c/storage/fixture")" = fixture
+          bash /assets/uninstall.sh --yes
+          test ! -e "$target"
+          test "$(cat "$c/storage/fixture")" = fixture
+          test -s "$c/release-sign.env"
           EOF
       - name: Terbitkan aset installer server
         shell: bash
@@ -101,7 +142,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          assets=(out/install.sh out/zoku-server-linux-amd64.tar.gz out/zoku-server-linux-amd64.tar.gz.sha256)
+          assets=(out/install.sh out/update.sh out/uninstall.sh out/zoku-server-linux-amd64.tar.gz out/zoku-server-linux-amd64.tar.gz.sha256)
           if gh release view "$SERVER_TAG" >/dev/null 2>&1; then
             [[ "$(gh release view "$SERVER_TAG" --json isDraft --jq .isDraft)" == true ]]
             gh release upload "$SERVER_TAG" "${assets[@]}" --clobber

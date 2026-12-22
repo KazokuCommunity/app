@@ -48,7 +48,7 @@ var accountForm = template.Must(template.New("account").Parse(accountLayout + `
 {{if .Register}}<p class="hint" id="password-help">Minimal {{.PasswordMinimum}} karakter.</p>{{end}}
 {{if .Device}}<label for="code">Kode dari aplikasi</label><input id="code" name="code" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" required>{{end}}
 {{if .Device}}<details {{if .Error}}open{{end}}><summary>Login CLI staf</summary>{{end}}
-{{if or .StaffAuthenticator .Device}}<label for="totp">Kode autentikator staf</label><input id="totp" name="totp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" {{if .StaffAuthenticator}}required{{end}}>{{end}}
+{{if or .StaffAuthenticator .Device}}<label for="totp">Kode autentikator staf</label><input id="totp" name="totp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" {{if .StaffAuthenticator}}required aria-describedby="totp-help"{{end}}>{{if .StaffAuthenticator}}<p id="totp-help">Masukkan kode 6 digit dari aplikasi autentikator yang ditautkan ke ZokuAccount staf.</p>{{end}}{{end}}
 {{if .Device}}</details>{{end}}
 <button type="submit">{{if .Register}}Buat akun{{else if .Device}}Setujui login{{else}}Masuk{{end}}</button>
 </form>{{end}}

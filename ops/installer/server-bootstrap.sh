@@ -4,6 +4,7 @@ umask 077
 
 tag='@@TAG@@'
 checksum='@@SHA256@@'
+mode='@@MODE@@'
 asset='zoku-server-linux-amd64.tar.gz'
 url="https://github.com/KazokuCommunity/app/releases/download/$tag/$asset"
 
@@ -12,7 +13,11 @@ die() { printf 'Zoku: %s\n' "$*" >&2; exit 1; }
 main() {
   case "${1:-}" in
     -h|--help)
-      printf 'Installer server Zoku untuk Linux AMD64.\nOpsi: --configure-only untuk menyimpan konfigurasi tanpa menjalankan Docker.\n'
+      if [[ $mode == update ]]; then
+        printf 'Update paket server Zoku ke %s. Gunakan akun yang memasang Zoku.\n' "$tag"
+      else
+        printf 'Installer server Zoku untuk Linux AMD64.\nOpsi: --configure-only untuk menyimpan konfigurasi tanpa menjalankan Docker.\n'
+      fi
       return
       ;;
     ''|--configure-only) ;;
@@ -22,6 +27,11 @@ main() {
   [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Paket ini memerlukan Linux AMD64.'
   [[ $tag =~ ^server-v[0-9]+\.[0-9]+\.[0-9]+$ && $checksum =~ ^[0-9a-f]{64}$ ]] ||
     die 'Gunakan install.sh yang tersedia pada GitHub Releases.'
+  if [[ $mode == update ]]; then
+    (( $# == 0 )) || die 'update.sh tidak menerima opsi.'
+    local config=${ZOKU_INSTALL_CONFIG_DIR:-"${XDG_CONFIG_HOME:-"$HOME/.config"}/zoku-install"}
+    [[ -f $config/install-root ]] || die 'Instalasi Zoku tidak ditemukan.'
+  fi
 
   local base target tmp digest
   if (( EUID == 0 )); then
@@ -61,6 +71,9 @@ main() {
   fi
 
   printf 'Paket Zoku tersedia di %s.\n' "$target"
+  if [[ $mode == update ]]; then
+    exec bash "$target/ops/installer/server-maintenance.sh" update "$target"
+  fi
   if [[ -t 0 ]]; then
     exec bash "$target/install.sh" "$@"
   fi
