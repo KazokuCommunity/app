@@ -137,9 +137,19 @@ paths:
       responses:
         '200': {description: Form login ZokuAccount}
     post:
-      description: Form same-origin dengan username dan password. Host panel mewajibkan totp kecuali pada lab loopback dengan ZOKU_LOCAL_PANEL_PASSWORD_ONLY=1.
+      description: Form same-origin dengan username dan password. Website publik mengirim kode login ke email terverifikasi. Host panel mewajibkan totp kecuali pada lab loopback dengan ZOKU_LOCAL_PANEL_PASSWORD_ONLY=1.
       responses:
-        '303': {description: Sesi browser dibuat}
+        '303': {description: Menuju verifikasi email pemain atau halaman utama setelah login selesai}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/login-email:
+    get:
+      responses:
+        '200': {description: Form kode email untuk tantangan login pada browser ini}
+    post:
+      description: Menerima kode delapan digit sekali pakai. Kode dan cookie tantangan harus sesuai dengan percobaan login yang sama.
+      responses:
+        '200': {description: Login Launcher disetujui}
+        '303': {description: Sesi Website dibuat}
         default: {$ref: '#/components/responses/Error'}
   /auth/register:
     get:
@@ -214,6 +224,7 @@ paths:
       description: Form same-origin dengan username, password dan code. CLI mewajibkan totp.
       responses:
         '200': {description: Permintaan disetujui}
+        '303': {description: Launcher menunggu kode email}
         default: {$ref: '#/components/responses/Error'}
   /api/v1/auth/device:
     post:

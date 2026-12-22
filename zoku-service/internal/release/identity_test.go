@@ -37,7 +37,7 @@ func TestIdentity(t *testing.T) {
 	exec := func(query string, args ...any) { t.Helper(); _, e := db.Exec(ctx, query, args...); must(e) }
 	exec("CREATE SCHEMA " + schema)
 	defer exec("DROP SCHEMA " + schema + " CASCADE")
-	for _, f := range []string{"001_foundation", "002_identity", "003_game", "004_community", "005_native_accounts", "006_account_email", "007_account_management", "008_zip_pack_uploads"} {
+	for _, f := range []string{"001_foundation", "002_identity", "003_game", "004_community", "005_native_accounts", "006_account_email", "007_account_management", "008_zip_pack_uploads", "009_account_login_email"} {
 		sql, e := os.ReadFile("../../db/migrations/" + f + ".sql")
 		must(e)
 		exec(strings.Split(string(sql), "-- +goose Down")[0])
@@ -55,12 +55,15 @@ func TestIdentity(t *testing.T) {
 		must(err)
 	}
 	h := s.Handler()
-	type session struct{ origin, token, csrf, bearer string }
+	type session struct{ origin, token, csrf, bearer, challenge string }
 	call := func(a session, method, path, body, rev string, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(method, a.origin+path, strings.NewReader(body))
 		if a.token != "" {
 			req.AddCookie(&http.Cookie{Name: sessionName, Value: a.token})
+		}
+		if a.challenge != "" {
+			req.AddCookie(&http.Cookie{Name: loginEmailCookie, Value: a.challenge})
 		}
 		if a.bearer != "" {
 			req.Header.Set("Authorization", "Bearer "+a.bearer)
@@ -295,6 +298,8 @@ func TestIdentity(t *testing.T) {
 	exec("UPDATE web_sessions SET authenticated_at=now()-interval '10 minutes'")
 	setRoles(playerID, `["moderator"]`, etag(3), 403)
 
+	s.requireLoginEmail = true
+	login(web, "player", "", 503)
 	mail := make(chan string, 8)
 	s.accountMail = func(_ context.Context, recipient, subject, body string) error {
 		mail <- recipient + "\n" + body
@@ -327,6 +332,28 @@ func TestIdentity(t *testing.T) {
 	}
 	const email = "mail-user@example.test"
 	const username = "mail-user"
+	startEmail := func(path string, fields url.Values) (session, string) {
+		t.Helper()
+		out := call(signup, "POST", path, fields.Encode(), "", 303)
+		if out.Header().Get("Location") != "/auth/login-email" {
+			t.Fatal("login harus menuju verifikasi email")
+		}
+		pending := session{origin: web}
+		for _, c := range out.Result().Cookies() {
+			if c.Name == loginEmailCookie && c.Secure && c.HttpOnly {
+				pending.challenge = c.Value
+			}
+			if c.Name == sessionName {
+				t.Fatal("sesi dibuat sebelum kode email diperiksa")
+			}
+		}
+		_, body, _ := strings.Cut(waitMail(email), "Kode login ZokuAccount: ")
+		code, _, _ := strings.Cut(body, "\r\n")
+		if pending.challenge == "" || !loginEmailCode.MatchString(code) {
+			t.Fatal("cookie tantangan atau kode email tidak valid")
+		}
+		return pending, url.Values{"code": {code}}.Encode()
+	}
 	mailForm := url.Values{"username": {username}, "password": {password}, "email": {email}}
 	call(signup, "POST", "/auth/register", mailForm.Encode(), "", 201)
 	login(web, username, "", 403)
@@ -335,7 +362,34 @@ func TestIdentity(t *testing.T) {
 	login(web, username, "", 403)
 	call(signup, "POST", "/auth/verify-email", "token="+verify, "", 200)
 	call(signup, "POST", "/auth/verify-email", "token="+verify, "", 400)
-	emailSession := login(web, username, "", 303)
+	pending, verifyLogin := startEmail("/auth/login", mailForm)
+	call(pending, "GET", "/auth/login-email", "", "", 200)
+	call(pending, "GET", "/api/v1/me", "", "", 401)
+	call(signup, "POST", "/auth/login-email", verifyLogin, "", 400)
+	wrongCode := "code=11111111"
+	if wrongCode == verifyLogin {
+		wrongCode = "code=22222222"
+	}
+	call(pending, "POST", "/auth/login-email", wrongCode, "", 400)
+	out := call(pending, "POST", "/auth/login-email", verifyLogin, "", 303)
+	emailSession := session{origin: web}
+	for _, c := range out.Result().Cookies() {
+		if c.Name == sessionName {
+			emailSession.token = c.Value
+		}
+	}
+	call(emailSession, "GET", "/api/v1/me", "", "", 200)
+	call(pending, "POST", "/auth/login-email", verifyLogin, "", 400)
+
+	device = call(signup, "POST", "/api/v1/auth/device", "client_id=launcher", "", 200)
+	must(json.Unmarshal(device.Body.Bytes(), &pair))
+	poll = url.Values{"client_id": {"launcher"}, "device_code": {pair.Device}}.Encode()
+	devicePending, deviceVerification := startEmail("/auth/device", url.Values{"username": {username}, "password": {password}, "code": {pair.User}})
+	if out := call(signup, "POST", "/api/v1/auth/token", poll, "", 400); !strings.Contains(out.Body.String(), "authorization_pending") {
+		t.Fatal("Launcher belum boleh memperoleh token")
+	}
+	call(devicePending, "POST", "/auth/login-email", deviceVerification, "", 200)
+	call(signup, "POST", "/api/v1/auth/token", poll, "", 200)
 	var emailID string
 	must(db.QueryRow(ctx, "SELECT account_id FROM local_credentials WHERE username=$1", username).Scan(&emailID))
 	emailNative := session{origin: web, bearer: random()}
@@ -347,6 +401,7 @@ func TestIdentity(t *testing.T) {
 		t.Fatal("respons permintaan reset berbeda untuk email tak dikenal")
 	}
 	reset := linkToken("/auth/reset-password", email)
+	beforeReset, oldVerification := startEmail("/auth/login", mailForm)
 	call(signup, "POST", "/auth/verify-email", "token="+reset, "", 400)
 	call(emailSession, "GET", "/api/v1/me", "", "", 200)
 	resetForm := url.Values{"token": {reset}, "password": {"kata sandi fixture pengganti"}, "confirm": {"berbeda"}}
@@ -357,9 +412,11 @@ func TestIdentity(t *testing.T) {
 	call(signup, "POST", "/auth/reset-password", resetForm.Encode(), "", 400)
 	call(emailSession, "GET", "/api/v1/me", "", "", 401)
 	call(emailNative, "GET", "/api/v1/me", "", "", 401)
+	call(beforeReset, "POST", "/auth/login-email", oldVerification, "", 400)
 	login(web, username, "", 401)
 	mailForm.Set("password", resetForm.Get("password"))
-	call(signup, "POST", "/auth/login", mailForm.Encode(), "", 303)
+	next, nextCode := startEmail("/auth/login", mailForm)
+	call(next, "POST", "/auth/login-email", nextCode, "", 303)
 
 	admin = bearer(adminID)
 	accounts := staff + "accounts"
@@ -373,7 +430,8 @@ func TestIdentity(t *testing.T) {
 	call(admin, "PATCH", accounts+"/"+emailID, `{"action":"edit","name":"Nama baru","active":false,"reason":"uji"}`, detail(emailID), 200)
 	call(signup, "POST", "/auth/login", mailForm.Encode(), "", 401)
 	call(admin, "PATCH", accounts+"/"+emailID, `{"action":"edit","name":"Nama baru","active":true,"reason":"uji"}`, detail(emailID), 200)
-	call(signup, "POST", "/auth/login", mailForm.Encode(), "", 303)
+	next, nextCode = startEmail("/auth/login", mailForm)
+	call(next, "POST", "/auth/login-email", nextCode, "", 303)
 	call(admin, "POST", accounts+"/"+emailID+"/actions", `{"action":"revoke-sessions","reason":"uji"}`, detail(emailID), 200)
 	var sessions int
 	must(db.QueryRow(ctx, "SELECT count(*) FROM web_sessions WHERE account_id=$1", emailID).Scan(&sessions))

@@ -193,6 +193,7 @@ AND r.role='admin' AND (c.totp_key IS NOT NULL OR
 
 func revokeAllSessions(ctx context.Context, tx pgx.Tx, id string) error {
 	for _, q := range []string{
+		"DELETE FROM account_login_challenges WHERE account_id=$1",
 		"DELETE FROM device_requests WHERE account_id=$1",
 		"DELETE FROM native_sessions WHERE account_id=$1",
 		"DELETE FROM web_sessions WHERE account_id=$1",

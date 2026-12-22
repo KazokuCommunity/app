@@ -27,6 +27,8 @@ var emailForm = template.Must(template.New("email").Parse(accountLayout + `
 {{if .Secret}}<p><code>{{.Secret}}</code></p><p>Tambahkan kunci ini ke aplikasi autentikator sebagai TOTP 6 digit, periode 30 detik.</p>{{end}}
 {{if .Path}}<form method="post" action="{{.Path}}">
 {{if .Token}}<input type="hidden" name="token" value="{{.Token}}">{{end}}
+{{if .LoginCode}}<label for="code">Kode email</label>
+<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9]{8}" required>{{end}}
 {{if .Add}}<label>Nama pengguna <input required name="username" autocomplete="username" maxlength="32"></label>
 <label for="password">Kata sandi</label>
 <div class="password-field"><input id="password" required type="password" name="password" autocomplete="current-password" maxlength="128">{{template "password-toggle" "password"}}</div>{{end}}
@@ -45,6 +47,7 @@ var emailForm = template.Must(template.New("email").Parse(accountLayout + `
 type emailScreen struct {
 	Title, Message, Path, Token, Secret string
 	Add, Recover, Reset, MFA, Error     bool
+	LoginCode                           bool
 	PasswordMinimum                     int
 }
 

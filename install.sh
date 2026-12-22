@@ -98,7 +98,7 @@ check_selection() {
   fi
   if (( service )); then
     [[ -x $root/ops/build/bin/zoku && -x $root/ops/build/bin/zokuservice &&
-       -x $root/ops/build/bin/migrator && -f $root/zoku-service/db/migrations/008_zip_pack_uploads.sql ]] ||
+       -x $root/ops/build/bin/migrator && -f $root/zoku-service/db/migrations/009_account_login_email.sql ]] ||
       die 'Biner layanan atau migrasi belum tersedia. Jalankan dari paket staging.'
   fi
 }

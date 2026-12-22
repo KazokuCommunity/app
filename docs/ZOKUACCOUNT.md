@@ -44,11 +44,12 @@ Salin [contoh konfigurasi SMTP](../ops/smtp.env.example) ke `ops/.env.smtp` jika
 
 ZokuService memakai `smtp.gmail.com:587` dan mewajibkan STARTTLS serta sertifikat server yang valid. Lihat [pengaturan SMTP Gmail](https://support.google.com/mail/answer/7104828?hl=en).
 
-Terapkan migrasi 006 dengan `sh ops/local.sh migrate`, lalu mulai ulang `sh ops/local.sh serve`. Skrip membaca `ops/.env.smtp` untuk proses API. Untuk menjalankan executable service langsung, sediakan kedua variabel lingkungan itu saat memulainya. Pada staging, simpan keduanya di berkas lingkungan API yang privat. Tautan email dibuat dari `WEB_ORIGIN`. Gunakan origin HTTPS yang dapat dijangkau penerima di staging. Tautan localhost hanya bisa dipakai di mesin lab.
+Terapkan migrasi dengan `sh ops/local.sh migrate`, lalu mulai ulang `sh ops/local.sh serve`. Migrasi 009 diperlukan untuk kode login email. Skrip membaca `ops/.env.smtp` untuk proses API. Untuk menjalankan executable service langsung, sediakan kedua variabel lingkungan itu saat memulainya. Pada staging, simpan keduanya di berkas lingkungan API yang privat. Tautan email dibuat dari `WEB_ORIGIN`. Gunakan origin HTTPS yang dapat dijangkau penerima di staging. Tautan localhost hanya bisa dipakai di mesin lab.
 
-- Pendaftaran baru meminta email saat SMTP aktif. Login web dan perangkat tersedia setelah alamat diverifikasi. Tautan verifikasi berlaku 30 menit dan harus dikonfirmasi di halaman web.
+- Website publik menggunakan SMTP untuk pendaftaran dan login pemain. Tautan verifikasi alamat berlaku 30 menit dan harus dikonfirmasi di halaman web.
+- Setelah alamat terverifikasi, setiap login Website atau Launcher meminta kode email delapan digit. Kode berlaku satu kali selama lima menit dan harus dimasukkan di browser yang memulai login. Sesi yang sudah aktif tetap berlaku hingga berakhir.
 - Jika akun lokal dibuat sebelum SMTP aktif, buka `/auth/email` untuk memasang alamat pertama. Form ini juga dapat mengoreksi alamat yang belum diverifikasi atau meminta tautan baru. Form tidak mengubah alamat yang sudah terverifikasi.
-- **Lupa kata sandi?** tersedia di website. Tautan reset berlaku 15 menit dan hanya dikirim untuk alamat yang sudah diverifikasi pada akun aktif. Setelah penggantian kata sandi, sesi browser dan perangkat serta permintaan perangkat yang telah disetujui dicabut. Autentikator staf tetap dipakai. Server berusaha mengirim pemberitahuan perubahan kata sandi.
+- **Lupa kata sandi?** tersedia di website. Tautan reset berlaku 15 menit dan hanya dikirim untuk alamat yang sudah diverifikasi pada akun aktif. Penggantian kata sandi mencabut sesi browser, sesi perangkat, dan kode login yang masih menunggu. Autentikator staf tetap dipakai. Server berusaha mengirim pemberitahuan perubahan kata sandi.
 - Jika kiriman belum diterima, periksa folder spam dan log API. Log kegagalan SMTP tidak berisi kata sandi, tautan, atau alamat penerima. Pengiriman berjalan di latar belakang dan tidak otomatis diulang bila gagal.
 
 ## Data akun lama

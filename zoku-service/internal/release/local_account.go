@@ -222,6 +222,10 @@ func (s *Service) localForm(w http.ResponseWriter, r *http.Request, app site) {
 			fail(w, 404)
 			return
 		}
+		if s.requireLoginEmail && s.accountMail == nil {
+			renderAccount(w, 503, accountScreen{Title: "Pendaftaran belum tersedia", Message: "Email ZokuAccount belum dikonfigurasi."})
+			return
+		}
 		screen.Title, screen.Register, screen.OfferRegister = "Buat ZokuAccount", true, false
 		screen.EmailInput = s.accountMail != nil
 	case "/auth/device":
@@ -313,9 +317,10 @@ func (s *Service) localForm(w http.ResponseWriter, r *http.Request, app site) {
 	}
 	defer tx.Rollback(ctx)
 	var pendingEmail bool
-	err = tx.QueryRow(ctx, `SELECT c.email IS NOT NULL AND c.email_verified_at IS NULL
+	var email string
+	err = tx.QueryRow(ctx, `SELECT c.email IS NOT NULL AND c.email_verified_at IS NULL,COALESCE(c.email,'')
 FROM local_credentials c JOIN accounts a ON a.id=c.account_id
-WHERE c.account_id=$1 AND c.password_hash=$2 AND a.active FOR UPDATE OF c`, id, hash).Scan(&pendingEmail)
+WHERE c.account_id=$1 AND c.password_hash=$2 AND a.active FOR UPDATE OF c`, id, hash).Scan(&pendingEmail, &email)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 401)
 		return
@@ -330,15 +335,15 @@ WHERE c.account_id=$1 AND c.password_hash=$2 AND a.active FOR UPDATE OF c`, id, 
 		return
 	}
 	var authTime *time.Time
-	var deviceCode string
+	var deviceDigest []byte
 	var audience string
 	if screen.Device {
-		deviceCode = strings.ToUpper(strings.TrimSpace(r.PostForm.Get("code")))
+		deviceCode := strings.ToUpper(strings.TrimSpace(r.PostForm.Get("code")))
 		if !deviceCodePattern.MatchString(deviceCode) {
 			fail(w, 400)
 			return
 		}
-		err = tx.QueryRow(ctx, `SELECT audience FROM device_requests WHERE user_code=$1 AND account_id IS NULL AND expires_at>now()`, deviceCode).Scan(&audience)
+		err = tx.QueryRow(ctx, `SELECT audience,digest FROM device_requests WHERE user_code=$1 AND account_id IS NULL AND expires_at>now()`, deviceCode).Scan(&audience, &deviceDigest)
 		if errors.Is(err, pgx.ErrNoRows) {
 			fail(w, 400)
 			return
@@ -374,8 +379,26 @@ WHERE c.account_id=$1 AND c.password_hash=$2 AND a.active FOR UPDATE OF c`, id, 
 			return
 		}
 	}
-	if screen.Device {
-		tag, err := tx.Exec(ctx, "UPDATE device_requests SET account_id=$1,authenticated_at=$2 WHERE user_code=$3 AND audience=$4 AND account_id IS NULL AND expires_at>now()", id, authTime, deviceCode, audience)
+	if !app.panel && audience != "cli" && (s.accountMail != nil || s.requireLoginEmail) {
+		if s.accountMail == nil {
+			renderAccount(w, 503, accountScreen{Title: "Email login belum tersedia", Message: "Hubungi pengelola ZokuAccount."})
+			return
+		}
+		if email == "" {
+			screen.Message = "Tambahkan dan verifikasi alamat email melalui tautan Verifikasi email sebelum masuk."
+			renderAccount(w, 403, screen)
+			return
+		}
+		s.startLoginEmail(w, r, tx, id, email, deviceDigest)
+		return
+	}
+	finishAccountLogin(w, r, tx, app, id, deviceDigest, authTime)
+}
+
+func finishAccountLogin(w http.ResponseWriter, r *http.Request, tx pgx.Tx, app site, id string, deviceDigest []byte, authTime *time.Time) {
+	ctx := r.Context()
+	if deviceDigest != nil {
+		tag, err := tx.Exec(ctx, "UPDATE device_requests SET account_id=$1,authenticated_at=$2 WHERE digest=$3 AND account_id IS NULL AND expires_at>now()", id, authTime, deviceDigest)
 		if err != nil {
 			fail(w, 503)
 			return
@@ -400,7 +423,7 @@ WHERE c.account_id=$1 AND c.password_hash=$2 AND a.active FOR UPDATE OF c`, id, 
 	if old, err := r.Cookie(sessionName); err == nil {
 		previous = digest(old.Value)
 	}
-	_, err = tx.Exec(ctx, "DELETE FROM web_sessions WHERE expires_at<=now() OR (host=$1 AND digest=$2)", app.origin, previous)
+	_, err := tx.Exec(ctx, "DELETE FROM web_sessions WHERE expires_at<=now() OR (host=$1 AND digest=$2)", app.origin, previous)
 	if err == nil {
 		_, err = tx.Exec(ctx, `INSERT INTO web_sessions(digest,account_id,host,csrf,authenticated_at,expires_at)
 VALUES($1,$2,$3,$4,$5,now()+make_interval(secs=>$6))`, digest(token), id, app.origin, random(), authTime, seconds)

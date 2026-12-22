@@ -172,6 +172,8 @@ func (s *Service) identityRoutes(m *http.ServeMux) {
 			m.HandleFunc(method+" /auth/"+path, s.accountEmailForm)
 		}
 	}
+	m.HandleFunc("GET /auth/login-email", s.confirmLoginEmail)
+	m.HandleFunc("POST /auth/login-email", s.confirmLoginEmail)
 	m.HandleFunc("POST /api/v1/auth/device", s.deviceStart)
 	m.HandleFunc("POST /api/v1/auth/token", s.deviceToken)
 	m.HandleFunc("POST /api/v1/auth/logout", s.nativeLogout)

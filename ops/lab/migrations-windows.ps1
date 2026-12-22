@@ -61,7 +61,7 @@ try {
         Invoke-CheckedNative (Join-Path $pgBin 'createdb.exe') ($pgArgs + @($database))
     }
     Invoke-LabMigration (Join-Path $project 'zoku-service') 'fresh'
-    Assert-LabQuery 'fresh' 'SELECT max(version_id) FROM goose_db_version WHERE is_applied' '8'
+    Assert-LabQuery 'fresh' 'SELECT max(version_id) FROM goose_db_version WHERE is_applied' '9'
     Assert-LabQuery 'fresh' 'SELECT revision FROM operations' '1'
 
     $oldSchema = Join-Path $labRoot 'v003'
@@ -82,7 +82,7 @@ VALUES ('00000000-0000-0000-0000-000000000002', '1.0.0', '', '', true);
     Invoke-CheckedNative (Join-Path $pgBin 'pg_dump.exe') ($pgArgs + @('-Fc','-f',$dump,'upgrade003'))
     Invoke-LabMigration (Join-Path $project 'zoku-service') 'upgrade003'
     Invoke-LabMigration (Join-Path $project 'zoku-service') 'upgrade003'
-    Assert-LabQuery 'upgrade003' 'SELECT count(*) FROM goose_db_version WHERE version_id=8 AND is_applied' '1'
+    Assert-LabQuery 'upgrade003' 'SELECT count(*) FROM goose_db_version WHERE version_id=9 AND is_applied' '1'
     Assert-LabQuery 'upgrade003' 'SELECT count(*) FROM catalog WHERE stable' '2'
     Assert-LabQuery 'upgrade003' 'SELECT count(*) FROM publication_history' '2'
     Assert-LabQuery 'upgrade003' 'SELECT count(*) FROM notifications' '0'

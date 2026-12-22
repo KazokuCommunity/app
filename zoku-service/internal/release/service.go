@@ -23,13 +23,14 @@ import (
 const Bucket = "kazoku-dev"
 
 type Service struct {
-	DB          *pgxpool.Pool
-	store       *minio.Client
-	files       *os.Root
-	bucket      string
-	key         ed25519.PublicKey
-	localToken  string
-	accountMail sendAccountMail
+	DB                *pgxpool.Pool
+	store             *minio.Client
+	files             *os.Root
+	bucket            string
+	key               ed25519.PublicKey
+	localToken        string
+	accountMail       sendAccountMail
+	requireLoginEmail bool
 }
 
 func Required(name string) string {
@@ -112,6 +113,7 @@ func Open(ctx context.Context) (*Service, error) {
 		return nil, err
 	}
 	s.key, s.accountMail = key, accountMail
+	s.requireLoginEmail = mode != "local"
 	if os.Getenv("ZOKU_LAB_TOKEN") != "" {
 		s.localToken = os.Getenv("ZOKU_LAB_TOKEN")
 		if len(s.localToken) < 40 {
