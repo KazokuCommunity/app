@@ -32,7 +32,7 @@ var passwordWork = make(chan struct{}, 4)
 
 var accountForm = template.Must(template.New("account").Parse(accountLayout + `
 {{template "head" .}}
-{{if .Panel}}<p class="context">Akses staf ZokuPanel</p>{{end}}
+{{if .Panel}}<p class="context">Akses admin ZokuPanel</p>{{end}}
 <h1>{{.Title}}</h1>
 {{if .Message}}<p class="notice" {{if .Error}}role="alert"{{end}}>{{.Message}}</p>{{end}}
 {{if .Form}}<form method="post">
@@ -164,7 +164,7 @@ func staffProof(ctx context.Context, tx pgx.Tx, id, code string) (*time.Time, er
 	var key []byte
 	var lastStep int64
 	err := tx.QueryRow(ctx, `SELECT c.totp_key,c.last_totp_step FROM local_credentials c
-WHERE c.account_id=$1 AND c.totp_key IS NOT NULL AND EXISTS(SELECT FROM account_roles WHERE account_id=$1)
+WHERE c.account_id=$1 AND c.totp_key IS NOT NULL AND EXISTS(SELECT FROM account_roles WHERE account_id=$1 AND role='admin')
 FOR UPDATE`, id).Scan(&key, &lastStep)
 	if err != nil {
 		return nil, err
@@ -191,7 +191,7 @@ func (s *Service) EnrollStaff(ctx context.Context, username string) (string, err
 	rand.Read(key)
 	var id string
 	err = tx.QueryRow(ctx, `UPDATE local_credentials c SET totp_key=$2,last_totp_step=-1
-WHERE username=$1 AND EXISTS(SELECT FROM account_roles WHERE account_id=c.account_id) RETURNING account_id`, username, key).Scan(&id)
+WHERE username=$1 AND EXISTS(SELECT FROM account_roles WHERE account_id=c.account_id AND role='admin') RETURNING account_id`, username, key).Scan(&id)
 	if err != nil {
 		return "", err
 	}
@@ -355,13 +355,13 @@ WHERE c.account_id=$1 AND c.password_hash=$2 AND a.active FOR UPDATE OF c`, id, 
 	}
 	if panelPasswordOnly {
 		var staff bool
-		err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM account_roles WHERE account_id=$1)", id).Scan(&staff)
+		err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM account_roles WHERE account_id=$1 AND role='admin')", id).Scan(&staff)
 		if err != nil {
 			fail(w, 503)
 			return
 		}
 		if !staff {
-			screen.Message = "Akun ini memerlukan peran staf untuk masuk ke ZokuPanel."
+			screen.Message = "Akun ini memerlukan peran Admin untuk masuk ke ZokuPanel."
 			renderAccount(w, 403, screen)
 			return
 		}
@@ -370,7 +370,7 @@ WHERE c.account_id=$1 AND c.password_hash=$2 AND a.active FOR UPDATE OF c`, id, 
 	} else if app.panel || audience == "cli" {
 		authTime, err = staffProof(ctx, tx, id, r.PostForm.Get("totp"))
 		if errors.Is(err, pgx.ErrNoRows) {
-			screen.Message = "Akses staf atau kode autentikator tidak sah."
+			screen.Message = "Akses Admin atau kode autentikator tidak sah."
 			renderAccount(w, 403, screen)
 			return
 		}
@@ -481,6 +481,8 @@ func (s *Service) deviceToken(w http.ResponseWriter, r *http.Request) {
 	tag, err := s.DB.Exec(r.Context(), `WITH approved AS (
  DELETE FROM device_requests d USING accounts a
  WHERE d.digest=$1 AND d.audience=$2 AND d.expires_at>now() AND d.account_id=a.id AND a.active
+ AND (d.audience='launcher' OR (d.authenticated_at IS NOT NULL AND EXISTS(
+  SELECT FROM account_roles WHERE account_id=a.id AND role='admin')))
  RETURNING d.account_id,d.audience,d.authenticated_at
 ), expired AS (DELETE FROM native_sessions WHERE expires_at<=now())
 INSERT INTO native_sessions(digest,account_id,audience,authenticated_at,expires_at)

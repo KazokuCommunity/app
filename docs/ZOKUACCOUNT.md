@@ -1,6 +1,6 @@
 # ZokuAccount dengan PostgreSQL
 
-ZokuService menyimpan akun, hash kata sandi, sesi, peran staf, dan konfigurasi autentikator di PostgreSQL. Website menyediakan pendaftaran dengan nama pengguna. Launcher dan CLI menampilkan kode yang disetujui di browser. Panel dan CLI staf memakai kata sandi serta TOTP secara bawaan.
+ZokuService menyimpan akun, hash kata sandi, sesi, peran, dan konfigurasi autentikator di PostgreSQL. **User** bisa masuk ke ZokuAccount, memakai Website untuk mengunduh installer, dan masuk ke Launcher. **Admin** juga bisa mengelola layanan lewat Panel dan CLI. Panel dan CLI publik memakai kata sandi serta TOTP untuk login.
 
 ## Siapkan lab lokal
 
@@ -29,7 +29,7 @@ Untuk CLI, jalankan `sh ops/local.sh cli auth login` dan ikuti kode perangkat. F
 
 ## Manajemen di ZokuPanel
 
-Terapkan migrasi 007 sebelum menggunakan tab **ZokuAccount**. Hanya admin yang dapat membuka tab ini. Cari akun berdasarkan nama, username, email lengkap, atau ID. Panel menampilkan status akun dan verifikasi, peran, MFA, jumlah sesi aktif, Support, dan riwayat audit.
+Terapkan migrasi 007 sebelum menggunakan tab **ZokuAccount**. Cari akun berdasarkan nama, username, email lengkap, atau ID. Pilih **Admin** atau **User** pada bagian **Peran akun**. Akun baru mendapat akses User. Akun lama yang hanya memiliki peran moderator, operator, atau release mendapat akses User sampai admin menetapkan peran baru.
 
 - Undang akun melalui email. Penerima mengatur kata sandinya sendiri saat membuka tautan. Jika perlu, kirim ulang dari detail akun.
 - Ubah nama tampilan, aktifkan atau nonaktifkan akun, atur peran, dan kelola Support dari akun yang dipilih. Menonaktifkan akun mencabut sesi. Admin aktif terakhir yang masih bisa masuk ke panel dilindungi.

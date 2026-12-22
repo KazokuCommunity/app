@@ -83,18 +83,18 @@ func (s *Service) operations(w http.ResponseWriter, r *http.Request) {
 		fail(w, status)
 		return
 	}
-	if !p.canPanel() || (!p.has("operator") && !p.has("release")) {
+	if !p.canPanel() {
 		fail(w, 403)
 		return
 	}
 	if r.Method != "POST" {
 		var state json.RawMessage
 		e := s.DB.QueryRow(ctx, `SELECT json_build_object('revision',revision,'maintenance',maintenance_message,
- 'releases',CASE WHEN $1 THEN (SELECT coalesce(json_agg(x),'[]') FROM (SELECT c.*,h.last_published,n.summary,n.body FROM catalog c LEFT JOIN publication_history h ON h.release_id=c.id LEFT JOIN release_notes n ON n.release_id=c.id ORDER BY stable DESC,kind,version DESC) x) END,
- 'jobs',CASE WHEN $1 THEN (SELECT coalesce(json_agg(j),'[]') FROM (SELECT id,state,release_id,created_at FROM jobs ORDER BY created_at DESC LIMIT 20) j) END,
- 'grants',CASE WHEN $2 THEN (SELECT coalesce(json_agg(g),'[]') FROM (SELECT id,account_id,ends_at FROM support_grants WHERE revoked_at IS NULL AND (ends_at IS NULL OR ends_at>now()) ORDER BY starts_at DESC) g) END,
+ 'releases',(SELECT coalesce(json_agg(x),'[]') FROM (SELECT c.*,h.last_published,n.summary,n.body FROM catalog c LEFT JOIN publication_history h ON h.release_id=c.id LEFT JOIN release_notes n ON n.release_id=c.id ORDER BY stable DESC,kind,version DESC) x),
+ 'jobs',(SELECT coalesce(json_agg(j),'[]') FROM (SELECT id,state,release_id,created_at FROM jobs ORDER BY created_at DESC LIMIT 20) j),
+ 'grants',(SELECT coalesce(json_agg(g),'[]') FROM (SELECT id,account_id,ends_at FROM support_grants WHERE revoked_at IS NULL AND (ends_at IS NULL OR ends_at>now()) ORDER BY starts_at DESC) g),
  'notifications',(SELECT coalesce(json_agg(x),'[]') FROM (SELECT id,message,attempts,sent_at,due FROM notifications ORDER BY id DESC LIMIT 15)x),
- 'pending',(SELECT count(*) FROM notifications WHERE sent_at IS NULL)) FROM operations`, p.has("release"), p.has("admin")).Scan(&state)
+ 'pending',(SELECT count(*) FROM notifications WHERE sent_at IS NULL)) FROM operations`).Scan(&state)
 		if e != nil {
 			dbFail(w, e)
 			return
@@ -114,23 +114,23 @@ func (s *Service) operations(w http.ResponseWriter, r *http.Request) {
 		fail(w, 428)
 		return
 	}
-	role, ok := map[string]string{"promote": "release", "rollback": "release", "notes": "release", "grant": "admin", "revoke": "admin", "maintenance": "operator", "sync": "operator", "retry": "operator"}[in.Action]
+	serverAction, ok := map[string]bool{"promote": false, "rollback": false, "notes": false, "grant": false, "revoke": false, "maintenance": true, "sync": true, "retry": true}[in.Action]
 	if len([]rune(in.Reason)) > 240 || len([]rune(in.Summary)) > 160 || len([]rune(in.Body)) > 3000 || (in.Action == "maintenance" && len([]rune(in.Body)) > 240) {
 		fail(w, 422)
 		return
 	}
-	if !ok || !p.has(role) {
+	if !ok {
 		fail(w, 403)
 		return
 	}
-	if role != "operator" && !validID(in.ID) {
+	if !serverAction && !validID(in.ID) {
 		fail(w, 422)
 		return
 	}
 	if in.Action == "sync" {
 		in.Body = ""
 	}
-	if role == "operator" {
+	if serverAction {
 		in.ID = "kazoku"
 	}
 	tx, e := s.DB.Begin(ctx)

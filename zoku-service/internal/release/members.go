@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -34,7 +33,7 @@ func (s *Service) manage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resource := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/v1/staff/"), "/")[0]
-	if !p.canPanel() || !p.has(map[string]string{"servers": "moderator", "members": "moderator", "accounts": "admin", "audit": "operator"}[resource]) {
+	if !p.canPanel() {
 		fail(w, 403)
 		return
 	}
@@ -213,16 +212,9 @@ func (s *Service) manage(w http.ResponseWriter, r *http.Request) {
 				_, e = tx.Exec(ctx, "WITH removed AS (DELETE FROM whitelist WHERE member_id=$1 RETURNING member_id) UPDATE server_access SET revision=revision+1 WHERE EXISTS(SELECT FROM removed)", id)
 			}
 		case "PUT":
-			if in.Roles == nil {
+			if in.Roles == nil || len(in.Roles) > 1 || len(in.Roles) == 1 && in.Roles[0] != "admin" {
 				fail(w, 422)
 				return
-			}
-			slices.Sort(in.Roles)
-			for i, v := range in.Roles {
-				if !slices.Contains([]string{"admin", "moderator", "operator", "release"}, v) || i > 0 && in.Roles[i-1] == v {
-					fail(w, 422)
-					return
-				}
 			}
 			if _, e = tx.Exec(ctx, "LOCK TABLE account_roles IN EXCLUSIVE MODE"); e != nil {
 				fail(w, 503)

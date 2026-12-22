@@ -93,7 +93,7 @@ WHERE a.active AND c.email=$4 AND ($5='' OR c.account_id=NULLIF($5,'')::uuid) AN
  OR ($2='reset' AND c.email_verified_at IS NOT NULL)
  OR ($2='invite' AND $5<>'' AND c.invite_pending)
  OR ($2='staff-mfa' AND $5<>'' AND c.email_verified_at IS NOT NULL AND c.totp_key IS NULL
-     AND EXISTS(SELECT FROM account_roles WHERE account_id=c.account_id)))`, digest(token), purpose, seconds, email, id)
+     AND EXISTS(SELECT FROM account_roles WHERE account_id=c.account_id AND role='admin')))`, digest(token), purpose, seconds, email, id)
 		if err != nil {
 			log.Print("ZokuAccount: gagal menyiapkan tautan email")
 			return
@@ -276,7 +276,7 @@ AND ((t.purpose='verify' AND c.email_verified_at IS NULL AND NOT c.invite_pendin
  OR (t.purpose='reset' AND c.email_verified_at IS NOT NULL)
  OR (t.purpose='invite' AND c.invite_pending)
  OR (t.purpose='staff-mfa' AND c.email_verified_at IS NOT NULL AND c.totp_key IS NULL
-     AND EXISTS(SELECT FROM account_roles WHERE account_id=c.account_id)))
+     AND EXISTS(SELECT FROM account_roles WHERE account_id=c.account_id AND role='admin')))
 FOR UPDATE OF c`, sum, purpose).Scan(&id, &email, &savedSalt, &savedHash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		renderEmail(w, 400, emailScreen{Title: "Tautan tidak valid", Message: "Tautan sudah dipakai atau kedaluwarsa. Minta tautan baru."})

@@ -119,7 +119,7 @@ func changeAccount(ctx context.Context, tx pgx.Tx, p principal, id, match, actio
 	}
 	var revision int64
 	var enabled, staff bool
-	err = tx.QueryRow(ctx, `SELECT active,revision, EXISTS(SELECT FROM account_roles WHERE account_id=a.id)
+	err = tx.QueryRow(ctx, `SELECT active,revision, EXISTS(SELECT FROM account_roles WHERE account_id=a.id AND role='admin')
  FROM accounts a WHERE id=$1 AND issuer=$2 FOR NO KEY UPDATE OF a`, id, p.Issuer).Scan(&enabled, &revision, &staff)
 	if err != nil {
 		return accountChange{}, err

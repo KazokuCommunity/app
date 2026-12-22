@@ -33,7 +33,7 @@ func (s *Service) panelZip(w http.ResponseWriter, r *http.Request) {
 		fail(w, code)
 		return
 	}
-	if !p.has("release") {
+	if !p.canPanel() {
 		fail(w, 403)
 		return
 	}

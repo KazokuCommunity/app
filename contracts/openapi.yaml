@@ -268,7 +268,7 @@ paths:
     get:
       security: [{cookie: []}]
       responses:
-        '204': {description: Sesi panel dengan peran staf dan MFA}
+        '204': {description: Sesi panel dengan peran Admin dan MFA}
         default: {$ref: '#/components/responses/Error'}
   /auth/session:
     get:
@@ -595,7 +595,7 @@ paths:
               type: object
               required: [roles, reason]
               properties:
-                roles: {type: array, uniqueItems: true, items: {enum: [admin, moderator, release, operator]}}
+                roles: {type: array, maxItems: 1, items: {const: admin}, description: Array kosong menetapkan akses User.}
                 reason: {type: string, minLength: 1}
       responses:
         '200': {$ref: '#/components/responses/Revision'}

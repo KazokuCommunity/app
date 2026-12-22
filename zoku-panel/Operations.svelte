@@ -8,8 +8,8 @@
     releases:Release[] | null
     jobs:{id:string;release_id:string;state:string}[] | null
   }
-  let {roles,api,run,busy}:{
-    roles:string[]; busy:boolean
+  let {api,run,busy}:{
+    busy:boolean
     api:(path:string,method?:string,body?:object,rev?:number)=>Promise<any>
     run:(task:()=>Promise<void>)=>Promise<void>
   }=$props()
@@ -80,21 +80,19 @@
         {:else}<p>Pilih rilis untuk mengatur kanal dan catatan.</p>{/if}
       </section>
     {/if}
-    {#if roles.includes('admin')||roles.includes('operator')}
-      <section>
-        <h2>Server Kazoku</h2>
-        <label>Pengumuman pemeliharaan<input maxlength="240" placeholder="Kosongkan untuk mengakhiri" bind:value={maintenance}></label>
-        <fieldset disabled={busy||!reason.trim()}>
-          <button onclick={()=>save('maintenance',{body:maintenance})}>Simpan pengumuman</button>
-          <button class="plain" onclick={()=>save('sync')}>Sinkronkan whitelist</button>
-          <p>{snapshot.pending} notifikasi Discord belum terkirim</p>
-          <button class="plain" onclick={()=>save('retry')}>Ulangi pengiriman yang gagal</button>
-        </fieldset>
-        {#each snapshot.notifications as n}
-          <article>{n.message} · {n.sent_at?'Terkirim':n.attempts>=6?'Gagal':'Menunggu'} · {n.attempts} percobaan</article>
-        {/each}
-      </section>
-    {/if}
+    <section>
+      <h2>Server Kazoku</h2>
+      <label>Pengumuman pemeliharaan<input maxlength="240" placeholder="Kosongkan untuk mengakhiri" bind:value={maintenance}></label>
+      <fieldset disabled={busy||!reason.trim()}>
+        <button onclick={()=>save('maintenance',{body:maintenance})}>Simpan pengumuman</button>
+        <button class="plain" onclick={()=>save('sync')}>Sinkronkan whitelist</button>
+        <p>{snapshot.pending} notifikasi Discord belum terkirim</p>
+        <button class="plain" onclick={()=>save('retry')}>Ulangi pengiriman yang gagal</button>
+      </fieldset>
+      {#each snapshot.notifications as n}
+        <article>{n.message} · {n.sent_at?'Terkirim':n.attempts>=6?'Gagal':'Menunggu'} · {n.attempts} percobaan</article>
+      {/each}
+    </section>
   </div>
 {/if}
 <style>

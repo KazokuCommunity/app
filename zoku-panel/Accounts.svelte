@@ -10,7 +10,6 @@
   }
   type AuditEvent = { id: number; action: string; reason: string; created_at: string; actor: string }
   const paths = { accounts: '/api/v1/staff/accounts', operations: '/api/v1/staff/operations' }
-  const roles = ['admin', 'moderator', 'operator', 'release']
   let { api, run, busy, emailEnabled, currentID }: {
     api: (path: string, method?: string, body?: object, rev?: number) => Promise<any>
     run: (task: () => Promise<void>) => Promise<void>
@@ -21,7 +20,7 @@
   let selected = $state<Account>()
   const account = $derived(selected)
   let query = $state(''), message = $state(''), reason = $state(''), adding = $state(false)
-  let display = $state(''), active = $state(true), assigned = $state<string[]>([])
+  let display = $state(''), active = $state(true), assigned = $state<'admin' | 'user'>('user')
   let username = $state(''), email = $state(''), inviteName = $state(''), inviteReason = $state('')
   let plan = $state('monthly')
 
@@ -37,7 +36,7 @@
     selected = item
     display = item.display_name
     active = item.active
-    assigned = [...item.roles]
+    assigned = item.roles.includes('admin') ? 'admin' : 'user'
     events = await api('/api/v1/staff/audit?target=' + item.id) ?? []
   }
 
@@ -143,11 +142,14 @@
         <button disabled={busy || !reason.trim() || !display.trim() || (active === account.active && display === account.display_name)}>Simpan profil</button>
       </form>
       <div class="block">
-        <h3>Peran staf</h3>
-        <div class="choices">{#each roles as role}
-          <label class="check"><input type="checkbox" value={role} bind:group={assigned}> {role}</label>
-        {/each}</div>
-        <button disabled={busy || !reason.trim() || !account.active || assigned.slice().sort().join() === account.roles.slice().sort().join()} onclick={() => update('PUT', '/roles', {roles:assigned}, 'Peran diperbarui.', true)}>Simpan peran</button>
+        <h3>Peran akun</h3>
+        <label>Akses
+          <select bind:value={assigned}>
+            <option value="user">User</option>
+            <option value="admin">Admin</option>
+          </select>
+        </label>
+        <button disabled={busy || !reason.trim() || !account.active || (assigned === 'admin') === account.roles.includes('admin')} onclick={() => update('PUT', '/roles', {roles: assigned === 'admin' ? ['admin'] : []}, 'Peran diperbarui.', true)}>Simpan peran</button>
       </div>
       <div class="block">
         <h3>Support</h3>
@@ -169,7 +171,7 @@
           {/if}
           {#if emailEnabled && account.active && account.email_verified}
             <button class="plain" disabled={busy || !reason.trim()} onclick={() => update('POST','/actions',{action:'send-reset'},'Tautan reset dijadwalkan untuk dikirim.')}>Kirim tautan reset</button>
-            {#if account.roles.length && !account.mfa_enrolled}
+            {#if account.roles.includes('admin') && !account.mfa_enrolled}
               <button class="plain" disabled={busy || !reason.trim()} onclick={() => update('POST','/actions',{action:'setup-mfa'},'Tautan pemasangan MFA dijadwalkan untuk dikirim.')}>Kirim tautan pemasangan MFA</button>
             {/if}
           {/if}
@@ -193,7 +195,7 @@
   .account-name small {display:block}
   .block {border-top:1px solid #ded5c4;margin-top:18px;padding-top:12px}
   .block h3 {margin:.4rem 0 .75rem}
-  .choices,.actions {display:flex;flex-wrap:wrap;gap:8px 14px}
+  .actions {display:flex;flex-wrap:wrap;gap:8px 14px}
   .check {display:flex;align-items:center;gap:.5rem;margin-bottom:10px}
   .check input {width:20px;min-height:20px;padding:0}
   select {font:inherit;padding:10px;border:1px solid #bdb1a3;border-radius:6px;background:white}

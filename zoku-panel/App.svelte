@@ -19,9 +19,6 @@
   let busy = $state(true), configured = $state(true), adding = $state(false), message = $state(''), error = $state('')
   const issue = new URLSearchParams(location.search).get('auth')
   const path = '/api/v1/staff/'
-  const admin = $derived(!!profile?.roles.includes('admin'))
-  const allowed = $derived(admin || profile?.roles.includes('moderator'))
-  const canUpload = $derived(admin || profile?.roles.includes('release'))
 
   async function api(url: string, method = 'GET', body?: object, revision?: number) {
     const headers = new Headers()
@@ -62,7 +59,7 @@
   }
   async function select(row?: Member) {
     selected = row; adding = false; events = []; reason = ''
-    if (row && profile?.roles.includes('admin')) events = await api(path + 'audit?target=' + row.id)
+    if (row) events = await api(path + 'audit?target=' + row.id)
   }
   async function load(id?: string) {
     members = await api(path + 'members?q=' + encodeURIComponent(query))
@@ -75,9 +72,8 @@
     if (!session.authenticated) return
     csrf = session.csrf_token
     const me: Profile = await api('/api/v1/me')
+    if (!me.roles.includes('admin')) throw Error('ZokuPanel memerlukan peran Admin.')
     profile = me
-    tab = me.roles.some(role => role === 'admin' || role === 'release') ? 'modpack' : me.roles.includes('moderator') ? 'members' : 'operations'
-    if (tab === 'members') await load()
   }
   function showMembers() {
     tab = 'members'
@@ -106,34 +102,33 @@
 <main class="wrap">
   <div role="status">{busy ? 'Memuat…' : message}</div>
   {#if error}<p role="alert">{error}</p>{/if}
-  {#if profile && (admin || profile.roles.includes("operator") || profile.roles.includes("release"))}
+  {#if profile}
     <nav aria-label="Panel">
-      {#if canUpload}<button class={tab === 'modpack' ? '' : 'plain'} aria-pressed={tab === 'modpack'} disabled={busy} onclick={() => tab='modpack'}>Modpack</button>{/if}
-      {#if admin}<button class={tab === 'accounts' ? '' : 'plain'} aria-pressed={tab === 'accounts'} disabled={busy} onclick={() => tab='accounts'}>Manajemen User</button>{/if}
-      {#if allowed}<button class={tab === 'members' ? '' : 'plain'} aria-pressed={tab === 'members'} disabled={busy} onclick={showMembers}>Anggota</button>{/if}
+      <button class={tab === 'modpack' ? '' : 'plain'} aria-pressed={tab === 'modpack'} disabled={busy} onclick={() => tab='modpack'}>Modpack</button>
+      <button class={tab === 'accounts' ? '' : 'plain'} aria-pressed={tab === 'accounts'} disabled={busy} onclick={() => tab='accounts'}>Manajemen User</button>
+      <button class={tab === 'members' ? '' : 'plain'} aria-pressed={tab === 'members'} disabled={busy} onclick={showMembers}>Anggota</button>
       <button class="plain" aria-pressed={tab === 'operations'} disabled={busy} onclick={() => tab='operations'}>Rilis launcher & server</button>
     </nav>
   {/if}
   {#if !profile}
     <section class="intro">
       <small>Kazoku Community</small>
-      <h1>Akses staf</h1>
+      <h1>Akses admin</h1>
       {#if !busy}
         {#if !configured}<p>Layanan ZokuAccount belum tersedia.</p>
         {:else}
-          {#if issue === 'denied'}<p>Akun ini belum memiliki peran staf.</p>{/if}
+          {#if issue === 'denied'}<p>Akun ini belum memiliki peran Admin.</p>{/if}
           <a class="button" href="/auth/login">Masuk dengan ZokuAccount</a>
         {/if}
         {#if error}<IconButton icon="refresh" label="Coba lagi" onclick={() => run(init)} />{/if}
       {/if}
     </section>
-  {:else if tab === 'modpack' && canUpload}
+  {:else if tab === 'modpack'}
     <Modpack {api} {run} {busy}/>
-  {:else if tab === 'accounts' && admin}
+  {:else if tab === 'accounts'}
     <Accounts {api} {run} {busy} {emailEnabled} currentID={profile.account_id}/>
   {:else if tab === 'operations'}
-    <Operations roles={profile.roles} {api} {run} {busy}/>
-  {:else if !allowed}<h1>Keanggotaan</h1><p>Peran Anda tidak memiliki izin mengelola anggota.</p>
+    <Operations {api} {run} {busy}/>
   {:else}
     <div class="bar"><h1>Anggota</h1><IconButton icon="plus" label="Pengajuan baru" primary disabled={busy} onclick={() => {adding = true; error = ''; message = ''}} /></div>
     <div class="grid">
@@ -167,11 +162,10 @@
             <label>Alasan perubahan<input bind:value={reason} required maxlength="240"></label>
             <button disabled={busy || !reason.trim()}>{selected.status === 'active' ? 'Tangguhkan' : selected.status === 'suspended' ? 'Pulihkan' : 'Aktifkan'}</button>
           </form>
-          {#if admin}<h3>Riwayat perubahan</h3>
-            {#each events as event}
-              <article><small>{new Date(event.created_at).toLocaleString('id-ID')} · {event.action}</small><p>{event.reason}</p><small>Oleh {event.actor}</small></article>
-            {/each}
-          {/if}
+          <h3>Riwayat perubahan</h3>
+          {#each events as event}
+            <article><small>{new Date(event.created_at).toLocaleString('id-ID')} · {event.action}</small><p>{event.reason}</p><small>Oleh {event.actor}</small></article>
+          {/each}
         {:else}<h2>Detail anggota</h2><p>Pilih anggota atau buat pengajuan baru.</p>{/if}
       </section>
     </div>

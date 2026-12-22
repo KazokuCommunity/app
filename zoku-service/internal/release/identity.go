@@ -70,10 +70,9 @@ type principal struct {
 	AuthTime               *time.Time
 }
 
-func (p principal) has(role string) bool {
-	return slices.Contains(p.Roles, "admin") || slices.Contains(p.Roles, role)
+func (p principal) canPanel() bool {
+	return p.AuthTime != nil && slices.Contains(p.Roles, "admin")
 }
-func (p principal) canPanel() bool { return p.AuthTime != nil && len(p.Roles) > 0 }
 func (s *Service) browser(r *http.Request, app site) (principal, int) {
 	var p principal
 	c, e := r.Cookie(sessionName)
@@ -144,7 +143,7 @@ func (s *Service) Staff(ctx context.Context, auth string) (string, int) {
 	if status != 0 {
 		return "", status
 	}
-	if !p.has("release") {
+	if !p.canPanel() {
 		return "", 403
 	}
 	return p.ID, 0
