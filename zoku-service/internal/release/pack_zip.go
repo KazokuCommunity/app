@@ -18,7 +18,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/minio/minio-go/v7"
 )
 
 const zipPackLimit = 512 << 20
@@ -87,12 +86,12 @@ SELECT $1,$2,$3,$4,'uploading' WHERE NOT EXISTS(SELECT FROM packs WHERE version=
 		fail(w, 409)
 		return
 	}
-	stored, err := s.store.PutObject(ctx, s.bucket, "pack-uploads/"+id, http.MaxBytesReader(w, r.Body, zipPackLimit), r.ContentLength, minio.PutObjectOptions{DisableMultipart: true})
-	if err != nil || stored.Size != r.ContentLength {
+	err = s.putObject(ctx, "pack-uploads/"+id, http.MaxBytesReader(w, r.Body, zipPackLimit), r.ContentLength)
+	if err != nil {
 		cleanCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_, _ = s.DB.Exec(cleanCtx, "UPDATE zip_pack_uploads SET state='failed',detail='Unggahan terputus.' WHERE id=$1 AND state='uploading'", id)
-		_ = s.store.RemoveObject(cleanCtx, s.bucket, "pack-uploads/"+id, minio.RemoveObjectOptions{})
+		_ = s.removeObject(cleanCtx, "pack-uploads/"+id)
 		fail(w, 503)
 		return
 	}
@@ -127,7 +126,7 @@ WHERE state='pending' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(
 	}
 	finishFailed := func(reason string) {
 		if _, err := tx.Exec(ctx, "UPDATE zip_pack_uploads SET state='failed',detail=$2 WHERE id=$1", id, reason); err == nil && tx.Commit(ctx) == nil {
-			_ = s.store.RemoveObject(ctx, s.bucket, "pack-uploads/"+id, minio.RemoveObjectOptions{})
+			_ = s.removeObject(ctx, "pack-uploads/"+id)
 		}
 	}
 	seed, err := base64.StdEncoding.DecodeString(os.Getenv("RELEASE_PRIVATE_SEED"))
@@ -176,7 +175,7 @@ WHERE state='pending' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(
 		return
 	}
 	if tx.Commit(ctx) == nil {
-		_ = s.store.RemoveObject(ctx, s.bucket, "pack-uploads/"+id, minio.RemoveObjectOptions{})
+		_ = s.removeObject(ctx, "pack-uploads/"+id)
 	}
 }
 
@@ -185,13 +184,17 @@ type zipLayoutError string
 func (e zipLayoutError) Error() string { return string(e) }
 
 func (s *Service) prepareZipPack(ctx context.Context, id, version string, size int64) ([]byte, error) {
-	f, err := os.CreateTemp("", "kazoku-pack-*.zip")
+	tempDir := ""
+	if s.files != nil {
+		tempDir = s.files.Name()
+	}
+	f, err := os.CreateTemp(tempDir, "kazoku-pack-*.zip")
 	if err != nil {
 		return nil, err
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
-	obj, err := s.store.GetObject(ctx, s.bucket, "pack-uploads/"+id, minio.GetObjectOptions{})
+	obj, err := s.openObject(ctx, "pack-uploads/"+id)
 	if err != nil {
 		return nil, err
 	}
@@ -214,10 +217,13 @@ func (s *Service) prepareZipPack(ctx context.Context, id, version string, size i
 	if _, err = f.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
-	if _, err = s.store.PutObject(ctx, s.bucket, archive.Source, f, size, minio.PutObjectOptions{DisableMultipart: true}); err != nil {
+	if err = s.putObject(ctx, archive.Source, f, size); err != nil {
 		return nil, err
 	}
 	m := pack{2, id, version, "1.21.1", "21.1.268", 21, "0.0.2", "kazoku", files, archive}
+	if s.files != nil {
+		m.Min = "0.0.3"
+	}
 	return json.Marshal(m)
 }
 

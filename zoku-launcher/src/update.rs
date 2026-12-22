@@ -52,19 +52,23 @@ pub fn download(stop: &AtomicBool) -> Result<String> {
             && (1..=128 << 20).contains(&item.size_bytes),
         "Versi atau target tidak sesuai"
     );
-    let redirect = http
+    let download = http
         .get(&format!("{api}/api/v1/public/downloads/{id}"))
-        .call()?;
-    ensure!(redirect.status() == 302, "Rilis tidak aktif");
-    let link = url::Url::parse(redirect.header("Location").context("Tautan hilang")?)?;
-    crate::pack::check_link(&link, &id.to_string())?;
-    let mut body = http
-        .get(link.as_str())
         .set("Accept-Encoding", "identity")
-        .call()
-        .map_err(|_| anyhow::anyhow!("Unduh ulang installer"))?
-        .into_reader()
-        .take(item.size_bytes + 1);
+        .call()?;
+    let download = match download.status() {
+        200 => download,
+        302 => {
+            let link = url::Url::parse(download.header("Location").context("Tautan hilang")?)?;
+            crate::pack::check_link(&link, &id.to_string())?;
+            http.get(link.as_str())
+                .set("Accept-Encoding", "identity")
+                .call()
+                .map_err(|_| anyhow::anyhow!("Unduh ulang installer"))?
+        }
+        _ => anyhow::bail!("Rilis tidak aktif"),
+    };
+    let mut body = download.into_reader().take(item.size_bytes + 1);
     let dir = dirs::download_dir().context("Folder unduhan tidak ditemukan")?;
     let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;
     let mut buf = [0; 65536];

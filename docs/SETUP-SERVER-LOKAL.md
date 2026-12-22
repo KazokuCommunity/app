@@ -1,6 +1,6 @@
 # Setup Zoku di server lokal sampai installer Windows tersedia
 
-Panduan ini memakai [installer server dari GitHub Releases](https://github.com/KazokuCommunity/app/releases/tag/server-v0.0.3), server Linux AMD64, dan Docker Compose v2. Paket berisi installer server, website, panel, API, worker, migrator, CLI, dan migrasi. Installer Windows dibangun terpisah setelah alamat API dan penyimpanan tetap.
+Panduan ini memakai [installer server dari GitHub Releases](https://github.com/KazokuCommunity/app/releases/tag/server-v0.0.4), server Linux AMD64, dan Docker Compose v2. Paket berisi installer server, website, panel, API, worker, migrator, CLI, dan migrasi. Installer Windows dibangun terpisah setelah alamat API ditetapkan.
 
 Siapkan juga **curl**, **jq**, **openssl**, dan **sha256sum** di server. Jalankan perintah Compose dari akun operator yang sudah punya akses ke Docker.
 
@@ -11,16 +11,16 @@ Website, Panel, dan Service dapat berjalan pada satu host Linux. Arahkan domain 
 Jalankan langsung di terminal server:
 
 ~~~bash
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.0.3/install.sh | bash
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.0.4/install.sh | bash
 ~~~
 
 Untuk menyimpan konfigurasi tanpa menyalakan layanan, gunakan:
 
 ~~~bash
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.0.3/install.sh | bash -s -- --configure-only
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.0.4/install.sh | bash -s -- --configure-only
 ~~~
 
-Paket disimpan di **~/.local/share/zoku-server/server-v0.0.3** untuk akun biasa, atau **/opt/zoku/server-v0.0.3** jika installer dijalankan sebagai root. Masuk ke direktori paket yang tercetak sebelum menjalankan perintah operator di bawah. Jika lebih suka mengunduh dan mengekstrak paket sendiri, gunakan kedua aset arsip dan checksum dari rilis yang sama:
+Paket disimpan di **~/.local/share/zoku-server/server-v0.0.4** untuk akun biasa, atau **/opt/zoku/server-v0.0.4** jika installer dijalankan sebagai root. Masuk ke direktori paket yang tercetak sebelum menjalankan perintah operator di bawah. Jika lebih suka mengunduh dan mengekstrak paket sendiri, gunakan kedua aset arsip dan checksum dari rilis yang sama:
 
 ~~~sh
 sha256sum -c zoku-server-linux-amd64.tar.gz.sha256
@@ -30,7 +30,7 @@ cd /srv/zoku
 bash install.sh
 ~~~
 
-Installer menanyakan komponen yang dipasang dan nama domainnya, misalnya **example.net**, **panel.example.net**, dan **api.example.net**. Jika memilih ZokuService, siapkan PostgreSQL dan endpoint S3 HTTPS dari bagian 3. Installer meminta DSN dan kredensial S3 tanpa menampilkannya, membuat pasangan kunci rilis dan updater, menjalankan migrasi, lalu menyalakan API, worker, dan Caddy.
+Installer menanyakan komponen yang dipasang dan nama domainnya, misalnya **example.net**, **panel.example.net**, dan **api.example.net**. Jika memilih ZokuService, siapkan PostgreSQL dari bagian 3. Nilai **DATABASE_URL** terlihat saat diketik dan disimpan di berkas konfigurasi privat. Installer membuat pasangan kunci rilis dan updater, menjalankan migrasi, lalu menyalakan API, worker, dan Caddy.
 
 Website atau Panel yang dipasang tanpa ZokuService memakai backend yang sudah berjalan pada **127.0.0.1:8080** di server yang sama. Pastikan domainnya cocok dengan **WEB_ORIGIN** dan **PANEL_ORIGIN** backend tersebut. Pilih sertifikat TLS sendiri jika Caddy perlu memakai fullchain dan private key yang sudah kamu siapkan.
 
@@ -51,16 +51,15 @@ zoku_compose() {
 
 ## 1. Tentukan alamat yang dipakai pemain
 
-Ganti contoh berikut dengan domain milikmu. Keempat alamat harus bisa di-resolve dari server dan komputer pemain.
+Ganti contoh berikut dengan domain milikmu. Ketiga alamat harus bisa di-resolve dari server dan komputer pemain.
 
 | Layanan | Contoh | Fungsi |
 |---|---|---|
 | ZokuWebsite | https://zoku.example.net | Pendaftaran, login, dan unduhan |
 | ZokuPanel | https://panel.zoku.example.net | Login staf dan penerbitan |
 | ZokuService | https://api.zoku.example.net | Login perangkat, instance, dan updater |
-| Penyimpanan S3 | https://objects.zoku.example.net | Unduh dan unggah objek bertanda tangan |
 
-Untuk pemain **satu LAN**, gunakan DNS lokal yang mengarah ke IP LAN server serta sertifikat TLS tepercaya untuk nama tersebut. Untuk pemain **dari internet**, gunakan DNS publik dan arahkan TCP 80/443 ke Caddy jika Caddy yang mengurus sertifikat. Jika server hanya dapat dijangkau lewat LAN, gunakan sertifikat yang diperoleh melalui DNS-01 atau terminasi TLS yang sudah ada. Untuk contoh sertifikat yang kamu sediakan sendiri, lihat bagian 6. Port 8080, PostgreSQL dan port MinIO langsung tetap di loopback. [Caddy Automatic HTTPS](https://caddyserver.com/docs/automatic-https)
+Untuk pemain **satu LAN**, gunakan DNS lokal yang mengarah ke IP LAN server serta sertifikat TLS tepercaya untuk nama tersebut. Untuk pemain **dari internet**, gunakan DNS publik dan arahkan TCP 80/443 ke Caddy jika Caddy yang mengurus sertifikat. Jika server hanya dapat dijangkau lewat LAN, gunakan sertifikat yang diperoleh melalui DNS-01 atau terminasi TLS yang sudah ada. Untuk contoh sertifikat yang kamu sediakan sendiri, lihat bagian 6. Port 8080 dan PostgreSQL tetap di loopback. [Caddy Automatic HTTPS](https://caddyserver.com/docs/automatic-https)
 
 ## 2. Ekstrak paket dan siapkan folder konfigurasi
 
@@ -74,13 +73,14 @@ cd /srv/zoku
 
 umask 077
 ZOKU_CFG="$HOME/.config/zoku-server"
-install -d -m 0700 "$ZOKU_CFG" "$ZOKU_CFG/signatures"
+install -d -m 0700 "$ZOKU_CFG" "$ZOKU_CFG/storage"
+install -d -m 0755 "$ZOKU_CFG/signatures"
 docker compose version
 ~~~
 
 Perintah manual berikut memakai **/srv/zoku** sebagai direktori paket. Jika memakai Quick Setup, ganti direktori tersebut dengan lokasi yang tercetak oleh installer dan gunakan **~/.config/zoku-install** untuk **ZOKU_CFG**. Jika membuka terminal baru, atur kembali **ZOKU_CFG**.
 
-## 3. Siapkan PostgreSQL dan penyimpanan objek
+## 3. Siapkan PostgreSQL dan penyimpanan lokal
 
 ### PostgreSQL
 
@@ -112,21 +112,13 @@ REVOKE CONNECT ON DATABASE zoku FROM PUBLIC;
 
 Jika **pg_isready** belum siap, ulangi sebelum menjalankan psql. Untuk pemasangan awal di satu host, contoh memakai role database khusus itu untuk migrasi dan aplikasi. Kredensial superuser PostgreSQL tidak digunakan ZokuService.
 
-### S3
+### Penyimpanan lokal
 
-Buat bucket privat, misalnya **kazoku-staging**, melalui penyedia S3 yang sudah kamu gunakan. Buat kredensial aplikasi dengan akses ke bucket itu saja, termasuk pemeriksaan bucket, baca objek, dan tulis objek. Pilih endpoint HTTPS yang kompatibel dengan tanda tangan SigV4, region **us-east-1**, dan URL path-style **/nama-bucket/nama-objek**. ZokuService menandatangani URL ke alamat yang persis sama dengan **S3_ENDPOINT**. Komputer pemain harus bisa menjangkau alamat itu karena unduhan berpindah dari Website ke S3.
+Quick Setup membuat folder **storage** di dalam **ZOKU_INSTALL_CONFIG_DIR** dengan default **~/.config/zoku-install/storage**. API dan worker memakai folder itu untuk ZIP dari Panel, modpack yang terbit, dan installer Windows. Cadangkan penyimpanan, konfigurasi, kunci rilis, dan database bersama-sama.
 
-Jika memakai **MinIO yang sudah berjalan di server lokal**, biarkan API MinIO terikat di loopback, misalnya **127.0.0.1:19000**, dan teruskan domain S3 lewat Caddy seperti berikut. Pakai nama objek yang sebenarnya. Biarkan Host dan path utuh agar tanda tangan tetap valid. Buat bucket melalui konsol admin privat atau **mc**, lalu jalankan **mc anonymous set none ALIAS/kazoku-staging** jika bucket pernah dibuat anonim. [Caddy reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) · [MinIO Client](https://minio.community/community/minio-object-store/reference/minio-mc.html)
+Untuk setup manual, isi **ZOKU_STORAGE_HOST_DIR** dengan path absolut yang bisa ditulis oleh UID dan GID di **compose.env**.
 
-Tambahkan blok ini ke **ops/staging/Caddyfile** hanya jika endpoint objek berada di server ini:
-
-~~~caddyfile
-objects.zoku.example.net {
-    reverse_proxy 127.0.0.1:19000
-}
-~~~
-
-Jika memakai S3 terkelola, gunakan hostname endpoint penyedia dan lewati blok Caddy tambahan itu.
+Jika sudah memakai S3, konfigurasi lama tetap memakai bucket. Untuk pindah ke disk, siapkan Launcher 0.0.3 atau lebih baru terlebih dahulu. Hentikan API dan worker, salin objek ke folder **storage** dengan nama dan struktur key yang sama, lalu atur **ZOKU_STORAGE_HOST_DIR** di **compose.env** serta **ZOKU_STORAGE_DIR=/storage** di **api.env** dan **worker.env**. Pertahankan database dan kunci penandatanganan. Jalankan kembali project Compose yang sama dengan YAML paket baru dan uji unduhan sebelum menghapus objek lama. Quick Setup mengikat direktori konfigurasi ke versi paket awal.
 
 ## 4. Buat dua pasangan kunci dan isi konfigurasi
 
@@ -152,6 +144,7 @@ WEB_HOST=zoku.example.net
 PANEL_HOST=panel.zoku.example.net
 API_HOST=api.zoku.example.net
 SIGNATURE_DIR=/home/operator/.config/zoku-server/signatures
+ZOKU_STORAGE_HOST_DIR=/home/operator/.config/zoku-server/storage
 MIGRATOR_ENV=/home/operator/.config/zoku-server/migrator.env
 API_ENV=/home/operator/.config/zoku-server/api.env
 WORKER_ENV=/home/operator/.config/zoku-server/worker.env
@@ -163,17 +156,14 @@ Buat **migrator.env** dengan baris **DATABASE_URL** yang sama dengan di bawah. B
 DATABASE_URL=postgres://zoku:GANTI_PASSWORD_DB@127.0.0.1:55432/zoku?sslmode=disable
 WEB_ORIGIN=https://zoku.example.net
 PANEL_ORIGIN=https://panel.zoku.example.net
-S3_ENDPOINT=objects.zoku.example.net
-S3_ACCESS_KEY=GANTI_ACCESS_KEY
-S3_SECRET_KEY=GANTI_SECRET_KEY
-ZOKU_BUCKET=kazoku-staging
+ZOKU_STORAGE_DIR=/storage
 RELEASE_PUBLIC_KEY=GANTI_RELEASE_PUBLIC_KEY
 UPDATE_PUBLIC_KEY=GANTI_UPDATE_PUBLIC_KEY
 ~~~
 
-**sslmode=disable** di contoh hanya untuk PostgreSQL di loopback host yang sama. **S3_ENDPOINT** tidak memakai skema atau path. Origin memakai HTTPS tanpa garis miring penutup. Compose paket mengatur **ZOKU_ENV=staging** dan memasang folder tanda tangan secara read-only. [Referensi berkas lingkungan Compose](https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/)
+**sslmode=disable** di contoh hanya untuk PostgreSQL di loopback host yang sama. Origin memakai HTTPS tanpa garis miring penutup. Compose paket mengatur **ZOKU_ENV=staging** dan memasang folder tanda tangan secara read-only. [Referensi berkas lingkungan Compose](https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/)
 
-Untuk **worker.env**, gunakan **DATABASE_URL**, **WEB_ORIGIN**, **PANEL_ORIGIN**, **S3_ENDPOINT**, **S3_ACCESS_KEY**, **S3_SECRET_KEY**, **ZOKU_BUCKET**, dan **RELEASE_PUBLIC_KEY** yang sama. Tambahkan **RELEASE_PRIVATE_SEED** dari **release-sign.env**.
+Untuk **worker.env**, gunakan **DATABASE_URL**, **WEB_ORIGIN**, **PANEL_ORIGIN**, **ZOKU_STORAGE_DIR**, dan **RELEASE_PUBLIC_KEY** yang sama. Tambahkan **RELEASE_PRIVATE_SEED** dari **release-sign.env**.
 
 Opsional, tambahkan **SMTP_USERNAME** dan **SMTP_APP_PASSWORD** ke **api.env** untuk verifikasi email dan reset kata sandi. Dengan SMTP kosong, pemain bisa daftar dengan username dan kata sandi. Jika SMTP aktif, pemain harus menyelesaikan verifikasi email sebelum login. Gunakan App Password baru dari akun Gmail pengirim yang kamu siapkan. [Panduan ZokuAccount](ZOKUACCOUNT.md)
 
@@ -195,7 +185,7 @@ curl -fsS -o /dev/null -w 'API readiness: %{http_code}\n' http://127.0.0.1:8080/
 zoku_compose ps
 ~~~
 
-Mulai edge sebelum API jika Caddy juga mengakhiri TLS untuk S3 lokal. Tunggu domain objek bisa diakses lewat HTTPS sebelum menyalakan API. Status **204** dari **/readyz** menandakan koneksi database siap. Jika layanan terus restart, cek **zoku_compose logs --tail=80 api worker edge**.
+Status **204** dari **/readyz** menandakan koneksi database siap. Jika layanan terus restart, cek **zoku_compose logs --tail=80 api worker edge**.
 
 ## 6. Jika kamu menyediakan sertifikat TLS sendiri
 
@@ -240,12 +230,11 @@ zoku_compose exec api /bin-kazoku/zokuservice enroll-staff nama-staf
 
 ## 8. Build installer Windows untuk server ini
 
-Pada Windows, buka checkout repo yang berisi **Cargo.lock** dan **ops/installer/windows.iss**. Pasang Rust MSVC, build tools, dan Inno Setup. Gunakan versi Cargo.toml. Pada paket ini versinya **0.0.2**.
+Pada Windows, buka checkout repo yang berisi **Cargo.lock** dan **ops/installer/windows.iss**. Pasang Rust MSVC, build tools, dan Inno Setup. Pakai Launcher **0.0.3** atau lebih baru untuk modpack yang diunduh langsung dari ZokuService.
 
 ~~~powershell
 $env:ZOKU_API_ORIGIN = 'https://api.zoku.example.net'
-$env:ZOKU_OBJECT_ORIGIN = 'https://objects.zoku.example.net'
-$env:ZOKU_BUCKET = 'kazoku-staging'
+Remove-Item Env:ZOKU_OBJECT_ORIGIN, Env:ZOKU_BUCKET -ErrorAction SilentlyContinue
 $env:RELEASE_PUBLIC_KEY = 'GANTI_RELEASE_PUBLIC_KEY'
 $env:UPDATE_PUBLIC_KEY = 'GANTI_UPDATE_PUBLIC_KEY'
 
@@ -256,7 +245,7 @@ $iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
 if (!(Test-Path -LiteralPath $iscc)) {
     $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 }
-& $iscc '/DVersion=0.0.2' 'ops/installer/windows.iss'
+& $iscc '/DVersion=0.0.3' 'ops/installer/windows.iss'
 if ($LASTEXITCODE -ne 0) { throw 'Build installer gagal' }
 
 Get-FileHash -Algorithm SHA256 'out/ZokuLauncher-windows-x86_64.exe'
@@ -272,7 +261,7 @@ Di server, tetapkan lokasi installer yang sudah disalin. Cocokkan SHA-256 dengan
 cd /srv/zoku
 ZOKU_CFG="$HOME/.config/zoku-server"
 INSTALLER="$HOME/ZokuLauncher-windows-x86_64.exe"
-VERSION=0.0.2
+VERSION=0.0.3
 sha256sum "$INSTALLER"
 
 ./ops/build/bin/zoku auth login
@@ -318,14 +307,13 @@ Di ZokuPanel, buka **Rilis launcher & server**. Pilih kandidat Windows dengan ve
 ## 10. Tes sebagai pemain
 
 1. Di Windows lain, buka ZokuWebsite, buat atau gunakan akun pemain, lalu masuk. Klik **Unduh berkas uji · Windows 64-bit** pada kanal staging.
-2. Cocokkan SHA-256 unduhan dengan nilai yang tampil di website. Jika browser menyimpan objek dengan nama UUID tanpa ekstensi, simpan sebagai **ZokuLauncher-windows-x86_64.exe** agar tipe berkasnya sesuai.
+2. Cocokkan SHA-256 unduhan dengan nilai yang tampil di website.
 3. Jalankan installer dan buka launcher. Klik **Masuk** dan pastikan tautan verifikasi menuju domain Website. Untuk uji unduh instance, unggah modpack ZIP yang cocok dari tab **Modpack** terlebih dahulu. Untuk uji sampai game, komputer pemain juga perlu Java 21 x64, Minecraft 1.21.1, dan NeoForge 21.1.268 sesuai [panduan alur utama](ALUR-UTAMA.md).
 
 | Gejala | Periksa |
 |---|---|
 | Daftar mengembalikan 403 | Buka halaman dari hostname Website yang sama persis dengan **WEB_ORIGIN**, termasuk HTTPS. |
 | Panel kembali ke login | Cocokkan **PANEL_ORIGIN**, peran, waktu server dan perangkat, serta kode autentikator yang masih baru. |
-| API gagal siap | Periksa DATABASE_URL, hasil migrasi, koneksi HTTPS ke S3, bucket, dan izin kredensial. |
+| API gagal siap | Periksa DATABASE_URL, hasil migrasi, lokasi dan izin tulis folder storage. |
 | Daftar unduhan masih kosong | Pastikan worker menghasilkan **done**, kandidat **ready**, dan panel sudah menerbitkannya ke kanal stabil. |
-| Unduhan menuju host yang salah atau S3 mengembalikan 403 | Pastikan **S3_ENDPOINT**, DNS klien, sertifikat, Host, dan path proxy persis seperti alamat yang ditandatangani. |
-| Launcher menghubungi localhost atau menolak host unduhan | Bangun ulang installer dengan **ZOKU_API_ORIGIN**, **ZOKU_OBJECT_ORIGIN**, dan **ZOKU_BUCKET** yang sesuai. |
+| Launcher menghubungi localhost atau menolak host unduhan | Bangun ulang installer versi minimal **0.0.3** dengan **ZOKU_API_ORIGIN** sesuai domain API. |

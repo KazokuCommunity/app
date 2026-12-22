@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/minio/minio-go/v7"
 )
 
 type packFile struct {
@@ -78,6 +77,9 @@ func (s *Service) PublishPack(ctx context.Context, dir, version string) error {
 		return errors.New("pasangan kunci salah")
 	}
 	m := pack{1, uuid.NewString(), version, "1.21.1", "21.1.268", 21, "0.0.1", "kazoku", nil, nil}
+	if s.files != nil {
+		m.Min = "0.0.3"
+	}
 	seen := map[string]bool{}
 	hasMod := false
 	var total int64
@@ -122,10 +124,10 @@ func (s *Service) PublishPack(ctx context.Context, dir, version string) error {
 		if _, e = f.Seek(0, 0); e != nil {
 			return e
 		}
-		if _, e = s.store.PutObject(ctx, s.bucket, source, f, n, minio.PutObjectOptions{DisableMultipart: true, DisableContentSha256: true}); e != nil {
+		if e = s.putObject(ctx, source, f, n); e != nil {
 			return e
 		}
-		obj, e := s.store.GetObject(ctx, s.bucket, source, minio.GetObjectOptions{})
+		obj, e := s.openObject(ctx, source)
 		if e != nil {
 			return e
 		}
@@ -203,16 +205,9 @@ func (s *Service) gamePack(w http.ResponseWriter, r *http.Request) {
 		fail(w, 410)
 		return
 	}
-	if r.Method != "POST" {
+	hash := r.PathValue("hash")
+	if r.Method != "POST" && hash == "" {
 		reply(w, 200, data{"data": data{"payload_base64": payload, "signature_base64": sig, "key_id": "kazoku-local-v1"}})
-		return
-	}
-	var in struct {
-		Hashes []string `json:"hashes"`
-	}
-	body, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 8192))
-	if e != nil || json.Unmarshal(body, &in) != nil || len(in.Hashes) == 0 || len(in.Hashes) > 64 {
-		fail(w, 400)
 		return
 	}
 	sources := map[string]string{}
@@ -223,11 +218,31 @@ func (s *Service) gamePack(w http.ResponseWriter, r *http.Request) {
 			sources[f.SHA] = f.Source
 		}
 	}
-	links := map[string]string{}
-	for _, h := range in.Hashes {
-		if sources[h] == "" {
+	if r.Method != "POST" {
+		if s.files == nil || !validHash(hash) || sources[hash] != "packs/"+id+"/"+hash {
 			fail(w, 404)
 			return
+		}
+		s.serveDiskObject(w, r, sources[hash], "modpack", hash)
+		return
+	}
+	var in struct {
+		Hashes []string `json:"hashes"`
+	}
+	body, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 8192))
+	if e != nil || json.Unmarshal(body, &in) != nil || len(in.Hashes) == 0 || len(in.Hashes) > 64 {
+		fail(w, 400)
+		return
+	}
+	links := map[string]string{}
+	for _, h := range in.Hashes {
+		if !validHash(h) || sources[h] != "packs/"+id+"/"+h {
+			fail(w, 404)
+			return
+		}
+		if s.files != nil {
+			links[h] = "/api/v1/releases/" + id + "/files/" + h
+			continue
 		}
 		u, e := s.store.PresignedGetObject(ctx, s.bucket, sources[h], 5*time.Minute, nil)
 		if e != nil {

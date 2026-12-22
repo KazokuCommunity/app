@@ -199,15 +199,18 @@ fn fetch(client: &Client, id: &str, entry: &Entry, path: &Path, stop: &AtomicBoo
         &format!("releases/{id}/download-links"),
         Some(json!({"hashes":[entry.sha256]})),
     )?;
-    let link = url::Url::parse(
-        data[&entry.sha256]
-            .as_str()
-            .context("Tautan tidak tersedia")?,
-    )?;
-    check_link(&link, &entry.source_id)?;
-    let mut req = agent()
-        .get(link.as_str())
-        .set("Accept-Encoding", "identity");
+    let link = data[&entry.sha256]
+        .as_str()
+        .context("Tautan tidak tersedia")?;
+    let local_path = format!("/api/v1/releases/{id}/files/{}", entry.sha256);
+    let mut req = if link == local_path {
+        client.get(&local_path)?
+    } else {
+        let url = url::Url::parse(link)?;
+        check_link(&url, &entry.source_id)?;
+        agent().get(url.as_str())
+    }
+    .set("Accept-Encoding", "identity");
     if start > 0 {
         req = req.set("Range", &format!("bytes={start}-"))
     }

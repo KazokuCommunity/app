@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path/filepath"
 
 	"time"
 )
@@ -24,6 +25,7 @@ const Bucket = "kazoku-dev"
 type Service struct {
 	DB          *pgxpool.Pool
 	store       *minio.Client
+	files       *os.Root
 	bucket      string
 	key         ed25519.PublicKey
 	localToken  string
@@ -53,6 +55,9 @@ func Open(ctx context.Context) (*Service, error) {
 		if Required("WEB_ORIGIN") == Required("PANEL_ORIGIN") {
 			return nil, errors.New("host panel harus terpisah")
 		}
+	}
+	storageDir := os.Getenv("ZOKU_STORAGE_DIR")
+	if storageDir == "" && mode != "local" {
 		bucket = Required("ZOKU_BUCKET")
 		if bucket == Bucket {
 			return nil, errors.New("gunakan bucket staging")
@@ -62,23 +67,40 @@ func Open(ctx context.Context) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	s := &Service{bucket: bucket, DB: db}
+	ready := false
+	defer func() {
+		if !ready {
+			s.Close()
+		}
+	}()
 	if err = db.Ping(ctx); err != nil {
 		return nil, err
 	}
-	store, err := minio.New(Required("S3_ENDPOINT"), &minio.Options{Secure: mode != "local", Creds: credentials.NewStaticV4(Required("S3_ACCESS_KEY"), Required("S3_SECRET_KEY"), ""), Region: "us-east-1", BucketLookup: minio.BucketLookupPath})
-	if err != nil {
-		return nil, err
-	}
-	present, err := store.BucketExists(ctx, bucket)
-	if err != nil {
-		return nil, err
-	}
-	if !present {
-		if mode != "local" {
-			return nil, errors.New("bucket belum tersedia")
+	if storageDir != "" {
+		if !filepath.IsAbs(storageDir) {
+			return nil, errors.New("ZOKU_STORAGE_DIR harus berupa path absolut")
 		}
-		if err = store.MakeBucket(ctx, Bucket, minio.MakeBucketOptions{}); err != nil {
+		s.files, err = os.OpenRoot(storageDir)
+		if err != nil {
+			return nil, fmt.Errorf("buka penyimpanan disk: %w", err)
+		}
+	} else {
+		s.store, err = minio.New(Required("S3_ENDPOINT"), &minio.Options{Secure: mode != "local", Creds: credentials.NewStaticV4(Required("S3_ACCESS_KEY"), Required("S3_SECRET_KEY"), ""), Region: "us-east-1", BucketLookup: minio.BucketLookupPath})
+		if err != nil {
 			return nil, err
+		}
+		present, err := s.store.BucketExists(ctx, bucket)
+		if err != nil {
+			return nil, err
+		}
+		if !present {
+			if mode != "local" {
+				return nil, errors.New("bucket belum tersedia")
+			}
+			if err = s.store.MakeBucket(ctx, bucket, minio.MakeBucketOptions{}); err != nil {
+				return nil, err
+			}
 		}
 	}
 	key, err := base64.StdEncoding.DecodeString(Required("RELEASE_PUBLIC_KEY"))
@@ -87,17 +109,24 @@ func Open(ctx context.Context) (*Service, error) {
 	}
 	accountMail, err := loadAccountMail()
 	if err != nil {
-		db.Close()
 		return nil, err
 	}
-	s := &Service{bucket: bucket, DB: db, store: store, key: key, accountMail: accountMail}
+	s.key, s.accountMail = key, accountMail
 	if os.Getenv("ZOKU_LAB_TOKEN") != "" {
 		s.localToken = os.Getenv("ZOKU_LAB_TOKEN")
 		if len(s.localToken) < 40 {
 			return nil, errors.New("token lab terlalu pendek")
 		}
 	}
+	ready = true
 	return s, nil
+}
+
+func (s *Service) Close() {
+	if s.files != nil {
+		_ = s.files.Close()
+	}
+	s.DB.Close()
 }
 func NewAccountOperator(db *pgxpool.Pool, mode, labToken string) *Service {
 	s := &Service{DB: db}
@@ -163,7 +192,7 @@ func (s *Service) Work(ctx context.Context) error {
 	defer cancel()
 	valid := ed25519.Verify(s.key, Message(target, version, digest), signature)
 	if valid {
-		obj, e := s.store.GetObject(check, s.bucket, file, minio.GetObjectOptions{})
+		obj, e := s.openObject(check, file)
 		valid = false
 		if e == nil {
 			defer obj.Close()

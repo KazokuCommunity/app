@@ -20,7 +20,10 @@ jobs:
         shell: bash
         run: |
           set -eu
-          [[ "$ZOKU_API_ORIGIN" == https://* && "$ZOKU_OBJECT_ORIGIN" == https://* && -n "$ZOKU_BUCKET" ]]
+          [[ "$ZOKU_API_ORIGIN" == https://* ]]
+          if [[ -n "$ZOKU_OBJECT_ORIGIN" || -n "$ZOKU_BUCKET" ]]; then
+            [[ "$ZOKU_OBJECT_ORIGIN" == https://* && -n "$ZOKU_BUCKET" ]]
+          fi
           [[ "$UPDATE_PUBLIC_KEY" != "$RELEASE_PUBLIC_KEY" ]]
           for key in "$UPDATE_PUBLIC_KEY" "$RELEASE_PUBLIC_KEY"; do
             test "$(printf %s "$key" | base64 -d | wc -c)" -eq 32

@@ -30,8 +30,10 @@ paths:
     get:
       parameters: [{$ref: '#/components/parameters/Id'}]
       responses:
+        '200': {description: Installer aktif dari penyimpanan lokal}
+        '206': {description: Rentang byte installer dari penyimpanan lokal}
         '302':
-          description: Installer yang masih aktif
+          description: Tautan installer aktif pada penyimpanan S3 lama
           headers: {Location: {required: true, schema: {type: string, format: uri}}}
         '410': {$ref: '#/components/responses/Error'}
   /api/v1/public/servers/{id}:
@@ -346,9 +348,20 @@ paths:
               schema:
                 type: object
                 properties:
-                  data: {type: object, additionalProperties: {type: string, format: uri}}
+                  data: {type: object, additionalProperties: {type: string, format: uri-reference}}
                   expires_in: {const: 300}
         '410': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/releases/{id}/files/{hash}:
+    get:
+      security: [{bearer: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {in: path, name: hash, required: true, schema: {type: string, pattern: '^[a-f0-9]{64}$'}}
+        - {in: header, name: Range, schema: {type: string}}
+      responses:
+        '200': {description: Berkas dari manifest aktif pada penyimpanan lokal}
+        '206': {description: Rentang byte berkas}
         default: {$ref: '#/components/responses/Error'}
   /api/v1/staff/servers/kazoku/whitelist:
     get:

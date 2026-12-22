@@ -36,18 +36,13 @@ config=${ZOKU_INSTALL_CONFIG_DIR:-"${XDG_CONFIG_HOME:-"$HOME/.config"}/zoku-inst
   die 'Konfigurasi paket staging tidak ditemukan.'
 
 ask() {
-  local prompt=$1 default=${2:-} secret=${3:-}
+  local prompt=$1 default=${2:-}
   if [[ -n $default ]]; then
     printf '%s [%s]: ' "$prompt" "$default" >&2
   else
     printf '%s: ' "$prompt" >&2
   fi
-  if [[ $secret == secret ]]; then
-    IFS= read -rs answer || die 'Input dihentikan.'
-    printf '\n' >&2
-  else
-    IFS= read -r answer || die 'Input dihentikan.'
-  fi
+  IFS= read -r answer || die 'Input dihentikan.'
   answer=${answer%$'\r'}
   answer=${answer:-$default}
 }
@@ -139,21 +134,9 @@ else
     die 'Gunakan domain berbeda untuk Website, Panel, dan API.'
 
   if (( service )); then
-    printf '\nSiapkan PostgreSQL dan bucket S3 privat yang bisa diakses lewat HTTPS.\n'
-    ask 'DATABASE_URL PostgreSQL' '' secret; database=$answer
+    printf '\nSiapkan PostgreSQL. Modpack dan installer Windows disimpan di disk server.\n'
+    ask 'DATABASE_URL PostgreSQL'; database=$answer
     [[ $database == postgres://* || $database == postgresql://* ]] || die 'Gunakan DSN PostgreSQL yang valid.'
-    ask 'Endpoint S3, contoh objects.example.net'; s3_endpoint=${answer,,}
-    valid_domain "${s3_endpoint%%:*}" || die 'Endpoint S3 harus berupa hostname tanpa skema atau path.'
-    if [[ $s3_endpoint == *:* ]]; then
-      s3_port=${s3_endpoint#*:}
-      [[ $s3_port =~ ^[1-9][0-9]{0,4}$ ]] && (( s3_port <= 65535 )) || die 'Port S3 tidak valid.'
-    fi
-    ask 'Nama bucket privat' kazoku-staging; bucket=$answer
-    [[ $bucket =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ && $bucket != kazoku-dev ]] ||
-      die 'Pakai nama bucket staging yang valid, misalnya kazoku-staging.'
-    ask 'S3 access key' '' secret; s3_access=$answer
-    ask 'S3 secret key' '' secret; s3_secret=$answer
-    [[ -n $s3_access && -n $s3_secret ]] || die 'Access key dan secret key S3 wajib diisi.'
   else
     printf 'Website dan Panel memakai ZokuService yang sudah berjalan pada 127.0.0.1:8080.\n'
   fi
@@ -188,6 +171,7 @@ else
     env_line PANEL_HOST "$panel_host"
     env_line API_HOST "$api_host"
     env_line SIGNATURE_DIR "$config/signatures"
+    env_line ZOKU_STORAGE_HOST_DIR "$config/storage"
     env_line MIGRATOR_ENV "$config/migrator.env"
     env_line API_ENV "$config/api.env"
     env_line WORKER_ENV "$config/worker.env"
@@ -199,6 +183,8 @@ else
   : > "$draft/api.env"
   : > "$draft/worker.env"
   if (( service )); then
+    mkdir -m 0700 -- "$draft/storage"
+    if (( $(id -u) == 0 )); then chown "$uid:$gid" "$draft/storage"; fi
     "$root/ops/build/bin/zoku" keygen > "$draft/release-sign.env"
     "$root/ops/build/bin/zoku" keygen | sed 's/^RELEASE_/UPDATE_/' > "$draft/update-sign.env"
     release_key=$(sed -n 's/^RELEASE_PUBLIC_KEY=//p' "$draft/release-sign.env")
@@ -209,16 +195,13 @@ else
       env_line DATABASE_URL "$database"
       env_line WEB_ORIGIN "https://$web_host"
       env_line PANEL_ORIGIN "https://$panel_host"
-      env_line S3_ENDPOINT "$s3_endpoint"
-      env_line S3_ACCESS_KEY "$s3_access"
-      env_line S3_SECRET_KEY "$s3_secret"
-      env_line ZOKU_BUCKET "$bucket"
+      env_line ZOKU_STORAGE_DIR /storage
       env_line RELEASE_PUBLIC_KEY "$release_key"
     } > "$draft/api.env"
     cp -- "$draft/api.env" "$draft/worker.env"
     env_line RELEASE_PRIVATE_SEED "$release_seed" >> "$draft/worker.env"
     env_line UPDATE_PUBLIC_KEY "$update_key" >> "$draft/api.env"
-    unset database s3_access s3_secret release_seed
+    unset database release_seed
   fi
 
   awk -v web="$website" -v panel="$panel" -v api="$service" -v tls="${tls_dir:+1}" '
@@ -259,7 +242,7 @@ docker compose version >/dev/null || die 'Plugin Docker Compose v2 diperlukan.'
 compose_args=(--project-name zoku-install --env-file "$config/compose.env" -f "$root/ops/staging/compose.yaml")
 if [[ -f $config/tls.override.yaml ]]; then compose_args+=(-f "$config/tls.override.yaml"); fi
 compose() (
-  unset SERVICE_UID SERVICE_GID WEB_HOST PANEL_HOST API_HOST SIGNATURE_DIR MIGRATOR_ENV API_ENV WORKER_ENV CADDY_CONFIG ZOKU_TLS_DIR
+  unset SERVICE_UID SERVICE_GID WEB_HOST PANEL_HOST API_HOST SIGNATURE_DIR ZOKU_STORAGE_HOST_DIR MIGRATOR_ENV API_ENV WORKER_ENV CADDY_CONFIG ZOKU_TLS_DIR
   docker compose "${compose_args[@]}" "$@"
 )
 compose config --quiet
@@ -273,7 +256,7 @@ fi
 for (( attempt=1; attempt<=30; attempt++ )); do
   if curl -fsS --max-time 2 http://127.0.0.1:8080/readyz >/dev/null 2>&1; then break; fi
   if (( attempt == 30 )); then
-    die 'ZokuService belum siap di 127.0.0.1:8080. Periksa database, S3 dan log API, lalu jalankan ulang installer.'
+    die 'ZokuService belum siap di 127.0.0.1:8080. Periksa database, izin storage dan log API, lalu jalankan ulang installer.'
   fi
   sleep 2
 done

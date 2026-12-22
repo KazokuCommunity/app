@@ -57,7 +57,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer s.DB.Close()
+	defer s.Close()
 	switch os.Args[1] {
 	case "publish-pack":
 		if len(os.Args) != 4 {

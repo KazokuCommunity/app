@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 
@@ -44,18 +45,30 @@ func exerciseZipPublication(t *testing.T, s *Service, endpoint, panel, session, 
 	ctx := t.Context()
 	// S3rver stores AWS streaming signature frames as object data. Use the SDK's
 	// normal TLS transport through a loopback proxy for this emulator.
-	proxy := httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: endpoint}))
-	defer proxy.Close()
-	store, err := minio.New(strings.TrimPrefix(proxy.URL, "https://"), &minio.Options{
-		Creds: credentials.NewStaticV4("S3RVER", "S3RVER", ""), Region: "us-east-1",
-		BucketLookup: minio.BucketLookupPath, Secure: true, Transport: proxy.Client().Transport,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.store, s.bucket = store, Bucket
-	if err = store.MakeBucket(ctx, s.bucket, minio.MakeBucketOptions{}); err != nil {
-		t.Fatal(err)
+	var proxy *httptest.Server
+	versionOK, versionBad := "2.1.0", "2.1.1"
+	if endpoint == "" {
+		files, err := os.OpenRoot(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.files = files
+		defer func() { s.files = nil; files.Close() }()
+	} else {
+		versionOK, versionBad = "2.0.0", "2.0.1"
+		proxy = httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: endpoint}))
+		defer proxy.Close()
+		store, err := minio.New(strings.TrimPrefix(proxy.URL, "https://"), &minio.Options{
+			Creds: credentials.NewStaticV4("S3RVER", "S3RVER", ""), Region: "us-east-1",
+			BucketLookup: minio.BucketLookupPath, Secure: true, Transport: proxy.Client().Transport,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.store, s.bucket = store, Bucket
+		if err = store.MakeBucket(ctx, s.bucket, minio.MakeBucketOptions{}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	pub, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -78,15 +91,15 @@ func exerciseZipPublication(t *testing.T, s *Service, endpoint, panel, session, 
 		}
 		s.WorkZipPack(ctx)
 	}
-	upload("2.0.0", makePackZIP(t, "mods/core.jar", "config/options.toml"))
-	upload("2.0.1", makePackZIP(t, "wrong-root/core.jar"))
+	upload(versionOK, makePackZIP(t, "mods/core.jar", "config/options.toml"))
+	upload(versionBad, makePackZIP(t, "wrong-root/core.jar"))
 	var id, version string
 	var payload, signature []byte
 	if err = s.DB.QueryRow(ctx, "SELECT id,version,payload,signature FROM packs WHERE stable").Scan(&id, &version, &payload, &signature); err != nil {
 		t.Fatal(err)
 	}
 	var published pack
-	if version != "2.0.0" || !ed25519.Verify(pub, payload, signature) || json.Unmarshal(payload, &published) != nil || published.Archive == nil {
+	if version != versionOK || !ed25519.Verify(pub, payload, signature) || json.Unmarshal(payload, &published) != nil || published.Archive == nil {
 		t.Fatal("ZIP valid tidak terbit atau ZIP tidak valid mengganti rilis aktif")
 	}
 	token := random()
@@ -104,9 +117,36 @@ func exerciseZipPublication(t *testing.T, s *Service, endpoint, panel, session, 
 	if err := json.Unmarshal(out.Body.Bytes(), &links); err != nil {
 		t.Fatal(err)
 	}
-	response, err := proxy.Client().Get(links.Data[published.Archive.SHA])
-	if err != nil {
-		t.Fatal(err)
+	link := links.Data[published.Archive.SHA]
+	var response *http.Response
+	if proxy == nil {
+		if link != "/api/v1/releases/"+id+"/files/"+published.Archive.SHA || published.Min != "0.0.3" {
+			t.Fatalf("tautan atau versi minimum disk salah: %s %s", link, published.Min)
+		}
+		download := func(bearer, byteRange string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest("GET", link, nil)
+			if bearer != "" {
+				req.Header.Set("Authorization", "Bearer "+bearer)
+			}
+			if byteRange != "" {
+				req.Header.Set("Range", byteRange)
+			}
+			out := httptest.NewRecorder()
+			h.ServeHTTP(out, req)
+			return out
+		}
+		if got := download("", ""); got.Code != 401 {
+			t.Fatalf("unduh anonim: %d", got.Code)
+		}
+		if got := download(token, "bytes=0-3"); got.Code != 206 || got.Body.String() != "PK\x03\x04" {
+			t.Fatalf("unduh parsial: %d %q", got.Code, got.Body.Bytes())
+		}
+		response = download(token, "").Result()
+	} else {
+		response, err = proxy.Client().Get(link)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	defer response.Body.Close()
 	hash := sha256.New()
@@ -116,7 +156,7 @@ func exerciseZipPublication(t *testing.T, s *Service, endpoint, panel, session, 
 		t.Fatalf("ZIP yang diunduh tidak cocok. HTTP %d, byte %d, galat %v", response.StatusCode, n, err)
 	}
 	var status string
-	if err = s.DB.QueryRow(ctx, "SELECT state FROM zip_pack_uploads WHERE version='2.0.1'").Scan(&status); err != nil || status != "failed" {
+	if err = s.DB.QueryRow(ctx, "SELECT state FROM zip_pack_uploads WHERE version=$1", versionBad).Scan(&status); err != nil || status != "failed" {
 		t.Fatalf("status ZIP gagal: %q %v", status, err)
 	}
 }

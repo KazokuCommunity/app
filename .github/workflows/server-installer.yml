@@ -86,10 +86,14 @@ jobs:
           grep -F 'Terminal interaktif diperlukan.' /tmp/download.log
           test -x "/opt/zoku/$SERVER_TAG/ops/build/bin/zokuservice"
           printf '%s\n' y y y example.net '' '' \
-            'postgres://zoku:fixture@127.0.0.1:55432/zoku' 'objects.example.net' \
-            '' fixture-access fixture-secret n y |
+            'postgres://zoku:fixture@127.0.0.1:55432/zoku' n y |
             bash "/opt/zoku/$SERVER_TAG/install.sh" --configure-only
           grep -F "API_HOST='api.example.net'" "$HOME/.config/zoku-install/compose.env"
+          grep -F "ZOKU_STORAGE_DIR='/storage'" "$HOME/.config/zoku-install/api.env"
+          grep -F "ZOKU_STORAGE_DIR='/storage'" "$HOME/.config/zoku-install/worker.env"
+          ! grep -q '^S3_' "$HOME/.config/zoku-install/api.env"
+          test "$(stat -c '%a:%u:%g' "$HOME/.config/zoku-install/storage")" = 700:65534:65534
+          test "$(stat -c '%a' "$HOME/.config/zoku-install/migrator.env")" = 600
           EOF
       - name: Terbitkan aset installer server
         shell: bash

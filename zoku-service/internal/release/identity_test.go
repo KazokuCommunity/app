@@ -405,4 +405,5 @@ func TestIdentity(t *testing.T) {
 	if endpoint := os.Getenv("ZOKU_ZIP_LAB_S3"); endpoint != "" {
 		exerciseZipPublication(t, s, endpoint, panel, panelAdmin.token, panelAdmin.csrf, playerID)
 	}
+	exerciseZipPublication(t, s, "", panel, panelAdmin.token, panelAdmin.csrf, playerID)
 }

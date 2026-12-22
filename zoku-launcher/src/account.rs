@@ -40,6 +40,12 @@ pub struct Client {
     pub id: String,
 }
 impl Client {
+    pub fn get(&self, path: &str) -> Result<ureq::Request> {
+        Ok(agent()
+            .get(&format!("{}{path}", origin()?))
+            .set("Authorization", &format!("Bearer {}", self.token)))
+    }
+
     pub fn api(&self, path: &str, body: Option<Value>) -> Result<Value> {
         let url = format!("{}/api/v1/{path}", origin()?);
         let http = agent();

@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/minio/minio-go/v7"
 	"io"
 	"log"
 	"net/http"
@@ -42,6 +41,7 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("GET /updates/{target}/{arch}/{version}", s.update)
 	mux.HandleFunc("GET /api/v1/servers/kazoku/active-release", s.gamePack)
 	mux.HandleFunc("GET /api/v1/releases/{id}/manifest", s.gamePack)
+	mux.HandleFunc("GET /api/v1/releases/{id}/files/{hash}", s.gamePack)
 	mux.HandleFunc("POST /api/v1/releases/{id}/download-links", s.gamePack)
 	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
@@ -103,7 +103,8 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var active bool
-	e := s.DB.QueryRow(r.Context(), `SELECT r.state='ready' AND c.release_id IS NOT NULL FROM artifacts a JOIN releases r ON r.id=a.release_id LEFT JOIN channels c ON c.release_id=r.id WHERE a.id=$1`, id).Scan(&active)
+	var target, digest string
+	e := s.DB.QueryRow(r.Context(), `SELECT r.state='ready' AND c.release_id IS NOT NULL,r.target,a.sha256 FROM artifacts a JOIN releases r ON r.id=a.release_id LEFT JOIN channels c ON c.release_id=r.id WHERE a.id=$1`, id).Scan(&active, &target, &digest)
 	if errors.Is(e, pgx.ErrNoRows) {
 		fail(w, 404)
 		return
@@ -114,6 +115,15 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request) {
 	}
 	if !active {
 		fail(w, 410)
+		return
+	}
+	if s.files != nil {
+		filename := "ZokuLauncher-linux-x86_64.tar.gz"
+		if target == "windows-x86_64" {
+			filename = "ZokuLauncher-windows-x86_64.exe"
+		}
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+		s.serveDiskObject(w, r, id, filename, digest)
 		return
 	}
 	u, e := s.store.PresignedGetObject(r.Context(), s.bucket, id, time.Minute, nil)
@@ -239,7 +249,7 @@ func (s *Service) staff(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		file := uuid.NewString()
-		_, e = s.store.PutObject(ctx, s.bucket, file, bytes.NewReader(body), int64(len(body)), minio.PutObjectOptions{ContentType: "application/octet-stream", DisableMultipart: true, DisableContentSha256: true})
+		e = s.putObject(ctx, file, bytes.NewReader(body), int64(len(body)))
 		if e == nil {
 			_, e = tx.Exec(ctx, `INSERT INTO artifacts(id,release_id,sha256,size_bytes,signature) VALUES($1,$2,$3,$4,$5) ON CONFLICT(release_id) DO UPDATE SET id=excluded.id,sha256=excluded.sha256,size_bytes=excluded.size_bytes,signature=excluded.signature`, file, id, hash, len(body), sig)
 		}
