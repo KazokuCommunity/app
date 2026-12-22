@@ -1,0 +1,35 @@
+{$WEB_HOST} {
+    @webAPI path /api/v1/public/* /api/v1/me
+    handle @webAPI {
+        reverse_proxy 127.0.0.1:8080
+    }
+    handle /auth/* {
+        reverse_proxy 127.0.0.1:8080
+    }
+    handle {
+        root * /srv/web
+        file_server
+    }
+}
+
+{$PANEL_HOST} {
+    @backend path /api/v1/* /auth/*
+    handle @backend {
+        reverse_proxy 127.0.0.1:8080
+    }
+    handle {
+        forward_auth 127.0.0.1:8080 {
+            uri /auth/check-staff
+        }
+        root * /srv/panel
+        file_server
+    }
+}
+
+{$API_HOST} {
+    @api path /api/v1/* /updates/*
+    handle @api {
+        reverse_proxy 127.0.0.1:8080
+    }
+    respond 404
+}

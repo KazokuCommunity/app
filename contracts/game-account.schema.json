@@ -1,0 +1,15 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"Berkas privat host game v1, Argon2id v19 m=19456 t=2 p=1",
+  "type":"object","additionalProperties":false,
+  "required":["schema","player","pending","salt","hash","failures","retryAt"],
+  "properties":{
+    "schema":{"const":1},
+    "player":{"type":"string","pattern":"^[A-Za-z0-9_]{3,16}$"},
+    "pending":{"type":"boolean"},
+    "salt":{"type":"string","pattern":"^[A-Za-z0-9+/]{22}==$"},
+    "hash":{"type":"string","pattern":"^[A-Za-z0-9+/]{43}=$"},
+    "failures":{"type":"integer","minimum":0,"maximum":5},
+    "retryAt":{"type":"integer","minimum":0,"description":"Detik Unix"}
+  }
+}

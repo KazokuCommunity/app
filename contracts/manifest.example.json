@@ -1,0 +1,5 @@
+{
+  "schema_version":1, "release_id":"fixture_01", "pack_version":"0.0.1",
+  "minecraft":"1.21.1", "neoforge":"21.1.268", "java_major":21,
+  "min_launcher":"0.0.1", "server_id":"laboratorium", "files":[]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "kazoku-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun x --bun vite",
+    "build": "tsc --noEmit --strict --target ES2022 --moduleResolution bundler --module ESNext --skipLibCheck main.ts && bun x --bun vite build"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^7.3.0"
+  }
+}

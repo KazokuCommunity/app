@@ -1,0 +1,792 @@
+use crate::account::{Client, agent};
+use anyhow::{Context, Result, bail, ensure};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use futures_lite::{future::block_on, io::BufReader};
+use ring::signature;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashSet,
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entry {
+    path: String,
+    side: String,
+    source_id: String,
+    size_bytes: u64,
+    sha256: String,
+    required: bool,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Pack {
+    schema_version: u8,
+    release_id: String,
+    pack_version: String,
+    minecraft: String,
+    neoforge: String,
+    java_major: u8,
+    min_launcher: String,
+    server_id: String,
+    files: Vec<Entry>,
+    archive: Option<PackArchive>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PackArchive {
+    size_bytes: u64,
+    sha256: String,
+    source_id: String,
+}
+fn safe_path(path: &str) -> bool {
+    let mut parts = path.split('/');
+    let root = parts.next();
+    if !matches!(root, Some("mods" | "config")) || !path.contains('/') {
+        return false;
+    }
+    if root == Some("mods") && (!path.ends_with(".jar") || path.matches('/').count() != 1) {
+        return false;
+    }
+    parts.all(|s| {
+        let stem = s.split('.').next().unwrap_or("").to_ascii_uppercase();
+        !s.is_empty()
+            && !s.starts_with('.')
+            && !s.ends_with('.')
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            && !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            && !(stem.len() == 4
+                && (stem.starts_with("COM") || stem.starts_with("LPT"))
+                && stem.as_bytes()[3].is_ascii_digit())
+    })
+}
+fn verify(id: &str, v: &Value, key: &[u8]) -> Result<Pack> {
+    ensure!(
+        v["key_id"] == "kazoku-local-v1",
+        "Kunci rilis tidak dikenal"
+    );
+    let payload = STANDARD.decode(v["payload_base64"].as_str().unwrap_or(""))?;
+    let sig = STANDARD.decode(v["signature_base64"].as_str().unwrap_or(""))?;
+    signature::UnparsedPublicKey::new(&signature::ED25519, key)
+        .verify(&payload, &sig)
+        .map_err(|_| anyhow::anyhow!("Tanda tangan modpack salah"))?;
+    let m: Pack = serde_json::from_slice(&payload)?;
+    ensure!(
+        ((m.schema_version == 1 && m.archive.is_none())
+            || (m.schema_version == 2 && m.archive.is_some()))
+            && m.release_id == id
+            && m.server_id == "kazoku"
+            && m.java_major == 21
+            && m.minecraft == "1.21.1"
+            && m.neoforge == "21.1.268",
+        "Rilis tidak kompatibel"
+    );
+    ensure!(
+        semver::Version::parse(&m.min_launcher)?
+            <= semver::Version::parse(env!("CARGO_PKG_VERSION"))?,
+        "Perbarui ZokuLauncher"
+    );
+    semver::Version::parse(&m.pack_version)?;
+    ensure!(
+        m.files.len() <= 1024 && m.files.iter().any(|f| f.path.starts_with("mods/")),
+        "Daftar mod tidak valid"
+    );
+    let mut paths = HashSet::new();
+    let mut total = 0;
+    for f in &m.files {
+        ensure!(
+            safe_path(&f.path)
+                && paths.insert(f.path.to_ascii_lowercase())
+                && f.required
+                && matches!(f.side.as_str(), "both" | "client"),
+            "Jalur atau sisi berkas tidak valid"
+        );
+        ensure!(
+            f.size_bytes > 0
+                && f.size_bytes <= 128 << 20
+                && f.sha256.len() == 64
+                && f.sha256
+                    .bytes()
+                    .all(|x| x.is_ascii_hexdigit() && !x.is_ascii_uppercase())
+                && f.source_id == format!("packs/{id}/{}", f.sha256),
+            "Sumber berkas tidak valid"
+        );
+        total += f.size_bytes
+    }
+    ensure!(total <= 4u64 << 30, "Modpack terlalu besar");
+    if let Some(zip) = &m.archive {
+        ensure!(
+            zip.size_bytes > 0
+                && zip.size_bytes <= 512 << 20
+                && zip.sha256.len() == 64
+                && zip
+                    .sha256
+                    .bytes()
+                    .all(|x| x.is_ascii_hexdigit() && !x.is_ascii_uppercase())
+                && zip.source_id == format!("packs/{id}/{}", zip.sha256),
+            "Sumber ZIP tidak valid"
+        );
+    }
+    Ok(m)
+}
+fn matches_file(p: &Path, entry: &Entry) -> Result<bool> {
+    let meta = match fs::symlink_metadata(p) {
+        Ok(m) => m,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.into()),
+    };
+    ensure!(meta.is_file(), "Berkas bukan file biasa");
+    if meta.len() != entry.size_bytes {
+        return Ok(false);
+    }
+    let mut hash = Sha256::new();
+    io::copy(&mut File::open(p)?, &mut hash)?;
+    Ok(hex::encode(hash.finalize()) == entry.sha256)
+}
+pub fn directory(p: &Path) -> Result<()> {
+    if !p.try_exists()? {
+        fs::create_dir_all(p)?
+    }
+    ensure!(
+        fs::symlink_metadata(p)?.is_dir(),
+        "Direktori profil tidak aman"
+    );
+    Ok(())
+}
+pub fn lock(root: &Path) -> Result<File> {
+    directory(root)?;
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join("profile.lock"))?;
+    file.try_lock().context("Profil resmi sedang digunakan")?;
+    Ok(file)
+}
+fn transfer(mut source: impl Read, mut out: impl Write, stop: &AtomicBool) -> Result<()> {
+    let mut buf = [0; 65536];
+    loop {
+        ensure!(
+            !stop.load(Ordering::Relaxed),
+            "Unduhan dijeda. Pilih Lanjutkan."
+        );
+        let n = source
+            .read(&mut buf)
+            .context("Unduhan terputus. Pilih Lanjutkan.")?;
+        if n == 0 {
+            return Ok(());
+        }
+        out.write_all(&buf[..n])
+            .context("Gagal menulis. Periksa ruang disk.")?;
+    }
+}
+fn fetch(client: &Client, id: &str, entry: &Entry, path: &Path, stop: &AtomicBool) -> Result<()> {
+    if matches_file(path, entry)? {
+        return Ok(());
+    }
+    let mut start = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    if start >= entry.size_bytes {
+        start = 0
+    }
+    let data = client.api(
+        &format!("releases/{id}/download-links"),
+        Some(json!({"hashes":[entry.sha256]})),
+    )?;
+    let link = url::Url::parse(
+        data[&entry.sha256]
+            .as_str()
+            .context("Tautan tidak tersedia")?,
+    )?;
+    check_link(&link, &entry.source_id)?;
+    let mut req = agent()
+        .get(link.as_str())
+        .set("Accept-Encoding", "identity");
+    if start > 0 {
+        req = req.set("Range", &format!("bytes={start}-"))
+    }
+    let res = req
+        .call()
+        .map_err(|_| anyhow::anyhow!("Unduhan terputus. Pilih Lanjutkan."))?;
+    if res.status() == 200 {
+        start = 0
+    } else {
+        ensure!(
+            res.status() == 206
+                && res.header("Content-Range")
+                    == Some(
+                        format!(
+                            "bytes {start}-{}/{}",
+                            entry.size_bytes - 1,
+                            entry.size_bytes
+                        )
+                        .as_str()
+                    ),
+            "Rentang unduhan tidak cocok"
+        );
+    }
+    let mut out = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(start > 0)
+        .truncate(start == 0)
+        .open(path)?;
+    transfer(
+        res.into_reader().take(entry.size_bytes - start + 1),
+        &mut out,
+        stop,
+    )?;
+    out.sync_all()?;
+    drop(out);
+    if !matches_file(path, entry)? {
+        if fs::metadata(path)?.len() >= entry.size_bytes {
+            fs::remove_file(path)?;
+            bail!("SHA-256 salah. Rilis sebelumnya dipertahankan.")
+        }
+        bail!("Unduhan belum lengkap. Pilih Lanjutkan.")
+    }
+    Ok(())
+}
+
+fn matches_installed(game: &Path, entry: &Entry) -> Result<bool> {
+    let mut parent = game.to_path_buf();
+    for part in Path::new(&entry.path)
+        .parent()
+        .context("Jalur berkas tidak valid")?
+        .iter()
+    {
+        parent.push(part);
+        if parent.try_exists()? {
+            directory(&parent)?;
+        }
+    }
+    matches_file(&game.join(&entry.path), entry)
+}
+
+fn extract_signed_zip(
+    archive: &Path,
+    stage: &Path,
+    files: &[Entry],
+    stop: &AtomicBool,
+) -> Result<()> {
+    use futures_lite::io::AsyncReadExt;
+    block_on(async {
+        let source = BufReader::new(async_fs::File::open(archive).await?);
+        let mut zip = async_zip::base::read::seek::ZipFileReader::new(source).await?;
+        ensure!(zip.file().entries().len() <= 2048, "Isi ZIP terlalu banyak");
+        let mut seen = HashSet::new();
+        let mut buffer = [0u8; 65536];
+        for i in 0..zip.file().entries().len() {
+            let info = &zip.file().entries()[i];
+            if info.dir()? {
+                continue;
+            }
+            let path = info.filename().as_str()?.to_owned();
+            let file = files
+                .iter()
+                .find(|f| f.path == path)
+                .context("Berkas ZIP tidak ada dalam manifest")?;
+            ensure!(
+                safe_path(&path)
+                    && seen.insert(path.clone())
+                    && info.uncompressed_size() == file.size_bytes,
+                "Isi ZIP tidak cocok"
+            );
+            let dest = stage.join(&path);
+            directory(dest.parent().context("Jalur ZIP tidak valid")?)?;
+            let mut output = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&dest)?;
+            let mut reader = zip.reader_without_entry(i).await?;
+            let mut written = 0u64;
+            loop {
+                ensure!(!stop.load(Ordering::Relaxed), "Ekstraksi dijeda");
+                let n = reader.read(&mut buffer).await?;
+                if n == 0 {
+                    break;
+                }
+                written += n as u64;
+                ensure!(
+                    written <= file.size_bytes,
+                    "Hasil ekstraksi melebihi manifest"
+                );
+                output.write_all(&buffer[..n])?;
+            }
+            output.sync_all()?;
+            ensure!(
+                matches_file(&dest, file)?,
+                "SHA-256 hasil ekstraksi tidak cocok"
+            );
+        }
+        ensure!(
+            seen.len() == files.len(),
+            "ZIP tidak berisi seluruh berkas manifest"
+        );
+        Ok(())
+    })
+}
+fn recover(root: &Path) -> Result<()> {
+    let journal = root.join("pending");
+    if !journal.try_exists()? {
+        return Ok(());
+    }
+    let name = fs::read_to_string(&journal)?;
+    uuid::Uuid::parse_str(&name)?;
+    let backup = root.join(name);
+    for part in ["config", "mods"] {
+        let old = backup.join(part);
+        let live = root.join("game").join(part);
+        if old.try_exists()? {
+            if live.try_exists()? {
+                fs::rename(&live, backup.join(format!("new-{part}")))?
+            }
+            fs::rename(old, live)?;
+        }
+    }
+    fs::remove_file(journal)?;
+    Ok(())
+}
+fn activate(root: &Path, stage: &Path) -> Result<()> {
+    let game = root.join("game");
+    let name = uuid::Uuid::new_v4().to_string();
+    let backup = root.join(&name);
+    fs::create_dir(&backup)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(root)?;
+    tmp.write_all(name.as_bytes())?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(root.join("pending"))?;
+    let result = (|| -> Result<()> {
+        for part in ["mods", "config"] {
+            fs::rename(game.join(part), backup.join(part))?;
+            fs::rename(stage.join(part), game.join(part))?;
+        }
+        fs::remove_file(root.join("pending"))?;
+        Ok(())
+    })();
+    if result.is_err() {
+        recover(root)?
+    }
+    result
+}
+
+fn preserve_config(from: &Path, to: &Path) -> Result<()> {
+    for item in fs::read_dir(from)? {
+        let file = item?;
+        let dest = to.join(file.file_name());
+        let kind = file.file_type()?;
+        if kind.is_dir() {
+            directory(&dest)?;
+            preserve_config(&file.path(), &dest)?;
+        } else {
+            ensure!(kind.is_file(), "Tautan dalam konfigurasi tidak didukung");
+            if !dest.try_exists()? {
+                fs::copy(file.path(), dest)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+pub fn install(
+    root: &Path,
+    client: &Client,
+    stop: &AtomicBool,
+    progress: impl Fn(String),
+) -> Result<String> {
+    install_profile(root, client, stop, progress, false)
+}
+pub fn install_profile(
+    root: &Path,
+    client: &Client,
+    stop: &AtomicBool,
+    progress: impl Fn(String),
+    custom: bool,
+) -> Result<String> {
+    let game = root.join("game");
+    directory(&game)?;
+    recover(root)?;
+    let active = client.api("servers/kazoku/active-release", None)?;
+    let id = active["release_id"].as_str().context("Belum ada rilis")?;
+    uuid::Uuid::parse_str(id)?;
+    let v = client.api(&format!("releases/{id}/manifest"), None)?;
+    let key = STANDARD.decode(
+        option_env!("RELEASE_PUBLIC_KEY")
+            .map(str::to_owned)
+            .or_else(|| std::env::var("RELEASE_PUBLIC_KEY").ok())
+            .context("Kunci publik belum diatur")?,
+    )?;
+    let m = verify(id, &v, &key)?;
+    let cache = root.join("cache");
+    directory(&cache)?;
+    for part in ["mods", "config"] {
+        directory(&game.join(part))?
+    }
+    let extras = additional(root, custom, &m.files)?;
+    let mut clean = true;
+    for item in fs::read_dir(game.join("mods"))? {
+        let file = item?;
+        ensure!(file.file_type()?.is_file(), "Direktori asing dalam mods");
+        if !m
+            .files
+            .iter()
+            .chain(&extras)
+            .any(|f| game.join(&f.path) == file.path())
+        {
+            clean = false
+        }
+    }
+    let stage = tempfile::tempdir_in(root)?;
+    for part in ["mods", "config"] {
+        directory(&stage.path().join(part))?
+    }
+    let mut needs_files = false;
+    for f in &m.files {
+        needs_files |= !matches_installed(&game, f)?;
+    }
+    if let Some(archive) = m.archive.as_ref().filter(|_| needs_files) {
+        clean = false;
+        let entry = Entry {
+            path: "instance.zip".into(),
+            side: "client".into(),
+            source_id: archive.source_id.clone(),
+            size_bytes: archive.size_bytes,
+            sha256: archive.sha256.clone(),
+            required: true,
+        };
+        let downloaded = cache.join(&archive.sha256);
+        progress(format!("Mengunduh instance {}…", m.pack_version));
+        fetch(client, id, &entry, &downloaded, stop)?;
+        progress(format!("Mengekstrak instance {}…", m.pack_version));
+        extract_signed_zip(&downloaded, stage.path(), &m.files, stop)?;
+    } else {
+        for (i, f) in m.files.iter().enumerate() {
+            ensure!(!stop.load(Ordering::Relaxed), "Unduhan dijeda");
+            progress(format!(
+                "{} · {}/{} · {}",
+                m.pack_version,
+                i + 1,
+                m.files.len(),
+                f.path
+            ));
+            let current = game.join(&f.path);
+            let cached = cache.join(&f.sha256);
+            let source = if matches_installed(&game, f)? {
+                current
+            } else {
+                clean = false;
+                fetch(client, id, f, &cached, stop)?;
+                cached
+            };
+            let dest = stage.path().join(&f.path);
+            directory(dest.parent().unwrap())?;
+            fs::copy(source, &dest)?;
+            OpenOptions::new().write(true).open(&dest)?.sync_all()?;
+            ensure!(matches_file(&dest, f)?, "Salinan tidak cocok");
+        }
+    }
+    ensure!(
+        client.api("servers/kazoku/active-release", None)?["release_id"] == id,
+        "Rilis berubah. Coba lagi."
+    );
+    for f in extras {
+        clean &= matches_file(&game.join(&f.path), &f)?;
+        let dest = stage.path().join(&f.path);
+        fs::copy(root.join("tambahan").join(&f.path[5..]), &dest)?;
+        ensure!(matches_file(&dest, &f)?, "Mod tambahan berubah");
+    }
+    if !clean {
+        preserve_config(&game.join("config"), &stage.path().join("config"))?;
+        ensure!(!stop.load(Ordering::Relaxed), "Unduhan dijeda");
+        activate(root, stage.path())?
+    }
+    Ok(m.pack_version)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn signed_zip_extraction_matches_manifest() -> Result<()> {
+        use async_zip::{Compression, ZipEntryBuilder, base::write::ZipFileWriter};
+        let dir = tempfile::tempdir()?;
+        let archive = dir.path().join("instance.zip");
+        let zip = block_on(async {
+            let mut zip = ZipFileWriter::new(Vec::new());
+            zip.write_entry_whole(
+                ZipEntryBuilder::new("mods/core.jar".into(), Compression::Deflate),
+                b"fixture",
+            )
+            .await?;
+            zip.close().await
+        })?;
+        fs::write(&archive, zip)?;
+        let stage = dir.path().join("stage");
+        directory(&stage)?;
+        let mut file = Entry {
+            path: "mods/core.jar".into(),
+            side: "both".into(),
+            source_id: String::new(),
+            size_bytes: 7,
+            sha256: hex::encode(Sha256::digest(b"fixture")),
+            required: true,
+        };
+        let stop = AtomicBool::new(false);
+        extract_signed_zip(&archive, &stage, std::slice::from_ref(&file), &stop)?;
+        assert_eq!(fs::read(stage.join("mods/core.jar"))?, b"fixture");
+        let invalid = dir.path().join("invalid");
+        directory(&invalid)?;
+        file.sha256 = "0".repeat(64);
+        assert!(extract_signed_zip(&archive, &invalid, &[file], &stop).is_err());
+        Ok(())
+    }
+    #[test]
+    fn disk_and_network_failure() {
+        struct Full;
+        impl Write for Full {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::StorageFull.into())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        struct Lost;
+        impl Read for Lost {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::ConnectionReset.into())
+            }
+        }
+        let stop = AtomicBool::new(false);
+        assert!(transfer(&b"pack"[..], Full, &stop).is_err());
+        let mut part = Vec::new();
+        assert!(transfer((&b"begin"[..]).chain(Lost), &mut part, &stop).is_err());
+        assert_eq!(part, b"begin");
+    }
+    #[test]
+    fn paths_and_corruption() -> Result<()> {
+        for p in [
+            "mods/../a.jar",
+            "config/NUL.txt",
+            "mods/test.exe",
+            "config/.hidden",
+            "mods/a/b.jar",
+            "config/a./x",
+            "mods/a\\b.jar",
+        ] {
+            assert!(!safe_path(p), "{p}")
+        }
+        let f = tempfile::NamedTempFile::new()?;
+        let item = Entry {
+            path: "mods/a.jar".into(),
+            size_bytes: 3,
+            sha256: hex::encode(Sha256::digest(b"abc")),
+            source_id: "".into(),
+            side: "both".into(),
+            required: true,
+        };
+        fs::write(f.path(), b"abc")?;
+        assert!(matches_file(f.path(), &item)?);
+        fs::write(f.path(), b"bad")?;
+        assert!(!matches_file(f.path(), &item)?);
+        Ok(())
+    }
+    #[test]
+    fn recover_interruption() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let _lock = lock(root)?;
+        assert!(lock(root).is_err());
+        let game = root.join("game");
+        let backup = uuid::Uuid::new_v4().to_string();
+        for path in ["game/config", "game/mods", "game/saves"] {
+            directory(&root.join(path))?
+        }
+        fs::write(game.join("saves/a"), "player")?;
+        fs::write(game.join("mods/test.jar"), "old")?;
+        fs::create_dir(root.join(&backup))?;
+        fs::write(root.join("pending"), &backup)?;
+        fs::rename(game.join("mods"), root.join(backup).join("mods"))?;
+        directory(&game.join("mods"))?;
+        fs::write(game.join("mods/test.jar"), "new")?;
+        recover(root)?;
+        assert_eq!(fs::read_to_string(game.join("mods/test.jar"))?, "old");
+        assert_eq!(fs::read_to_string(game.join("saves/a"))?, "player");
+        Ok(())
+    }
+    #[test]
+    #[ignore = "requires F3 integration service"]
+    fn from_service() -> Result<()> {
+        let client = Client::from_lab_token()?;
+        let root = std::path::PathBuf::from(std::env::var("LAB_PROFILE")?);
+        let version = std::env::var("LAB_VERSION")?;
+        let current = client.api("servers/kazoku/active-release", None)?;
+        let id = current["release_id"].as_str().unwrap();
+        let mut doc = client.api(&format!("releases/{id}/manifest"), None)?;
+        let key = STANDARD.decode(std::env::var("RELEASE_PUBLIC_KEY")?)?;
+        let manifest = verify(id, &doc, &key)?;
+        doc["payload_base64"] = json!("e30=");
+        assert!(verify(id, &doc, &key).is_err());
+        let game = root.join("game");
+        let file = game.join("mods/kazoku-login.jar");
+        let _lock = lock(&root)?;
+        let stop = AtomicBool::new(true);
+        let install_now = || install(&root, &client, &stop, |msg| println!("{msg}"));
+        assert!(install_now().is_err());
+        if version == "1.0.1" {
+            assert_eq!(
+                fs::read_to_string(game.join("config/version.txt"))?,
+                "1.0.0"
+            )
+        }
+        stop.store(false, Ordering::Relaxed);
+        let config = manifest
+            .files
+            .iter()
+            .find(|f| f.path.starts_with("config/"))
+            .unwrap();
+        let partial = root.join("cache").join(&config.sha256);
+        fs::write(&partial, "1.")?;
+        assert_eq!(install_now()?, version);
+        assert_eq!(
+            fs::read_to_string(game.join("config/version.txt"))?,
+            version
+        );
+        let jar = manifest
+            .files
+            .iter()
+            .find(|f| f.path.starts_with("mods/"))
+            .unwrap();
+        assert!(matches_file(&file, jar)?);
+        if version == "1.0.0" {
+            fs::write(game.join("config/user.ini"), "custom")?;
+            fs::create_dir(game.join("saves"))?;
+            fs::write(game.join("saves/world"), "data")?;
+            fs::write(&file, "broken")?;
+            install_now()?;
+            assert!(matches_file(&file, jar)?);
+        }
+        assert_eq!(fs::read_to_string(game.join("config/user.ini"))?, "custom");
+        assert_eq!(fs::read_to_string(game.join("saves/world"))?, "data");
+        Ok(())
+    }
+}
+
+#[cfg(debug_assertions)]
+pub fn install_local(root: &Path, stop: &AtomicBool, custom: bool) -> Result<()> {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../zoku-service/integrations/neoforge/build/libs/kazoku-login-0.0.2.jar");
+    let bytes = fs::read(source).context("Bangun JAR Kazoku Login 0.0.2 terlebih dahulu")?;
+    ensure!(bytes.starts_with(b"PK"), "JAR lokal tidak valid");
+    let game = root.join("game");
+    directory(&game)?;
+    let mods = game.join("mods");
+    directory(&mods)?;
+    if custom {
+        directory(&game.join("config"))?;
+        recover(root)?;
+        let core = Entry {
+            path: "mods/kazoku-login.jar".into(),
+            size_bytes: bytes.len() as u64,
+            sha256: hex::encode(Sha256::digest(&bytes)),
+            required: true,
+            source_id: String::new(),
+            side: "client".into(),
+        };
+        let extras = additional(root, true, std::slice::from_ref(&core))?;
+        let mut clean = fs::read_dir(&mods)?.count() == extras.len() + 1
+            && matches_file(&game.join(&core.path), &core)?;
+        for item in &extras {
+            clean &= matches_file(&game.join(&item.path), item)?;
+        }
+        if clean {
+            return Ok(());
+        }
+        let stage = tempfile::tempdir_in(root)?;
+        directory(&stage.path().join("mods"))?;
+        directory(&stage.path().join("config"))?;
+        fs::write(stage.path().join(&core.path), &bytes)?;
+        for file in extras {
+            let dest = stage.path().join(&file.path);
+            fs::copy(root.join("tambahan").join(&file.path[5..]), &dest)?;
+            ensure!(matches_file(&dest, &file)?, "Mod tambahan berubah");
+        }
+        preserve_config(&game.join("config"), &stage.path().join("config"))?;
+        ensure!(!stop.load(Ordering::Relaxed), "Dibatalkan");
+        return activate(root, stage.path());
+    }
+    let dest = mods.join("kazoku-login.jar");
+    if dest.try_exists()? {
+        ensure!(
+            fs::symlink_metadata(&dest)?.is_file(),
+            "Jalur mod tidak aman"
+        );
+        if fs::read(&dest)? == bytes {
+            return Ok(());
+        }
+    }
+    let mut temp = tempfile::NamedTempFile::new_in(&mods)?;
+    transfer(bytes.as_slice(), &mut temp, stop)?;
+    temp.as_file().sync_all()?;
+    ensure!(
+        fs::read(temp.path())? == bytes,
+        "Salinan mod lokal tidak cocok"
+    );
+    temp.persist(dest)?;
+    Ok(())
+}
+
+pub fn check_link(link: &url::Url, id: &str) -> Result<()> {
+    let origin = option_env!("ZOKU_OBJECT_ORIGIN").unwrap_or("http://127.0.0.1:19000");
+    let bucket = option_env!("ZOKU_BUCKET").unwrap_or("kazoku-dev");
+    ensure!(
+        link.origin().ascii_serialization() == origin
+            && (link.scheme() == "https" || origin == "http://127.0.0.1:19000")
+            && link.path() == format!("/{bucket}/{id}"),
+        "Host unduhan ditolak"
+    );
+    Ok(())
+}
+
+fn additional(root: &Path, custom: bool, core: &[Entry]) -> Result<Vec<Entry>> {
+    let mut extras = Vec::new();
+    if custom {
+        let dir = root.join("tambahan");
+        directory(&dir)?;
+        let mut names: HashSet<_> = core.iter().map(|f| f.path.to_ascii_lowercase()).collect();
+        let mut hashes: HashSet<_> = core.iter().map(|f| f.sha256.clone()).collect();
+        for item in fs::read_dir(dir)? {
+            let item = item?;
+            let path = format!("mods/{}", item.file_name().to_string_lossy());
+            ensure!(
+                item.file_type()?.is_file()
+                    && safe_path(&path)
+                    && names.insert(path.to_ascii_lowercase()),
+                "Mod tambahan tidak valid atau bentrok dengan mod inti"
+            );
+            let mut hash = Sha256::new();
+            let size_bytes = io::copy(&mut File::open(item.path())?, &mut hash)?;
+            let sha256 = hex::encode(hash.finalize());
+            ensure!(
+                size_bytes > 0 && hashes.insert(sha256.clone()),
+                "Mod kosong atau duplikat"
+            );
+            extras.push(Entry {
+                path,
+                size_bytes,
+                sha256,
+                required: false,
+                source_id: String::new(),
+                side: "client".into(),
+            });
+        }
+    }
+    Ok(extras)
+}

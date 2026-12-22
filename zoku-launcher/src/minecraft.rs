@@ -1,0 +1,296 @@
+use crate::account::Game;
+use anyhow::{Context, Result, ensure};
+use serde_json::Value;
+use std::{
+    collections::HashSet,
+    env, fs,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
+
+fn java_ok(settings: &str) -> bool {
+    let has = |key: &str, value: &str| {
+        settings
+            .lines()
+            .any(|line| line.trim() == format!("{key} = {value}"))
+    };
+    has("java.specification.version", "21")
+        && has("sun.arch.data.model", "64")
+        && (has("os.arch", "amd64") || has("os.arch", "x86_64"))
+}
+pub fn java() -> Result<PathBuf> {
+    let java = env::var_os("JAVA_HOME")
+        .map(|dir| {
+            PathBuf::from(dir).join(if cfg!(windows) {
+                "bin/java.exe"
+            } else {
+                "bin/java"
+            })
+        })
+        .unwrap_or_else(|| "java".into());
+    let check = Command::new(&java)
+        .args(["-XshowSettings:properties", "-version"])
+        .output()
+        .context("Pasang Java 21 x64 atau periksa JAVA_HOME")?;
+    ensure!(
+        check.status.success() && java_ok(&String::from_utf8_lossy(&check.stderr)),
+        "Diperlukan Java 21 x64"
+    );
+    Ok(java)
+}
+fn allowed(item: &Value) -> bool {
+    let Some(rules) = item["rules"].as_array() else {
+        return true;
+    };
+    let mut allow = false;
+    for rule in rules {
+        if !rule["features"].is_null() {
+            continue;
+        }
+        let os = &rule["os"];
+        if let Some(name) = os["name"].as_str() {
+            if name != env::consts::OS {
+                continue;
+            }
+        }
+        if let Some(arch) = os["arch"].as_str() {
+            if !matches!(arch, "x86_64" | "amd64") {
+                continue;
+            }
+        }
+        if !os["version"].is_null() {
+            continue;
+        }
+        allow = rule["action"] == "allow";
+    }
+    allow
+}
+fn args(doc: &Value, kind: &str) -> Vec<String> {
+    let mut out = vec![];
+    if let Some(items) = doc["arguments"][kind].as_array() {
+        for item in items {
+            if !allowed(item) {
+                continue;
+            }
+            let value = if item.is_string() {
+                item
+            } else {
+                &item["value"]
+            };
+            if let Some(arg) = value.as_str() {
+                out.push(arg.to_string())
+            }
+            if let Some(items) = value.as_array() {
+                out.extend(items.iter().filter_map(Value::as_str).map(str::to_owned))
+            }
+        }
+    }
+    out
+}
+fn path_str(p: &Path) -> Result<&str> {
+    p.to_str().context("Jalur bukan UTF-8")
+}
+
+fn java_path(path: &Path) -> Result<PathBuf> {
+    let canonical = path.canonicalize()?;
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+
+        // Java cannot load JARs from verbatim drive or UNC classpath entries.
+        if let Some(Component::Prefix(prefix)) = canonical.components().next() {
+            match prefix.kind() {
+                Prefix::VerbatimDisk(_) => return Ok(PathBuf::from(&path_str(&canonical)?[4..])),
+                Prefix::VerbatimUNC(..) => {
+                    return Ok(PathBuf::from(format!(r"\\{}", &path_str(&canonical)?[8..])));
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(canonical)
+}
+
+pub fn play(root: &Path, player: &Game, ram: u8) -> Result<()> {
+    ensure!((2..=16).contains(&ram), "Batas memori tidak valid");
+    let java = java()?;
+    let installation = env::var_os("ZOKU_MINECRAFT_HOME")
+        .map(PathBuf::from)
+        .or_else(|| {
+            #[cfg(windows)]
+            let base = dirs::config_dir();
+            #[cfg(not(windows))]
+            let base = dirs::home_dir();
+            base.map(|path| path.join(".minecraft"))
+        })
+        .context("Atur ZOKU_MINECRAFT_HOME ke instalasi NeoForge 21.1.268")?;
+    let home = java_path(&installation)
+        .context("Instal Minecraft 1.21.1 dan NeoForge 21.1.268 atau atur ZOKU_MINECRAFT_HOME")?;
+    let game = java_path(&root.join("game"))?;
+    let read = |id: &str| -> Result<Value> {
+        Ok(serde_json::from_slice(
+            &fs::read(home.join(format!("versions/{id}/{id}.json")))
+                .context("Metadata Minecraft atau NeoForge belum tersedia")?,
+        )?)
+    };
+    let loader_id = "neoforge-21.1.268";
+    let vanilla = read("1.21.1")?;
+    let loader = read(loader_id)?;
+    ensure!(
+        loader["inheritsFrom"] == "1.21.1"
+            && loader["id"] == loader_id
+            && vanilla["id"] == "1.21.1",
+        "Versi NeoForge tidak sesuai"
+    );
+    let libs = home.join("libraries");
+    let assets = home.join("assets");
+    let natives = game.join("natives");
+    fs::create_dir_all(&natives)?;
+    let index = vanilla["assetIndex"]["id"]
+        .as_str()
+        .context("Indeks aset kosong")?;
+    ensure!(
+        assets.join(format!("indexes/{index}.json")).is_file(),
+        "Instal aset Minecraft 1.21.1 dahulu"
+    );
+    let mut seen = HashSet::new();
+    let mut paths = vec![];
+    for doc in [&loader, &vanilla] {
+        for lib in doc["libraries"]
+            .as_array()
+            .context("Metadata pustaka hilang")?
+        {
+            if !allowed(lib) {
+                continue;
+            }
+            let name = lib["name"].as_str().context("Pustaka tanpa nama")?;
+            let parts: Vec<_> = name.split(':').collect();
+            ensure!(parts.len() >= 3, "Koordinat pustaka salah");
+            let suffix = parts.get(3).map(|v| format!("-{v}")).unwrap_or_default();
+            if !seen.insert((parts[0], parts[1], suffix.clone())) {
+                continue;
+            }
+            let default = format!(
+                "{}/{}/{}/{}-{}{}.jar",
+                parts[0].replace('.', "/"),
+                parts[1],
+                parts[2],
+                parts[1],
+                parts[2],
+                suffix
+            );
+            let file = libs.join(
+                lib["downloads"]["artifact"]["path"]
+                    .as_str()
+                    .unwrap_or(&default),
+            );
+            ensure!(file.is_file(), "Pustaka belum dipasang: {name}");
+            paths.push(file);
+        }
+    }
+    let jar = home.join("versions/1.21.1/1.21.1.jar");
+    ensure!(jar.is_file(), "Minecraft 1.21.1 belum dipasang");
+    // NeoForge loads the patched client through its production client provider.
+    // The vanilla client on the classpath would export the same packages twice.
+    let cp = env::join_paths(paths)?
+        .into_string()
+        .map_err(|_| anyhow::anyhow!("Classpath tidak valid"))?;
+    let mut command = Command::new(java);
+    command
+        .current_dir(&game)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(test)]
+    command.stderr(Stdio::inherit());
+    for (key, _) in env::vars_os() {
+        if key.to_str().is_some_and(|s| {
+            s.contains("TOKEN")
+                || s.contains("SECRET")
+                || s.contains("PASSWORD")
+                || s.contains("PRIVATE")
+                || s == "DATABASE_URL"
+        }) {
+            command.env_remove(key);
+        }
+    }
+    let login =
+        env::var("ZOKU_GAME_LOGIN").unwrap_or_else(|_| "https://localhost:18443/login".to_owned());
+    ensure!(
+        url::Url::parse(&login)?.scheme() == "https",
+        "Login game memerlukan HTTPS"
+    );
+    command
+        .arg(format!("-Xmx{ram}G"))
+        .arg(format!("-Dkazoku.login={login}"));
+    let options = args(&vanilla, "jvm")
+        .into_iter()
+        .chain(args(&loader, "jvm"))
+        .chain([loader["mainClass"]
+            .as_str()
+            .context("Main class tidak ada")?
+            .to_string()])
+        .chain(args(&vanilla, "game"))
+        .chain(args(&loader, "game"));
+    for mut arg in options {
+        for (key, value) in [
+            ("library_directory", path_str(&libs)?),
+            ("classpath_separator", if cfg!(windows) { ";" } else { ":" }),
+            ("classpath", &cp),
+            ("natives_directory", path_str(&natives)?),
+            ("launcher_name", "ZokuLauncher"),
+            ("launcher_version", env!("CARGO_PKG_VERSION")),
+            ("auth_player_name", &player.name),
+            ("auth_uuid", &player.uuid),
+            ("auth_access_token", player.access.as_deref().unwrap_or("0")),
+            (
+                "user_type",
+                if player.access.is_some() {
+                    "msa"
+                } else {
+                    "legacy"
+                },
+            ),
+            ("version_name", loader_id),
+            ("game_directory", path_str(&game)?),
+            ("assets_root", path_str(&assets)?),
+            ("assets_index_name", index),
+            ("version_type", "release"),
+            ("clientid", ""),
+            ("auth_xuid", ""),
+            ("user_properties", "{}"),
+        ] {
+            arg = arg.replace(&format!("\u{24}{{{key}}}"), value);
+        }
+        ensure!(
+            !arg.contains("\u{24}{"),
+            "Metadata memerlukan parameter yang belum didukung"
+        );
+        command.arg(arg);
+    }
+    let status = command.status().context("Gagal memulai Java")?;
+    ensure!(
+        status.success(),
+        "Minecraft berhenti dengan kode {:?}. Coba Perbaiki.",
+        status.code()
+    );
+    Ok(())
+}
+
+#[test]
+fn java_version() {
+    let v = "java.specification.version = 21\nsun.arch.data.model = 64\nos.arch = amd64";
+    assert!(java_ok(v));
+    assert!(!java_ok(&v.replace("21", "17")));
+    assert!(!java_ok(&v.replace("amd64", "aarch64")));
+}
+
+#[test]
+#[ignore = "requires the F3 Java probe"]
+fn process_probe() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let game = root.path().join("game");
+    fs::create_dir(&game)?;
+    play(root.path(), &Game::offline("Steve")?, 4)?;
+    assert_eq!(fs::read_to_string(game.join("result"))?, "Steve");
+    Ok(())
+}

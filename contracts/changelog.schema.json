@@ -1,0 +1,13 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "type":"object","required":["release_id","kind","version","published_at","language","summary","body"],
+  "properties":{
+    "release_id":{"type":"string","minLength":1},
+    "kind":{"enum":["launcher","modpack"]},
+    "version":{"type":"string","minLength":1},
+    "published_at":{"type":"string","format":"date-time"},
+    "language":{"type":"string","minLength":2},
+    "summary":{"type":"string","minLength":1},
+    "body":{"type":"string","minLength":1}
+  }
+}

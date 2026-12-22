@@ -1,0 +1,73 @@
+name: Kandidat ZokuLauncher
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    env:
+      ZOKU_API_ORIGIN: ${{ vars.ZOKU_API_ORIGIN }}
+      ZOKU_OBJECT_ORIGIN: ${{ vars.ZOKU_OBJECT_ORIGIN }}
+      ZOKU_BUCKET: ${{ vars.ZOKU_BUCKET }}
+      UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+      RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Periksa konfigurasi publik
+        shell: bash
+        run: |
+          set -eu
+          [[ "$ZOKU_API_ORIGIN" == https://* && "$ZOKU_OBJECT_ORIGIN" == https://* && -n "$ZOKU_BUCKET" ]]
+          [[ "$UPDATE_PUBLIC_KEY" != "$RELEASE_PUBLIC_KEY" ]]
+          for key in "$UPDATE_PUBLIC_KEY" "$RELEASE_PUBLIC_KEY"; do
+            test "$(printf %s "$key" | base64 -d | wc -c)" -eq 32
+          done
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev libxcb1-dev libxcb-xkb-dev libssl-dev libasound2-dev libx11-xcb-dev libclang-dev
+      - run: cargo build --release --locked --manifest-path zoku-launcher/Cargo.toml
+      - if: runner.os == 'Linux'
+        run: |
+          mkdir out
+          tar czf "$PWD/out/ZokuLauncher-linux-x86_64.tar.gz" -C "$PWD/zoku-launcher/target/release" zoku-launcher -C "$PWD/ops/installer" install.sh
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = (cargo metadata --manifest-path zoku-launcher/Cargo.toml --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$version" ops/installer/windows.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ runner.os }}
+          path: out/*
+          if-no-files-found: error
+  sign:
+    needs: package
+    runs-on: ubuntu-24.04
+    environment: signing
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: out
+      - name: Tanda tangan paket Ed25519
+        env:
+          INSTALLER_KEY_PEM: ${{ secrets.INSTALLER_KEY_PEM }}
+        run: |
+          set -eu
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$INSTALLER_KEY_PEM" > "$key"
+          for file in out/ZokuLauncher-linux-x86_64.tar.gz out/ZokuLauncher-windows-x86_64.exe; do
+            test "$(stat -c%s "$file")" -le 134217728
+            openssl pkeyutl -sign -inkey "$key" -rawin -in "$file" -out "$file.sig"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-signed
+          path: out/*

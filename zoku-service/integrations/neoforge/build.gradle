@@ -1,0 +1,42 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.150'
+}
+version = '0.0.2'
+group = 'id.kazoku'
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+neoForge {
+    enable {
+        version = '21.1.268'
+        disableRecompilation = true
+    }
+    mods {
+        kazokulogin { sourceSet sourceSets.main }
+    }
+}
+repositories { mavenCentral() }
+dependencies {
+    testRuntimeOnly 'com.google.code.gson:gson:2.10.1'
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.83'
+    jarJar('org.bouncycastle:bcprov-jdk18on') {
+        version { strictly '[1.83,1.84)'; prefer '1.83' }
+    }
+}
+
+// Local operator tool. Run on the stopped server from a private terminal.
+tasks.register('operatorLibs', Copy) {
+    from configurations.runtimeClasspath
+    include 'bcprov-*.jar', 'gson-*.jar'
+    into layout.buildDirectory.dir('operator')
+}
+
+tasks.register('accountsCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'id.kazoku.AccountsCheck'
+}
+// AccountsCheck is a JavaExec smoke test, not a JUnit class.
+tasks.named('test') {
+    dependsOn tasks.named('accountsCheck')
+    failOnNoDiscoveredTests = false
+}

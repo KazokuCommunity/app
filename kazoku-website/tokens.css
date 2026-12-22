@@ -1,0 +1,30 @@
+:root {
+  color-scheme: light;
+  --color-paper: #faf4e9;
+  --color-paper-2: #f3eadb;
+  --color-paper-3: #e8dbc9;
+  --color-ink: #282722;
+  --color-ink-2: #3c3831;
+  --color-muted: #665f52;
+  --color-rule: #cec2af;
+  --color-accent: #a9321c;
+  --color-accent-deep: #84240f;
+  --color-accent-ink: #fff9ed;
+  --color-focus: #20535c;
+  --color-clear: transparent;
+  --veil-left: linear-gradient(90deg, var(--color-paper) 0%, color-mix(in srgb, var(--color-paper) 99%, transparent) 23%, color-mix(in srgb, var(--color-paper) 93%, transparent) 32%, color-mix(in srgb, var(--color-paper) 64%, transparent) 44%, color-mix(in srgb, var(--color-paper) 9%, transparent) 63%, transparent 78%);
+  --veil-up: linear-gradient(0deg, var(--color-paper) 1%, transparent 52%);
+  --font-display: 'Baskerville', 'Georgia', 'Liberation Serif', serif;
+  --font-body: 'Inter', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  --display-weight: 600;
+  --tracking-display: -0.045em;
+  --text-display: clamp(4.3rem, 6.7vw, 7rem);
+  --text-section: clamp(2.4rem, 4.3vw, 4.3rem);
+  --text-title: clamp(1.45rem, 2vw, 1.9rem);
+  --text-lead: clamp(1.12rem, 1.45vw, 1.37rem);
+  --text-md: 1rem;
+  --container: 1540px;
+  --gutter: clamp(1.2rem, 5vw, 5rem);
+  --gap-columns: clamp(1.3rem, 3vw, 3.4rem);
+  --space-3xl: 1.25rem;
+}

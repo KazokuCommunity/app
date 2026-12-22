@@ -1,0 +1,50 @@
+name: kazoku-staging
+x-service: &service
+  image: debian:bookworm-slim
+  network_mode: host
+  user: "${SERVICE_UID:?}:${SERVICE_GID:?}"
+  read_only: true
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  environment:
+    ZOKU_ENV: staging
+    UPDATE_DIR: /signatures
+  volumes:
+    - ../build/bin:/bin-kazoku:ro
+    - ../../zoku-service/db:/app/db:ro
+    - /etc/ssl/certs:/etc/ssl/certs:ro
+    - ${SIGNATURE_DIR:?}:/signatures:ro
+  working_dir: /app
+services:
+  migrate:
+    <<: *service
+    profiles: [maintenance]
+    env_file: ${MIGRATOR_ENV:?}
+    command: [/bin-kazoku/migrator, up]
+  api:
+    <<: *service
+    env_file: ${API_ENV:?}
+    command: [/bin-kazoku/zokuservice, serve]
+    restart: unless-stopped
+  worker:
+    <<: *service
+    env_file: ${WORKER_ENV:?}
+    command: [/bin-kazoku/zokuservice, worker]
+    restart: unless-stopped
+  edge:
+    image: caddy:2-alpine
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      WEB_HOST: ${WEB_HOST:?}
+      PANEL_HOST: ${PANEL_HOST:?}
+      API_HOST: ${API_HOST:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../../kazoku-website/dist:/srv/web:ro
+      - ../../zoku-panel/dist:/srv/panel:ro
+      - certificates:/data
+      - caddyconfig:/config
+volumes:
+  certificates:
+  caddyconfig:

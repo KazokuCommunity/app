@@ -1,0 +1,60 @@
+# ZokuAccount dengan PostgreSQL
+
+ZokuService menyimpan akun, hash kata sandi, sesi, peran staf, dan konfigurasi autentikator di PostgreSQL. Website menyediakan pendaftaran dengan nama pengguna. Launcher dan CLI menampilkan kode yang disetujui di browser. Panel dan CLI staf memakai kata sandi serta TOTP secara bawaan.
+
+## Siapkan lab lokal
+
+Bangun ulang service dan web, lalu terapkan migrasi. Untuk lab baru, gunakan konfigurasi dari `ops/setup-local.sh` sesuai [panduan Windows](WINDOWS.md). Compose pengembangan menjalankan PostgreSQL, penyimpanan objek, serta Mailpit sebagai alat uji opsional. ZokuService memerlukan PostgreSQL dan penyimpanan objek agar bisa mulai.
+
+~~~sh
+sh ops/local.sh migrate
+sh ops/local.sh serve
+~~~
+
+1. Jalankan website dan ZokuPanel di terminal terpisah. Website lokal memakai `http://localhost:5173` dan panel memakai `http://127.0.0.1:5174`.
+2. Di website, buka `/auth/register` dan buat nama pengguna sepanjang 3–32 karakter. Gunakan kata sandi minimal 8 karakter. Nama pengguna boleh berisi huruf ASCII, angka, titik, garis bawah, dan tanda hubung.
+3. Masuk dari website atau buka launcher biasa. Untuk login launcher, buka alamat yang ditampilkan, masukkan kredensial dan ketik kode yang tampil di launcher.
+4. Untuk staf pertama, daftarkan akun terlebih dahulu. Jalankan dua perintah berikut dari terminal privat di host yang memiliki akses database.
+
+~~~sh
+sh ops/local.sh bootstrap nama-staf
+sh ops/local.sh enroll-staff nama-staf
+~~~
+
+Tambahkan secret yang ditampilkan ke aplikasi autentikator sebagai TOTP enam digit dengan periode 30 detik. Setelah admin pertama dapat masuk, gunakan tab **ZokuAccount** untuk menyiapkan MFA staf berikutnya. Perintah lokal tetap tersedia untuk bootstrap dan pemulihan faktor yang hilang oleh operator. Menjalankan ulang `enroll-staff` mengganti secret dan mencabut sesi panel serta CLI yang aktif. Lindungi keluaran terminal dan cadangan database karena keduanya dapat memuat secret autentikator.
+
+Khusus lab lokal, atur `ZOKU_LOCAL_PANEL_PASSWORD_ONLY=1` pada proses ZokuService dan gunakan `ZOKU_ENV=local` serta origin ZokuPanel HTTP loopback. Setelah `bootstrap`, akun staf bisa masuk ke panel dengan nama pengguna dan kata sandi saja. Opsi tersebut diabaikan di staging.
+
+Untuk CLI, jalankan `sh ops/local.sh cli auth login` dan ikuti kode perangkat. Form perangkat meminta kode autentikator jika permintaan berasal dari CLI. Sesi launcher dan CLI memiliki izin serta masa berlaku terpisah.
+
+## Manajemen di ZokuPanel
+
+Terapkan migrasi 007 sebelum menggunakan tab **ZokuAccount**. Hanya admin yang dapat membuka tab ini. Cari akun berdasarkan nama, username, email lengkap, atau ID. Panel menampilkan status akun dan verifikasi, peran, MFA, jumlah sesi aktif, Support, dan riwayat audit.
+
+- Undang akun melalui email. Penerima mengatur kata sandinya sendiri saat membuka tautan. Jika perlu, kirim ulang dari detail akun.
+- Ubah nama tampilan, aktifkan atau nonaktifkan akun, atur peran, dan kelola Support dari akun yang dipilih. Menonaktifkan akun mencabut sesi. Admin aktif terakhir yang masih bisa masuk ke panel dilindungi.
+- Cabut seluruh sesi, kirim tautan reset kata sandi ke email terverifikasi, atau kirim tautan pemasangan MFA pertama bagi staf. Staff membuka tautan dan membuktikan kata sandinya sebelum menerima kunci autentikator. Panel admin tidak menampilkan kata sandi atau kunci MFA milik akun lain.
+- Perubahan akun mencatat alasan dan memerlukan sesi staf yang dibuat dalam lima menit terakhir. Jika sudah kedaluwarsa, masuk kembali. Pengiriman undangan dan tautan memerlukan SMTP aktif.
+
+Pemain tetap dapat mendaftar, memverifikasi email, dan meminta reset dari website. Panel menangani pengelolaan oleh admin. Penggantian email yang sudah terverifikasi dan penghapusan permanen akun belum tersedia.
+
+## SMTP Gmail
+
+Salin [contoh konfigurasi SMTP](../ops/smtp.env.example) ke `ops/.env.smtp` jika file privat itu belum ada. Isi `SMTP_USERNAME` dengan alamat Gmail atau Google Workspace pengirim dan `SMTP_APP_PASSWORD` dengan App Password baru. Alamat yang sama dipakai sebagai pengirim. File `ops/.env.smtp` diabaikan Git.
+
+ZokuService memakai `smtp.gmail.com:587` dan mewajibkan STARTTLS serta sertifikat server yang valid. Lihat [pengaturan SMTP Gmail](https://support.google.com/mail/answer/7104828?hl=en).
+
+Terapkan migrasi 006 dengan `sh ops/local.sh migrate`, lalu mulai ulang `sh ops/local.sh serve`. Skrip membaca `ops/.env.smtp` untuk proses API. Untuk menjalankan executable service langsung, sediakan kedua variabel lingkungan itu saat memulainya. Pada staging, simpan keduanya di berkas lingkungan API yang privat. Tautan email dibuat dari `WEB_ORIGIN`. Gunakan origin HTTPS yang dapat dijangkau penerima di staging. Tautan localhost hanya bisa dipakai di mesin lab.
+
+- Pendaftaran baru meminta email saat SMTP aktif. Login web dan perangkat tersedia setelah alamat diverifikasi. Tautan verifikasi berlaku 30 menit dan harus dikonfirmasi di halaman web.
+- Jika akun lokal dibuat sebelum SMTP aktif, buka `/auth/email` untuk memasang alamat pertama. Form ini juga dapat mengoreksi alamat yang belum diverifikasi atau meminta tautan baru. Form tidak mengubah alamat yang sudah terverifikasi.
+- **Lupa kata sandi?** tersedia di website. Tautan reset berlaku 15 menit dan hanya dikirim untuk alamat yang sudah diverifikasi pada akun aktif. Setelah penggantian kata sandi, sesi browser dan perangkat serta permintaan perangkat yang telah disetujui dicabut. Autentikator staf tetap dipakai. Server berusaha mengirim pemberitahuan perubahan kata sandi.
+- Jika kiriman belum diterima, periksa folder spam dan log API. Log kegagalan SMTP tidak berisi kata sandi, tautan, atau alamat penerima. Pengiriman berjalan di latar belakang dan tidak otomatis diulang bila gagal.
+
+## Data akun lama
+
+Migrasi 005 menambah tabel tanpa menghapus baris atau peran lama. Akun baru mendapatkan ID ZokuAccount sendiri. Akun yang sebelumnya dibuat melalui Logto masih tercatat, tetapi tidak bisa digunakan untuk masuk dengan sistem baru. Jika Support atau peran akun lama perlu dipertahankan, operator perlu menyetujui pemetaan identitas secara eksplisit sebelum mengaitkan data tersebut. Jangan menyamakan dua akun hanya karena namanya sama.
+
+Tanpa konfigurasi SMTP, alur lama dengan nama pengguna tetap bisa dipakai di lab. Cadangan dan prosedur pemulihan Logto lama tetap berlaku untuk data historis. Dokumentasi fase lama masih memuat catatan pengujian pada saat Logto digunakan.
+
+Skrip cadangan staging lama masih mengharuskan koneksi ke cadangan Logto. Pengujian deployment dan prosedur cadangan khusus instalasi baru tetap terbuka.

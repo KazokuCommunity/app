@@ -1,0 +1,408 @@
+package release
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func TestIdentity(t *testing.T) {
+	dsn := os.Getenv("F2_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set F2_TEST_DATABASE_URL untuk uji integrasi")
+	}
+	ctx := context.Background()
+	must := func(e error) {
+		t.Helper()
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	cfg, e := pgxpool.ParseConfig(dsn)
+	must(e)
+	schema := "lab_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	db, e := pgxpool.NewWithConfig(ctx, cfg)
+	must(e)
+	defer db.Close()
+	exec := func(query string, args ...any) { t.Helper(); _, e := db.Exec(ctx, query, args...); must(e) }
+	exec("CREATE SCHEMA " + schema)
+	defer exec("DROP SCHEMA " + schema + " CASCADE")
+	for _, f := range []string{"001_foundation", "002_identity", "003_game", "004_community", "005_native_accounts", "006_account_email", "007_account_management", "008_zip_pack_uploads"} {
+		sql, e := os.ReadFile("../../db/migrations/" + f + ".sql")
+		must(e)
+		exec(strings.Split(string(sql), "-- +goose Down")[0])
+	}
+	const web = "http://localhost:5173"
+	const panel = "http://127.0.0.1:5174"
+	t.Setenv("WEB_ORIGIN", web)
+	t.Setenv("PANEL_ORIGIN", panel)
+	t.Setenv("ZOKU_ENV", "staging")
+	t.Setenv("ZOKU_LOCAL_PANEL_PASSWORD_ONLY", "1")
+	s := &Service{DB: db}
+	const password = "labpass8"
+	for _, u := range []string{"player", "first"} {
+		_, err := s.registerLocal(ctx, u, password, "")
+		must(err)
+	}
+	h := s.Handler()
+	type session struct{ origin, token, csrf, bearer string }
+	call := func(a session, method, path, body, rev string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, a.origin+path, strings.NewReader(body))
+		if a.token != "" {
+			req.AddCookie(&http.Cookie{Name: sessionName, Value: a.token})
+		}
+		if a.bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+a.bearer)
+		}
+		req.Header.Set("Origin", a.origin)
+		if strings.HasPrefix(path, "/auth/") || strings.HasPrefix(path, "/api/v1/auth/") {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		req.Header.Set("X-CSRF-Token", a.csrf)
+		req.Header.Set("Idempotency-Key", uuid.NewString())
+		req.Header.Set("If-Match", rev)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s %s: %d, ingin %d: %s", method, path, w.Code, want, w.Body.String())
+		}
+		return w
+	}
+	staffCode := func(sub string) string {
+		var key []byte
+		var last int64
+		must(db.QueryRow(ctx, "SELECT totp_key,last_totp_step FROM local_credentials WHERE username=$1", sub).Scan(&key, &last))
+		step := time.Now().Unix()/30 - 1
+		if step <= last {
+			step = last + 1
+		}
+		return totpValue(key, step)
+	}
+	login := func(origin, sub, code string, want int) session {
+		a := session{origin: origin}
+		body := url.Values{"username": {sub}, "password": {password}, "totp": {code}}.Encode()
+		w := call(a, "POST", "/auth/login", body, "", want)
+		if want != 303 {
+			return a
+		}
+		for _, c := range w.Result().Cookies() {
+			if c.Name == sessionName && c.Secure && c.HttpOnly && c.Domain == "" {
+				a.token = c.Value
+			}
+		}
+		var info struct {
+			CSRF string `json:"csrf_token"`
+		}
+		must(json.Unmarshal(call(a, "GET", "/auth/session", "", "", 200).Body.Bytes(), &info))
+		a.csrf = info.CSRF
+		if a.csrf == "" {
+			t.Fatal("missing CSRF")
+		}
+		return a
+	}
+	registration := call(session{origin: web}, "GET", "/auth/register", "", "", 200)
+	if registration.Header().Get("Referrer-Policy") != "strict-origin" ||
+		!strings.Contains(registration.Body.String(), `href="/auth/account.css"`) ||
+		!strings.Contains(registration.Body.String(), `minlength="8"`) ||
+		strings.Contains(registration.Body.String(), `name="totp"`) {
+		t.Fatal("formulir pendaftaran harus mendukung POST dari browser tanpa autentikator staf")
+	}
+	styles := call(session{origin: web}, "GET", "/auth/account.css", "", "", 200)
+	if styles.Header().Get("Content-Type") != "text/css; charset=utf-8" {
+		t.Fatal("stylesheet akun harus dikirim sebagai CSS")
+	}
+	call(session{origin: panel}, "GET", "/auth/register", "", "", 404)
+	signup := session{origin: web}
+	shortForm := url.Values{"username": {"new-player"}, "password": {"seven77"}}.Encode()
+	call(signup, "POST", "/auth/register", shortForm, "", 400)
+	form := url.Values{"username": {"new-player"}, "password": {password}}.Encode()
+	foreignSignup := httptest.NewRequest("POST", web+"/auth/register", strings.NewReader(form))
+	foreignSignup.Header.Set("Origin", "null")
+	foreignReply := httptest.NewRecorder()
+	h.ServeHTTP(foreignReply, foreignSignup)
+	if foreignReply.Code != 403 {
+		t.Fatal("origin yang tidak dapat diverifikasi ditolak")
+	}
+	call(signup, "POST", "/auth/register", form, "", 303)
+	call(signup, "POST", "/auth/register", form, "", 409)
+	user := login(web, "player", "", 303)
+	login(panel, "player", "", 403)
+	must(s.Bootstrap(ctx, "first"))
+	if s.Bootstrap(ctx, "player") == nil {
+		t.Fatal("bootstrap berulang")
+	}
+	t.Setenv("ZOKU_ENV", "local")
+	localPanel := call(session{origin: panel}, "GET", "/auth/login", "", "", 200)
+	if strings.Contains(localPanel.Body.String(), `name="totp"`) {
+		t.Fatal("panel loopback lab masih menampilkan autentikator")
+	}
+	localAdmin := login(panel, "first", "", 303)
+	call(localAdmin, "GET", "/auth/check-staff", "", "", 204)
+	login(panel, "player", "", 403)
+	t.Setenv("ZOKU_ENV", "staging")
+	stagingPanel := call(session{origin: panel}, "GET", "/auth/login", "", "", 200)
+	if !strings.Contains(stagingPanel.Body.String(), `name="totp"`) {
+		t.Fatal("staging harus tetap menampilkan autentikator staf")
+	}
+	_, err := s.EnrollStaff(ctx, "first")
+	must(err)
+	login(panel, "first", "", 403)
+	code := staffCode("first")
+	admin := login(panel, "first", code, 303)
+	panelAdmin := admin
+	login(panel, "first", code, 403)
+	const staff = "/api/v1/staff/"
+	call(user, "GET", staff+"members", "", "", 403)
+	call(user, "GET", "/auth/check-staff", "", "", 403)
+	call(admin, "GET", "/auth/check-staff", "", "", 204)
+	call(admin, "GET", staff+"audit?from=invalid", "", "", 400)
+	badOrigin := httptest.NewRequest("POST", panel+"/auth/logout", nil)
+	badOrigin.AddCookie(&http.Cookie{Name: sessionName, Value: admin.token})
+	badOrigin.Header.Set("Origin", web)
+	badOrigin.Header.Set("X-CSRF-Token", admin.csrf)
+	response := httptest.NewRecorder()
+	h.ServeHTTP(response, badOrigin)
+	if response.Code != 403 {
+		t.Fatal("origin lintas host diterima")
+	}
+	call(session{origin: panel, token: user.token}, "GET", staff+"members", "", "", 401)
+	call(session{origin: panel, token: admin.token}, "POST", staff+"members", "{}", "", 403)
+	var playerID, adminID string
+	must(db.QueryRow(ctx, "SELECT id FROM accounts WHERE subject='player'").Scan(&playerID))
+	must(db.QueryRow(ctx, "SELECT id FROM accounts WHERE subject='first'").Scan(&adminID))
+	setRoles := func(id, roles, rev string, want int) {
+		call(admin, "PUT", staff+"accounts/"+id+"/roles", `{"roles":`+roles+`,"reason":"test"}`, rev, want)
+	}
+	setRoles(adminID, "[]", etag(1), 409)
+	call(admin, "GET", staff+"accounts/"+playerID, "", "", 200)
+	setRoles(playerID, `["moderator"]`, etag(1), 200)
+	_, err = s.EnrollStaff(ctx, "player")
+	must(err)
+	mod := login(panel, "player", staffCode("player"), 303)
+	call(mod, "GET", staff+"audit", "", "", 403)
+	call(mod, "GET", staff+"accounts", "", "", 403)
+	call(mod, "GET", staff+"accounts/"+adminID, "", "", 403)
+	call(admin, "PUT", staff+"accounts/"+playerID+"/roles", `{"roles":[],"reason":"test"}`, etag(1), 412)
+	call(mod, "GET", staff+"members", "", "", 200)
+	w := call(mod, "POST", staff+"members", `{"name":"Sakura","reference":"req1"}`, "", 201)
+	var created struct{ Data struct{ ID string } }
+	must(json.Unmarshal(w.Body.Bytes(), &created))
+	path := staff + "members/" + created.Data.ID
+	call(mod, "GET", path, "", "", 200)
+	call(mod, "POST", staff+"members", `{"name":"sakura","reference":"req2"}`, "", 409)
+	call(mod, "PATCH", path, `{"status":"active","reason":"uji"}`, "", 428)
+	call(mod, "PATCH", path, `{"status":"active","reason":" "}`, etag(1), 422)
+	call(mod, "PATCH", path, `{"status":"active","reason":"ok"}`, etag(1), 200)
+	acl := staff + "servers/kazoku/whitelist"
+	grant := acl + "/" + created.Data.ID
+	call(mod, "PUT", grant, `{"reason":"izin lab"}`, etag(0), 200)
+	call(mod, "DELETE", grant, `{"reason":"revisi usang"}`, etag(0), 412)
+	call(mod, "DELETE", grant, `{"reason":"dicabut"}`, etag(1), 200)
+	call(mod, "PUT", grant, `{"reason":"izin kembali"}`, etag(2), 200)
+	rev, entries, err := snapshot(ctx, db)
+	must(err)
+	if rev != 3 || len(entries) != 1 || entries[0].Name != "Sakura" {
+		t.Fatal("snapshot salah")
+	}
+	dir := t.TempDir()
+	if writeAccess(dir, entries) == nil {
+		t.Fatal("direktori tak dikelola")
+	}
+	must(os.WriteFile(dir+"/.kazoku-managed", []byte("kazoku-offline-v1\n"), 0600))
+	must(writeAccess(dir, entries))
+	w = call(mod, "GET", acl, "", "", 200)
+	if !strings.Contains(w.Body.String(), entries[0].UUID) {
+		t.Fatal(w.Body.String())
+	}
+	call(admin, "PATCH", path, `{"status":"suspended","reason":"test"}`, etag(1), 412)
+	call(admin, "PATCH", path, `{"status":"suspended","reason":"test"}`, etag(2), 200)
+	call(admin, "PATCH", path, `{"status":"active","reason":"test"}`, etag(3), 200)
+	rev, entries, err = snapshot(ctx, db)
+	must(err)
+	if rev != 4 || len(entries) != 0 {
+		t.Fatal("pemulihan memberikan akses otomatis")
+	}
+	must(writeAccess(dir, entries))
+	device := call(session{origin: web}, "POST", "/api/v1/auth/device", "client_id=launcher", "", 200)
+	var pair struct {
+		Device string `json:"device_code"`
+		User   string `json:"user_code"`
+	}
+	must(json.Unmarshal(device.Body.Bytes(), &pair))
+	poll := url.Values{"client_id": {"launcher"}, "device_code": {pair.Device}}.Encode()
+	call(session{origin: web}, "POST", "/api/v1/auth/token", poll, "", 400)
+	approve := url.Values{"username": {"player"}, "password": {password}, "code": {pair.User}}.Encode()
+	call(session{origin: web}, "POST", "/auth/device", approve, "", 200)
+	grantToken := call(session{origin: web}, "POST", "/api/v1/auth/token", poll, "", 200)
+	var token struct {
+		Access string `json:"access_token"`
+	}
+	must(json.Unmarshal(grantToken.Body.Bytes(), &token))
+	call(session{origin: web}, "POST", "/api/v1/auth/token", poll, "", 400)
+	native := session{origin: web, bearer: token.Access}
+	call(native, "GET", "/api/v1/me", "", "", 200)
+	call(native, "GET", staff+"members", "", "", 401)
+	call(native, "GET", "/api/v1/servers/kazoku/active-release", "", "", 404)
+	if os.Getenv("F3_RUST_TEST") != "" {
+		exercisePack(t, s, token.Access)
+	}
+	call(native, "POST", "/api/v1/auth/logout", "", "", 204)
+	call(native, "GET", "/api/v1/me", "", "", 401)
+	bearer := func(id string) session {
+		token := random()
+		exec("INSERT INTO native_sessions VALUES($1,$2,'cli',now(),now()+interval '10 minutes')", digest(token), id)
+		return session{origin: web, bearer: token}
+	}
+	device = call(session{origin: web}, "POST", "/api/v1/auth/device", "client_id=cli", "", 200)
+	must(json.Unmarshal(device.Body.Bytes(), &pair))
+	cliPoll := url.Values{"client_id": {"cli"}, "device_code": {pair.Device}}
+	cliApprove := url.Values{"username": {"first"}, "password": {password}, "code": {pair.User}}
+	call(session{origin: web}, "POST", "/auth/device", cliApprove.Encode(), "", 403)
+	cliApprove.Set("totp", staffCode("first"))
+	call(session{origin: web}, "POST", "/auth/device", cliApprove.Encode(), "", 200)
+	cliPoll.Set("client_id", "launcher")
+	call(session{origin: web}, "POST", "/api/v1/auth/token", cliPoll.Encode(), "", 400)
+	cliPoll.Set("client_id", "cli")
+	grantToken = call(session{origin: web}, "POST", "/api/v1/auth/token", cliPoll.Encode(), "", 200)
+	must(json.Unmarshal(grantToken.Body.Bytes(), &token))
+	cli := session{origin: web, bearer: token.Access}
+	call(cli, "GET", "/api/v1/servers/kazoku/active-release", "", "", 401)
+	audit := call(cli, "GET", staff+"audit?target="+created.Data.ID, "", "", 200)
+	if strings.Count(audit.Body.String(), "member.") != 4 {
+		t.Fatal(audit.Body.String())
+	}
+	call(cli, "POST", "/api/v1/auth/logout", "", "", 204)
+	call(cli, "GET", staff+"session", "", "", 401)
+	setRoles(playerID, "[]", etag(2), 200)
+	call(mod, "GET", staff+"members", "", "", 401)
+	call(bearer(playerID), "GET", staff+"members", "", "", 403)
+	exec("UPDATE web_sessions SET expires_at=now() WHERE digest=$1", digest(user.token))
+	call(user, "GET", "/api/v1/me", "", "", 401)
+	user = login(web, "player", "", 303)
+	call(user, "POST", "/auth/logout", "", "", 204)
+	call(user, "GET", "/api/v1/me", "", "", 401)
+	exec("UPDATE web_sessions SET authenticated_at=now()-interval '10 minutes'")
+	setRoles(playerID, `["moderator"]`, etag(3), 403)
+
+	mail := make(chan string, 8)
+	s.accountMail = func(_ context.Context, recipient, subject, body string) error {
+		mail <- recipient + "\n" + body
+		return nil
+	}
+	waitMail := func(recipient string) string {
+		t.Helper()
+		select {
+		case message := <-mail:
+			if !strings.HasPrefix(message, recipient+"\n") {
+				t.Fatal("alamat penerima salah")
+			}
+			return message
+		case <-time.After(5 * time.Second):
+			t.Fatal("email simulasi tidak terkirim")
+			return ""
+		}
+	}
+	linkToken := func(path, recipient string) string {
+		t.Helper()
+		for _, part := range strings.Fields(waitMail(recipient)) {
+			if strings.HasPrefix(part, web+path+"?") {
+				link, err := url.Parse(part)
+				must(err)
+				return link.Query().Get("token")
+			}
+		}
+		t.Fatal("tautan email tidak ditemukan")
+		return ""
+	}
+	const email = "mail-user@example.test"
+	const username = "mail-user"
+	mailForm := url.Values{"username": {username}, "password": {password}, "email": {email}}
+	call(signup, "POST", "/auth/register", mailForm.Encode(), "", 201)
+	login(web, username, "", 403)
+	verify := linkToken("/auth/verify-email", email)
+	call(signup, "GET", "/auth/verify-email?token="+verify, "", "", 200)
+	login(web, username, "", 403)
+	call(signup, "POST", "/auth/verify-email", "token="+verify, "", 200)
+	call(signup, "POST", "/auth/verify-email", "token="+verify, "", 400)
+	emailSession := login(web, username, "", 303)
+	var emailID string
+	must(db.QueryRow(ctx, "SELECT account_id FROM local_credentials WHERE username=$1", username).Scan(&emailID))
+	emailNative := session{origin: web, bearer: random()}
+	exec("INSERT INTO native_sessions VALUES($1,$2,'launcher',NULL,now()+interval '10 minutes')", digest(emailNative.bearer), emailID)
+
+	recover := call(signup, "POST", "/auth/recover", "email="+email, "", 202)
+	unknown := call(signup, "POST", "/auth/recover", "email=unknown@example.test", "", 202)
+	if recover.Body.String() != unknown.Body.String() {
+		t.Fatal("respons permintaan reset berbeda untuk email tak dikenal")
+	}
+	reset := linkToken("/auth/reset-password", email)
+	call(signup, "POST", "/auth/verify-email", "token="+reset, "", 400)
+	call(emailSession, "GET", "/api/v1/me", "", "", 200)
+	resetForm := url.Values{"token": {reset}, "password": {"kata sandi fixture pengganti"}, "confirm": {"berbeda"}}
+	call(signup, "POST", "/auth/reset-password", resetForm.Encode(), "", 400)
+	resetForm.Set("confirm", resetForm.Get("password"))
+	call(signup, "POST", "/auth/reset-password", resetForm.Encode(), "", 200)
+	waitMail(email)
+	call(signup, "POST", "/auth/reset-password", resetForm.Encode(), "", 400)
+	call(emailSession, "GET", "/api/v1/me", "", "", 401)
+	call(emailNative, "GET", "/api/v1/me", "", "", 401)
+	login(web, username, "", 401)
+	mailForm.Set("password", resetForm.Get("password"))
+	call(signup, "POST", "/auth/login", mailForm.Encode(), "", 303)
+
+	admin = bearer(adminID)
+	accounts := staff + "accounts"
+	result := call(admin, "GET", accounts+"?q="+email, "", "", 200)
+	if !strings.Contains(result.Body.String(), emailID) || strings.Contains(result.Body.String(), "password_hash") {
+		t.Fatal("data direktori akun salah")
+	}
+	detail := func(id string) string { return call(admin, "GET", accounts+"/"+id, "", "", 200).Header().Get("ETag") }
+	call(admin, "PATCH", accounts+"/"+adminID, `{"action":"edit","name":"Admin","active":false,"reason":"uji"}`, detail(adminID), 409)
+	call(admin, "PATCH", accounts+"/"+emailID, `{"action":"edit","name":"Nama baru","active":false,"reason":"uji"}`, etag(999), 412)
+	call(admin, "PATCH", accounts+"/"+emailID, `{"action":"edit","name":"Nama baru","active":false,"reason":"uji"}`, detail(emailID), 200)
+	call(signup, "POST", "/auth/login", mailForm.Encode(), "", 401)
+	call(admin, "PATCH", accounts+"/"+emailID, `{"action":"edit","name":"Nama baru","active":true,"reason":"uji"}`, detail(emailID), 200)
+	call(signup, "POST", "/auth/login", mailForm.Encode(), "", 303)
+	call(admin, "POST", accounts+"/"+emailID+"/actions", `{"action":"revoke-sessions","reason":"uji"}`, detail(emailID), 200)
+	var sessions int
+	must(db.QueryRow(ctx, "SELECT count(*) FROM web_sessions WHERE account_id=$1", emailID).Scan(&sessions))
+	if sessions != 0 {
+		t.Fatal("sesi tidak dicabut")
+	}
+	call(admin, "POST", accounts+"/"+emailID+"/actions", `{"action":"send-reset","reason":"uji"}`, detail(emailID), 200)
+	_ = linkToken("/auth/reset-password", email)
+
+	const inviteAddress = "invited-staff@example.test"
+	invited := call(admin, "POST", accounts, `{"action":"invite","username":"invited-staff","email":"invited-staff@example.test","name":"Staf baru","reason":"uji"}`, "", 201)
+	var invitedAccount struct{ Data struct{ ID string } }
+	must(json.Unmarshal(invited.Body.Bytes(), &invitedAccount))
+	invitee := invitedAccount.Data.ID
+	invite := linkToken("/auth/accept-invite", inviteAddress)
+	inviteForm := url.Values{"token": {invite}, "password": {password}, "confirm": {password}}.Encode()
+	call(signup, "POST", "/auth/accept-invite", inviteForm, "", 200)
+	call(signup, "POST", "/auth/accept-invite", inviteForm, "", 400)
+	call(admin, "PUT", accounts+"/"+invitee+"/roles", `{"roles":["moderator"],"reason":"uji"}`, detail(invitee), 200)
+	call(admin, "POST", accounts+"/"+invitee+"/actions", `{"action":"setup-mfa","reason":"uji"}`, detail(invitee), 200)
+	mfaToken := linkToken("/auth/staff-mfa", inviteAddress)
+	mfaForm := url.Values{"token": {mfaToken}, "password": {password}}.Encode()
+	mfaResult := call(signup, "POST", "/auth/staff-mfa", mfaForm, "", 200)
+	if !strings.Contains(mfaResult.Body.String(), "<code>") {
+		t.Fatal("kunci tidak tampil pada pemilik akun")
+	}
+	call(admin, "POST", accounts+"/"+invitee+"/actions", `{"action":"setup-mfa","reason":"uji"}`, detail(invitee), 409)
+	login(panel, "invited-staff", staffCode("invited-staff"), 303)
+	if endpoint := os.Getenv("ZOKU_ZIP_LAB_S3"); endpoint != "" {
+		exerciseZipPublication(t, s, endpoint, panel, panelAdmin.token, panelAdmin.csrf, playerID)
+	}
+}

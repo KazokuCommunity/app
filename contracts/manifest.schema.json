@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Manifest klien Kazoku",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version","release_id","pack_version","minecraft","neoforge","java_major","min_launcher","server_id","files"],
+  "properties": {
+    "schema_version": {"enum": [1, 2]},
+    "release_id": {"$ref":"#/$defs/text"},
+    "pack_version": {"$ref":"#/$defs/text"},
+    "minecraft": {"$ref":"#/$defs/text"},
+    "neoforge": {"$ref":"#/$defs/text"},
+    "java_major": {"type":"integer","minimum":1},
+    "min_launcher": {"$ref":"#/$defs/text"},
+    "server_id": {"$ref":"#/$defs/text"},
+    "archive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["size_bytes", "sha256", "source_id"],
+      "properties": {
+        "size_bytes": {"type":"integer","minimum":1,"maximum":536870912},
+        "sha256": {"type":"string","pattern":"^[a-f0-9]{64}$"},
+        "source_id": {"$ref":"#/$defs/text"}
+      }
+    },
+    "files": {
+      "type":"array", "uniqueItems":true,
+      "items":{
+        "type":"object","additionalProperties":false,
+        "required":["path","side","source_id","size_bytes","sha256","required"],
+        "properties":{
+          "path":{"type":"string","pattern":"^(mods|config)/([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*$"},
+          "side":{"enum":["client","both"]},
+          "source_id":{"$ref":"#/$defs/text"},
+          "size_bytes":{"type":"integer","minimum":1},
+          "sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+          "required":{"type":"boolean"}
+        }
+      }
+    }
+  },
+  "if": {"properties":{"schema_version":{"const":2}}},
+  "then": {"required":["archive"]},
+  "else": {"not":{"required":["archive"]}},
+  "$defs":{"text":{"type":"string","minLength":1}}
+}

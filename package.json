@@ -1,0 +1,10 @@
+{
+  "name": "kazoku",
+  "private": true,
+  "workspaces": ["kazoku-website", "zoku-panel"],
+  "scripts": {
+    "dev": "bun run --filter kazoku-website dev",
+    "panel": "bun run --filter zoku-panel dev",
+    "build": "bun run --filter kazoku-website --filter zoku-panel build"
+  }
+}

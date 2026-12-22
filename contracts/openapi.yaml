@@ -1,0 +1,752 @@
+openapi: 3.1.0
+info: {title: Kazoku F4–F5, version: 0.5.0}
+paths:
+  /api/v1/public/launcher-releases:
+    get:
+      parameters:
+        - {in: query, name: channel, schema: {const: stable}}
+      responses:
+        '200':
+          description: Installer stabil per platform
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/Installer'}}
+              examples:
+                kosong: {value: {data: []}}
+                tersedia:
+                  value:
+                    data:
+                      - artifact_id: fixture_linux
+                        target: linux-x86_64
+                        version: 0.0.1
+                        size_bytes: 12345
+                        sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/public/downloads/{id}:
+    get:
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '302':
+          description: Installer yang masih aktif
+          headers: {Location: {required: true, schema: {type: string, format: uri}}}
+        '410': {$ref: '#/components/responses/Error'}
+  /api/v1/public/servers/{id}:
+    get:
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200':
+          description: Status publik
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [status]
+                    properties:
+                      status: {enum: [online, offline, maintenance, unknown]}
+                      maintenance_message: {type: string}
+  /api/v1/public/changelogs:
+    get:
+      parameters:
+        - {in: query, name: kind, required: false, schema: {enum: [launcher, modpack]}}
+        - {in: query, name: channel, schema: {const: stable}}
+      responses:
+        '200':
+          description: Riwayat stabil dari yang terbaru
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {type: array, items: {$ref: './changelog.schema.json'}}
+                  next_cursor: {type: [string, 'null']}
+  /api/v1/public/changelogs/{id}:
+    get:
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      responses:
+        '200':
+          description: Catatan yang pernah dipublikasikan dan masih tersedia
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: './changelog.schema.json'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/operations:
+    get:
+      security: [{cookie: []}, {bearer: []}]
+      responses:
+        '200':
+          description: Data berdasarkan izin staf. Gunakan data.revision untuk If-Match.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [revision, maintenance, pending, notifications]
+                    properties:
+                      revision: {type: integer}
+                      maintenance: {type: string}
+                      pending: {type: integer}
+                      notifications: {type: array, items: {type: object}}
+                      jobs: {type: [array, 'null'], items: {type: object}}
+                      releases: {type: [array, 'null'], items: {type: object}}
+                      grants: {type: [array, 'null'], items: {type: object}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      security: [{cookie: [], csrf: []}, {bearer: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Key'}
+        - {$ref: '#/components/parameters/Match'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, reason]
+              properties:
+                action: {enum: [grant, revoke, notes, promote, rollback, maintenance, sync, retry]}
+                reason: {type: string, minLength: 1}
+                id: {type: string, format: uuid, description: ID akun untuk Support atau ID rilis untuk publikasi}
+                plan: {enum: [monthly, lifetime]}
+                summary: {type: string}
+                body: {type: string}
+                evidence: {type: string, description: Referensi cadangan dunia untuk perubahan kanal modpack}
+      responses:
+        '204': {description: Tersimpan atau permintaan identik sudah diproses}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/login:
+    get:
+      responses:
+        '200': {description: Form login ZokuAccount}
+    post:
+      description: Form same-origin dengan username dan password. Host panel mewajibkan totp kecuali pada lab loopback dengan ZOKU_LOCAL_PANEL_PASSWORD_ONLY=1.
+      responses:
+        '303': {description: Sesi browser dibuat}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/register:
+    get:
+      responses:
+        '200': {description: Form pendaftaran website}
+    post:
+      description: Form same-origin dengan username dan password. Email wajib jika SMTP aktif.
+      responses:
+        '303': {description: Akun lokal terdaftar}
+        '201': {description: Akun lokal terdaftar dan menunggu verifikasi email}
+        '409': {description: Nama pengguna tidak tersedia}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/email:
+    get:
+      responses:
+        '200': {description: Form pemasangan email atau pengiriman ulang verifikasi}
+    post:
+      description: Menerima username, password dan email. Alamat terverifikasi tidak dapat diubah di sini.
+      responses:
+        '202': {description: Permintaan verifikasi diterima}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/verify-email:
+    get:
+      responses:
+        '200': {description: Form konfirmasi tautan tanpa mengonsumsi token}
+    post:
+      description: Memverifikasi email menggunakan token sekali pakai.
+      responses:
+        '200': {description: Alamat email terverifikasi}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/recover:
+    get:
+      responses:
+        '200': {description: Form permintaan reset kata sandi}
+    post:
+      description: Meminta tautan reset untuk alamat email. Jawaban tidak mengungkap status akun.
+      responses:
+        '202': {description: Permintaan diterima}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/reset-password:
+    get:
+      responses:
+        '200': {description: Form kata sandi baru tanpa mengonsumsi token}
+    post:
+      description: Menerima token, password, dan confirm. Keberhasilan mencabut sesi akun.
+      responses:
+        '200': {description: Kata sandi diperbarui}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/accept-invite:
+    get:
+      responses:
+        '200': {description: Form penerimaan undangan tanpa mengonsumsi token}
+    post:
+      description: Menerima token, password dan confirm untuk mengaktifkan kredensial undangan dan memverifikasi alamat email.
+      responses:
+        '200': {description: Undangan diterima}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/staff-mfa:
+    get:
+      responses:
+        '200': {description: Form pemasangan autentikator tanpa mengonsumsi token}
+    post:
+      description: Menerima token dan kata sandi. Kunci autentikator pertama diberikan kepada pemilik akun setelah keduanya dibuktikan.
+      responses:
+        '200': {description: Kunci autentikator sekali tampil}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/device:
+    get:
+      responses:
+        '200': {description: Form konfirmasi perangkat pada host website}
+    post:
+      description: Form same-origin dengan username, password dan code. CLI mewajibkan totp.
+      responses:
+        '200': {description: Permintaan disetujui}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/auth/device:
+    post:
+      description: Memulai permintaan perangkat untuk client_id launcher atau cli.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [client_id]
+              properties:
+                client_id: {enum: [launcher, cli]}
+      responses:
+        '200': {description: device_code, user_code, verification_uri, expires_in dan interval}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/auth/token:
+    post:
+      description: Menukarkan device_code dengan token sesi sekali pakai per client_id.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [client_id, device_code]
+              properties:
+                client_id: {enum: [launcher, cli]}
+                device_code: {type: string}
+      responses:
+        '200': {description: access_token dan token_type}
+        '400': {description: authorization_pending atau expired_token}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/auth/logout:
+    post:
+      security: [{bearer: []}]
+      responses:
+        '204': {description: Sesi perangkat dicabut}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/check-staff:
+    get:
+      security: [{cookie: []}]
+      responses:
+        '204': {description: Sesi panel dengan peran staf dan MFA}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/session:
+    get:
+      responses:
+        '200':
+          description: Sesi browser, tanpa cache
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authenticated]
+                properties:
+                  authenticated: {type: boolean}
+                  configured: {type: boolean}
+                  email_enabled: {type: boolean}
+                  csrf_token: {type: string, minLength: 1}
+                if: {properties: {authenticated: {const: true}}}
+                then: {required: [csrf_token]}
+              example: {authenticated: false}
+  /auth/logout:
+    post:
+      security: [{cookie: []}]
+      parameters:
+        - {in: header, name: X-CSRF-Token, required: true, schema: {type: string}}
+      responses:
+        '204':
+          description: Sesi dicabut
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/me:
+    get:
+      security: [{cookie: []}, {bearer: []}]
+      responses:
+        '200':
+          description: Identitas launcher dan hak Support
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [account_id, display_name, support_active]
+                    properties:
+                      account_id: {type: string}
+                      display_name: {type: string}
+                      roles: {type: array, items: {type: string}}
+                      support_active: {type: boolean}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/servers/kazoku/active-release:
+    get:
+      security: [{bearer: []}]
+      responses:
+        '200':
+          description: Modpack stabil untuk aplikasi Native launcher
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [release_id, pack_version, min_launcher]
+                    properties:
+                      release_id: {type: string, format: uuid}
+                      pack_version: {type: string}
+                      min_launcher: {type: string}
+        '404': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/releases/{id}/download-links:
+    post:
+      security: [{bearer: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hashes]
+              properties:
+                hashes: {type: array, minItems: 1, maxItems: 64, items: {type: string, pattern: '^[a-f0-9]{64}$'}}
+      responses:
+        '200':
+          description: Tautan objek berdasarkan SHA-256 dalam manifest aktif
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {type: object, additionalProperties: {type: string, format: uri}}
+                  expires_in: {const: 300}
+        '410': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/servers/kazoku/whitelist:
+    get:
+      security: [{cookie: []}, {bearer: []}]
+      responses:
+        '200':
+          description: Revisi yang diinginkan dan daftar pemain dengan nama dan UUID offline
+          headers: {ETag: {schema: {type: string}}}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/servers/kazoku/whitelist/{id}:
+    parameters:
+      - {name: id, in: path, required: true, description: ID anggota, schema: {type: string, format: uuid}}
+      - {$ref: '#/components/parameters/Key'}
+      - {$ref: '#/components/parameters/Match'}
+    put:
+      security: [{cookie: [], csrf: []}, {bearer: []}]
+      requestBody: {$ref: '#/components/requestBodies/AccessReason'}
+      responses:
+        '200': {$ref: '#/components/responses/Revision'}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      security: [{cookie: [], csrf: []}, {bearer: []}]
+      requestBody: {$ref: '#/components/requestBodies/AccessReason'}
+      responses:
+        '200': {$ref: '#/components/responses/Revision'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/releases/{id}/manifest:
+    get:
+      security: [{bearer: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200':
+          description: Verifikasi Ed25519 atas byte asli sebelum membaca manifest.schema.json
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/Signed'}
+        default: {$ref: '#/components/responses/Error'}
+  /updates/{target}/{arch}/{version}:
+    get:
+      parameters:
+        - {in: path, name: target, required: true, schema: {enum: [windows, linux]}}
+        - {in: path, name: arch, required: true, schema: {const: x86_64}}
+        - {in: path, name: version, required: true, schema: {type: string}}
+      responses:
+        '204': {description: Versi sudah sesuai}
+        '200':
+          description: Metadata installer bertanda tangan dengan kunci updater terpisah. Payload UTF-8 mengikuti Installer.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Signed'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/session:
+    get:
+      security: [{bearer: []}]
+      responses:
+        '200': {description: Profil staf CLI terautentikasi}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/members:
+    get:
+      security: [{cookie: []}, {bearer: []}]
+      parameters:
+        - {name: q, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: Maksimum 100 anggota terbaru
+          content:
+            application/json:
+              schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/Member'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      security: [{cookie: [], csrf: []}, {bearer: []}]
+      parameters: [{$ref: '#/components/parameters/Key'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, reference]
+              properties:
+                name: {type: string, pattern: '^[A-Za-z0-9_]{3,16}$'}
+                game_uuid: {type: string, description: UUID atau string kosong untuk pemain offline}
+                reference: {type: string, minLength: 1}
+      responses:
+        '201': {$ref: '#/components/responses/Revision'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/members/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      security: [{cookie: []}, {bearer: []}]
+      responses:
+        '200':
+          description: Detail anggota
+          headers: {ETag: {schema: {type: string}}}
+          content:
+            application/json:
+              schema: {type: object, properties: {data: {$ref: '#/components/schemas/Member'}}}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      security: [{cookie: [], csrf: []}, {bearer: []}]
+      parameters: [{$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/Match'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, reason]
+              properties:
+                status: {enum: [active, suspended]}
+                reason: {type: string, minLength: 1}
+      responses:
+        '200': {$ref: '#/components/responses/Revision'}
+        '412': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/modpack-zips:
+    get:
+      security: [{cookie: []}]
+      responses:
+        '200': {description: Versi modpack aktif dan hingga 25 unggahan terakhir}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      security: [{cookie: [], csrf: []}]
+      parameters:
+        - {name: version, in: query, required: true, schema: {type: string}, description: Versi modpack x.y.z}
+      requestBody:
+        required: true
+        content:
+          application/zip:
+            schema: {type: string, format: binary}
+      responses:
+        '202': {description: ZIP masuk antrean worker untuk diperiksa dan diterbitkan}
+        '409': {description: Versi sudah pernah diterbitkan atau sedang diproses}
+        '413': {description: ZIP kosong atau melebihi 512 MiB}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/accounts:
+    get:
+      security: [{cookie: []}, {bearer: []}]
+      parameters:
+        - {name: q, in: query, schema: {type: string, maxLength: 254}, description: Nama tampilan, username, email lengkap atau ID akun}
+      responses:
+        '200': {description: Hingga 100 akun yang dapat dikelola admin}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      security: [{cookie: [], csrf: []}, {bearer: []}]
+      parameters: [{$ref: '#/components/parameters/Key'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, username, email, reason]
+              properties:
+                action: {const: invite}
+                username: {type: string, minLength: 3, maxLength: 32}
+                email: {type: string, format: email}
+                name: {type: string, maxLength: 80}
+                reason: {type: string, minLength: 1, maxLength: 240}
+      responses:
+        '201': {description: Akun undangan dibuat. mail_queued bernilai false jika pengiriman sedang sibuk.}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/accounts/{id}:
+    get:
+      security: [{cookie: []}, {bearer: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200':
+          description: Profil, status email, peran, MFA, Support, jumlah sesi dan revisi untuk admin
+          headers: {ETag: {schema: {type: string}}}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      security: [{cookie: [], csrf: []}, {bearer: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/Match'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, name, active, reason]
+              properties:
+                action: {const: edit}
+                name: {type: string, minLength: 1, maxLength: 80}
+                active: {type: boolean}
+                reason: {type: string, minLength: 1, maxLength: 240}
+      responses:
+        '200': {$ref: '#/components/responses/Revision'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/accounts/{id}/actions:
+    post:
+      security: [{cookie: [], csrf: []}, {bearer: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/Match'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, reason]
+              properties:
+                action: {enum: [revoke-sessions, send-invite, send-reset, setup-mfa]}
+                reason: {type: string, minLength: 1, maxLength: 240}
+      responses:
+        '200': {description: Tindakan diterima. mail_queued bernilai false jika pengiriman sedang sibuk.}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/accounts/{id}/roles:
+    put:
+      security: [{cookie: [], csrf: []}, {bearer: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/Match'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [roles, reason]
+              properties:
+                roles: {type: array, uniqueItems: true, items: {enum: [admin, moderator, release, operator]}}
+                reason: {type: string, minLength: 1}
+      responses:
+        '200': {$ref: '#/components/responses/Revision'}
+        '412': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/audit:
+    get:
+      security: [{cookie: []}, {bearer: []}]
+      parameters:
+        - {name: target, in: query, schema: {type: string}}
+        - {name: actor, in: query, schema: {type: string}}
+        - {name: action, in: query, schema: {type: string}}
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: until, in: query, schema: {type: string, format: date-time}}
+      responses:
+        '200': {description: Hingga 100 kejadian terbaru beserta aktor, objek, waktu, alasan dan request_id}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/releases:
+    post:
+      security: [{bearer: []}]
+      parameters: [{$ref: '#/components/parameters/Key'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target, version]
+              properties:
+                target: {enum: [windows-x86_64, linux-x86_64]}
+                version: {type: string}
+                notes: {type: string}
+      responses:
+        '201': {description: Draf dibuat dengan data.id}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/releases/{id}/artifacts:
+    post:
+      security: [{bearer: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Key'}
+        - {$ref: '#/components/parameters/Id'}
+        - {name: X-Signature, in: header, required: true, schema: {type: string, contentEncoding: base64}}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream: {schema: {type: string, format: binary}}
+      responses:
+        '201': {description: data.artifact_id dan data.sha256}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/releases/{id}/validate:
+    post:
+      security: [{bearer: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/Key'}]
+      responses:
+        '202': {description: data.job_id dan header Location}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/jobs/{id}:
+    get:
+      security: [{bearer: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {description: Status pekerjaan, content: {application/json: {schema: {type: object, properties: {data: {type: object, properties: {state: {enum: [pending, running, failed, done]}}}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/channels/{id}:
+    get:
+      security: [{bearer: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200':
+          description: Kanal stabil per target
+          headers: {ETag: {required: true, schema: {type: string}}}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/channels/{id}/promotions:
+    post:
+      security: [{bearer: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/Key'}
+        - {name: If-Match, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [operation, release_id]
+              properties:
+                operation: {const: promote}
+                release_id: {type: string, format: uuid}
+      responses:
+        '201': {description: Kanal menunjuk rilis tervalidasi}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/releases/{id}/withdraw:
+    post:
+      security: [{bearer: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/Key'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1}
+      responses:
+        '200': {description: Kanal dikosongkan jika masih menunjuk rilis ini}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  requestBodies:
+    AccessReason:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [reason]
+            properties: {reason: {type: string, minLength: 1}}
+  securitySchemes:
+    csrf: {type: apiKey, in: header, name: X-CSRF-Token}
+    cookie: {type: apiKey, in: cookie, name: __Host-zoku}
+    bearer: {type: http, scheme: bearer}
+  parameters:
+    Match: {in: header, name: If-Match, required: true, schema: {type: string}, description: ETag revisi dalam tanda kutip}
+    Key: {in: header, name: Idempotency-Key, required: true, schema: {type: string, format: uuid}}
+    Id: {in: path, name: id, required: true, schema: {type: string}}
+  schemas:
+    Member:
+      type: object
+      required: [id, name, status, revision, reference]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        game_uuid: {type: [string, 'null'], format: uuid}
+        reference: {type: string}
+        status: {enum: [pending, active, suspended]}
+        revision: {type: integer}
+        updated_at: {type: string, format: date-time}
+    Signed:
+      type: object
+      required: [payload_base64, signature_base64, key_id]
+      properties:
+        payload_base64: {type: string, contentEncoding: base64}
+        signature_base64: {type: string, contentEncoding: base64}
+        key_id: {type: string}
+    Installer:
+      type: object
+      required: [target, artifact_id, version, size_bytes, sha256]
+      properties:
+        target: {enum: [windows-x86_64, linux-x86_64]}
+        artifact_id: {type: string, minLength: 1}
+        version: {type: string, minLength: 1}
+        size_bytes: {type: integer, minimum: 1}
+        sha256: {type: string, pattern: '^[a-f0-9]{64}$'}
+        notes: {type: string}
+        experimental: {type: boolean}
+  responses:
+    Revision:
+      description: ID dan revisi terbaru
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: {type: object, properties: {id: {type: string, format: uuid}, revision: {type: integer}}}
+    Error:
+      description: Kesalahan dengan ID korelasi
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            required: [status, code, request_id, title]
+            properties:
+              status: {type: integer}
+              title: {type: string}
+              code: {type: string}
+              request_id: {type: string}
+          example: {status: 410, title: Rilis ditarik, code: withdrawn, request_id: fixture_1}

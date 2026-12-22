@@ -1,0 +1,23 @@
+node_modules/
+dist/
+.env
+.env.local
+target/
+.gradle/
+build/
+run/
+
+# Konfigurasi pribadi, cache editor dan keluaran Windows
+.env.*
+!.env.example
+.vs/
+.idea/
+*.user
+*.suo
+Thumbs.db
+Desktop.ini
+*.pdb
+/out/
+/memori.md
+/Kazoku-Windows*.zip
+/Kazoku-Windows*.zip.sha256
