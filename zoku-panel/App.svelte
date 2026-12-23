@@ -110,22 +110,30 @@
   onMount(() => { void run(init) })
 </script>
 
-<header><div class="bar panel-header">
-  <strong><img src={mark} width="34" height="34" alt=""> ZokuPanel</strong>
-  <span class={['panel-spinner', busy && 'working']} aria-hidden="true"></span>
-  {#if profile}<span>{profile.display_name}</span><IconButton icon="logout" label="Keluar" disabled={busy} onclick={() => run(() => api('/auth/logout','POST'))} />{/if}
-</div></header>
+<div class={['panel-shell', profile && 'signed-in']}>
+  {#if profile}
+    <aside class="panel-sidebar" aria-label="ZokuPanel">
+      <div class="panel-brand"><img src={mark} width="32" height="32" alt=""><span>ZokuPanel<small>Kazoku Community</small></span></div>
+      <nav class="panel-tabs" aria-label="Panel">
+        {#each tabs as item (item.id)}
+          <button aria-current={tab === item.id ? 'page' : undefined} disabled={busy} onclick={() => openTab(item.id)}>{item.label}</button>
+        {/each}
+      </nav>
+    </aside>
+  {/if}
+  <header><div class="bar panel-header">
+    {#if profile}
+      <div class="panel-path"><span>Panel</span><span aria-hidden="true">/</span><b>{tabs.find(item => item.id === tab)?.label}</b></div>
+    {:else}
+      <strong><img src={mark} width="30" height="30" alt=""> ZokuPanel</strong>
+    {/if}
+    <span class={['panel-spinner', busy && 'working']} aria-hidden="true"></span>
+    {#if profile}<span class="panel-identity">{profile.display_name}</span><IconButton icon="logout" label="Keluar" disabled={busy} onclick={() => run(() => api('/auth/logout','POST'))} />{/if}
+  </div></header>
 <main>
   <div class="sr-only" role="status">{busy ? 'Memproses' : ''}</div>
   {#if error || message}
     <p class="panel-feedback" role={error ? 'alert' : 'status'}>{error || message}</p>
-  {/if}
-  {#if profile}
-    <nav class="panel-tabs" aria-label="Panel">
-      {#each tabs as item (item.id)}
-        <button aria-pressed={tab === item.id} disabled={busy} onclick={() => openTab(item.id)}>{item.label}</button>
-      {/each}
-    </nav>
   {/if}
   {#if !profile}
     <section class="intro">
@@ -193,3 +201,4 @@
     {/if}
   {/if}
 </main>
+</div>

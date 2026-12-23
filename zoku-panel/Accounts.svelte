@@ -9,6 +9,16 @@
     support_active: boolean; support_until: string | null
   }
   type AuditEvent = { id: number; action: string; reason: string; created_at: string; actor: string }
+  const filters = [
+    { id: 'all', label: 'Semua' },
+    { id: 'active', label: 'Aktif' },
+    { id: 'invited', label: 'Diundang' },
+    { id: 'inactive', label: 'Nonaktif' },
+  ] as const
+  type Filter = (typeof filters)[number]['id']
+  const statusLabels = { active: 'Aktif', invited: 'Diundang', inactive: 'Nonaktif' }
+  const accountStatus = (row: Account) => !row.active ? 'inactive' : row.invite_pending ? 'invited' : 'active'
+  const accountRole = (row: Account) => row.roles.includes('admin') ? 'Admin' : 'User'
   const paths = { accounts: '/api/v1/staff/accounts', operations: '/api/v1/staff/operations' }
   let { api, run, busy, emailEnabled, currentID }: {
     api: (path: string, method?: string, body?: object, rev?: number) => Promise<any>
@@ -18,12 +28,22 @@
 
   let accounts = $state<Account[]>([]), events = $state<AuditEvent[]>([])
   let selected = $state<Account>()
+  let filter = $state<Filter>('all')
+  let loaded = $state(false)
+  const visibleAccounts = $derived(accounts.filter(row => filter === 'all' || accountStatus(row) === filter))
+  const filterCounts = $derived({
+    all: accounts.length,
+    active: accounts.filter(row => accountStatus(row) === 'active').length,
+    invited: accounts.filter(row => accountStatus(row) === 'invited').length,
+    inactive: accounts.filter(row => accountStatus(row) === 'inactive').length,
+  })
   const account = $derived(selected)
   let query = $state(''), message = $state(''), reason = $state(''), adding = $state(false)
   let display = $state(''), active = $state(true), assigned = $state<'admin' | 'user'>('user')
   let username = $state(''), email = $state(''), inviteName = $state(''), inviteReason = $state('')
   let plan = $state('monthly')
   let deleteDialog: HTMLDialogElement
+  let detailHeading: HTMLHeadingElement | undefined = $state()
   let deleteTarget = $state<Account>()
   let deleteReason = $state(''), deleteConfirmation = $state('')
   let deleteError = $state('')
@@ -48,9 +68,19 @@
     reason = ''
   }
 
-  async function load(id?: string) {
+  async function load(id = selected?.id) {
     accounts = await api(paths.accounts + '?q=' + encodeURIComponent(query.trim())) ?? []
-    await select(accounts.find(row => row.id === id) ?? accounts[0])
+    loaded = true
+    await select(accounts.find(row => row.id === id))
+  }
+
+  function openDetail(row?: Account) {
+    void run(async () => {
+      if (row) await select(row)
+      else { adding = true; message = '' }
+      await tick()
+      detailHeading?.focus()
+    })
   }
 
   function invite() {
@@ -58,6 +88,7 @@
       message = ''
       const result = await api(paths.accounts, 'POST', { action: 'invite', username, email, name: inviteName, reason: inviteReason })
       username = email = inviteName = inviteReason = query = ''
+      filter = 'all'
       message = result.mail_queued === false
         ? 'Akun dibuat. Pengiriman sedang sibuk. Pilih Kirim ulang undangan.'
         : 'Akun dibuat dan undangan dijadwalkan untuk dikirim.'
@@ -116,8 +147,7 @@
       }
       deleteDialog.close()
       accounts = accounts.filter(row => row.id !== target.id)
-      selected = undefined
-      await select(accounts[0])
+      await select()
       message = 'Akun ' + (target.username ?? target.display_name) + ' dihapus.'
     })
   }
@@ -125,31 +155,53 @@
 </script>
 
 <div class="bar page-heading">
-  <h1>ZokuAccount</h1>
-  {#if emailEnabled}<IconButton icon="invite" label="Undang akun" primary disabled={busy} onclick={() => { adding = true; message = '' }} />{/if}
+  <h1>Manajemen User</h1>
+  {#if emailEnabled}<button disabled={busy} onclick={() => openDetail()}>Undang akun</button>{/if}
 </div>
-{#if !emailEnabled}<p>Undangan dan pemulihan lewat email tersedia setelah SMTP aktif.</p>{/if}
 {#if message}<p class="panel-feedback" role="status">{message}</p>{/if}
-<div class="grid">
-  <section aria-label="Daftar akun">
-    <form class="bar" onsubmit={event => { event.preventDefault(); message = ''; void run(load) }}>
-      <input aria-label="Cari akun" placeholder="Nama, username, email, atau ID" maxlength="254" bind:value={query}>
-      <IconButton icon="search" label="Cari" type="submit" disabled={busy} />
-      <IconButton icon="refresh" label="Muat ulang" disabled={busy} onclick={() => run(() => load(selected?.id))} />
-    </form>
-    <p class="result-count"><small>{accounts.length} hasil · Maks. 100</small></p>
-    {#each accounts as row (row.id)}
-      <button class="row" disabled={busy} aria-pressed={!adding && selected?.id === row.id} onclick={() => run(() => select(row))}>
-        <span class="account-name">{row.display_name}{#if row.username}<small>{row.username}</small>{/if}</span>
-        <span class={row.active ? 'active' : 'suspended'}>{!row.active ? 'Nonaktif' : row.invite_pending ? 'Diundang' : 'Aktif'}</span>
-      </button>
-    {:else}
-      {#if !busy}<p>Tidak ada akun yang cocok.</p>{/if}
-    {/each}
+<div class={['account-layout', (adding || account) && 'has-detail']}>
+  <section class="account-list" aria-label="Daftar akun">
+    <div class="account-toolbar">
+      <div class="account-filters" role="group" aria-label="Filter status akun">
+        {#each filters as item (item.id)}
+          <button aria-pressed={filter === item.id} onclick={() => filter = item.id}>{item.label} <span>{filterCounts[item.id]}</span></button>
+        {/each}
+      </div>
+      <form class="bar account-search" onsubmit={event => { event.preventDefault(); message = ''; void run(load) }}>
+        <input type="search" aria-label="Cari akun" placeholder="Cari nama, username, email, atau ID" maxlength="254" bind:value={query}>
+        <IconButton icon="search" label="Cari" type="submit" disabled={busy} />
+        <IconButton icon="refresh" label="Muat ulang" disabled={busy} onclick={() => run(load)} />
+      </form>
+    </div>
+    <div class="account-table-wrap">
+      <table class="account-table" aria-label="Akun ZokuAccount" aria-busy={busy}>
+        <thead><tr><th scope="col">Akun</th><th scope="col" class="email-column">Email</th><th scope="col">Peran</th><th scope="col">Status</th><th scope="col" class="sessions-column">Sesi aktif</th></tr></thead>
+        <tbody>
+          {#each visibleAccounts as row (row.id)}
+            <tr class={!adding && selected?.id === row.id ? 'selected' : ''}>
+              <th scope="row">
+                <button class="account-link" disabled={busy} aria-pressed={!adding && selected?.id === row.id} onclick={() => openDetail(row)}>
+                  <span class="initial" aria-hidden="true">{row.display_name.trim().slice(0, 1).toUpperCase() || '?'}</span>
+                  <span class="account-name">{row.display_name}{#if row.username}<small>@{row.username}</small>{/if}</span>
+                </button>
+              </th>
+              <td class="email-column">{row.email ?? '—'}{#if row.email}<small>{row.email_verified ? 'Terverifikasi' : 'Belum terverifikasi'}</small>{/if}</td>
+              <td><span class={['account-pill', accountRole(row) === 'Admin' && 'admin-role']}>{accountRole(row)}</span></td>
+              <td><span class={['account-pill', accountStatus(row)]}>{statusLabels[accountStatus(row)]}</span></td>
+              <td class="sessions-column">{row.web_sessions + row.native_sessions}</td>
+            </tr>
+          {:else}
+            <tr><td colspan="5" class="table-empty">{!loaded ? busy ? 'Memuat akun…' : 'Daftar akun belum dimuat.' : query.trim() || filter !== 'all' ? 'Tidak ada akun yang cocok dengan pencarian atau filter.' : 'Belum ada akun.'}</td></tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+    <footer class="account-footer"><small>{visibleAccounts.length} akun{accounts.length === 100 ? ' · Batasi hasil dengan pencarian' : ''}</small></footer>
   </section>
-  <section aria-label="Detail akun">
+  {#if adding || account}
+  <section class="account-detail" aria-label="Detail akun">
     {#if adding}
-      <h2>Undang akun</h2>
+      <div class="bar account-header"><h2 bind:this={detailHeading} tabindex="-1">Undang akun</h2><IconButton icon="close" label="Tutup undangan" disabled={busy} onclick={() => adding = false} /></div>
       <form onsubmit={event => { event.preventDefault(); invite() }}>
         <label>Nama pengguna<input bind:value={username} required minlength="3" maxlength="32"></label>
         <label>Nama tampilan (opsional)<input bind:value={inviteName} maxlength="80"></label>
@@ -157,15 +209,18 @@
         <label>Alasan untuk audit<input bind:value={inviteReason} maxlength="240" required></label>
         <div class="actions">
           <button disabled={busy || !inviteReason.trim()}>Buat akun dan kirim undangan</button>
-          <IconButton icon="close" label="Batal" disabled={busy} onclick={() => adding = false} />
+          <button type="button" class="plain" disabled={busy} onclick={() => adding = false}>Batal</button>
         </div>
       </form>
     {:else if account}
       <div class="bar account-header">
-        <div><small>Revisi {account.revision}</small><h2>{account.display_name}</h2></div>
-        {#if account.id !== currentID}
-          <button type="button" class="danger-outline" disabled={busy} onclick={() => askDelete(account)}>Hapus akun</button>
-        {/if}
+        <div><small>Revisi {account.revision}</small><h2 bind:this={detailHeading} tabindex="-1">{account.display_name}</h2></div>
+        <div class="actions">
+          {#if account.id !== currentID}
+            <button type="button" class="danger-outline" disabled={busy} onclick={() => askDelete(account)}>Hapus akun</button>
+          {/if}
+          <IconButton icon="close" label="Tutup detail akun" disabled={busy} onclick={() => void select()} />
+        </div>
       </div>
       <dl>
         <div><dt>ID akun</dt><dd>{account.id}</dd></div>
@@ -228,11 +283,9 @@
           <article><small>{date(event.created_at)} · {event.action}</small>{#if event.reason}<p>{event.reason}</p>{/if}<small>Oleh {event.actor}</small></article>
         {:else}<p>Belum ada perubahan tercatat.</p>{/each}
       </div>
-    {:else}
-      <h2>Detail akun</h2>
-      <p>Pilih akun untuk melihat detail dan riwayat perubahan.</p>
     {/if}
   </section>
+  {/if}
 </div>
 
 <dialog bind:this={deleteDialog} aria-labelledby="delete-title" onclose={() => deleteTarget = undefined} oncancel={event => { if (busy) event.preventDefault() }}>
@@ -253,6 +306,32 @@
 </dialog>
 
 <style>
+  .account-layout {display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
+  .account-list {padding:0}
+  .account-toolbar {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:12px}
+  .account-filters {display:flex;flex-wrap:wrap;gap:4px}
+  .account-filters button {color:var(--muted);background:transparent;padding-inline:10px}
+  .account-filters button:hover {background:#eef0f3;color:var(--ink)}
+  .account-filters button[aria-pressed=true] {color:#84271c;background:#fae9e6}
+  .account-filters button span {font-variant-numeric:tabular-nums;font-size:12px;margin-left:3px}
+  .account-search {flex:0 1 25rem;gap:6px}
+  .account-table-wrap {overflow-x:auto}
+  .account-table {width:100%;border-collapse:collapse;font-size:13px}
+  .account-table th,.account-table td {text-align:left;padding:9px 12px;border-top:1px solid var(--line);vertical-align:middle}
+  .account-table thead th {background:#f1f3f5;color:#4e5662;font-size:12px;font-weight:650;white-space:nowrap}
+  .account-table tbody tr:hover,.account-table tbody tr.selected {background:#faf4f3}
+  .account-table td small {display:block}
+  .account-link {display:flex;width:100%;align-items:center;gap:9px;text-align:left;padding:2px 4px 2px 0;background:transparent;color:var(--ink);line-height:1.25}
+  .account-link:hover {background:transparent;color:var(--accent-dark)}
+  .initial {width:30px;height:30px;flex:none;border-radius:50%;display:grid;place-items:center;background:#f0e2df;color:#7c3d34;font-weight:700}
+  .account-pill {white-space:nowrap;display:inline-block;padding:2px 7px;border-radius:5px;font-size:11px;font-weight:650;background:#eceef1;color:#434b58}
+  .account-pill.admin-role {background:#f0e5f6;color:#693a7d}
+  .account-pill.active {background:#e3f3e9;color:#236045}
+  .account-pill.invited {background:#fff1d9;color:#765012}
+  .account-pill.inactive {background:#f0e9e7;color:#764438}
+  .account-table .table-empty {text-align:center;color:var(--muted);padding:26px 14px}
+  .account-footer {padding:9px 12px;border-top:1px solid var(--line)}
+  .account-detail {scroll-margin-top:12px}
   .account-name {color:inherit;font-size:inherit;overflow-wrap:anywhere}
   .account-name small {display:block}
   .account-header {align-items:flex-start}
@@ -273,4 +352,16 @@
   .dialog-username {display:inline;font:inherit;font-weight:700}
   .check {display:flex;align-items:center;gap:.5rem;margin-bottom:10px}
   .check input {width:20px;min-height:20px;padding:0}
+  @media(min-width:1280px){
+    .account-layout.has-detail {grid-template-columns:minmax(0,1.9fr) minmax(310px,1fr)}
+  }
+  @media(max-width:620px){
+    .account-filters {gap:2px}
+    .account-filters button {font-size:12px;padding-inline:6px}
+    .account-toolbar {padding:8px;gap:6px}
+    .account-search {flex-basis:100%}
+    .account-table th,.account-table td {padding:7px 8px}
+    .email-column,.sessions-column {display:none}
+    .initial {width:24px;height:24px}
+  }
 </style>

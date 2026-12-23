@@ -1,6 +1,6 @@
 # Setup Zoku di server lokal sampai installer Windows tersedia
 
-Panduan ini memakai [installer server dari GitHub Releases](https://github.com/KazokuCommunity/app/releases/tag/server-v0.0.9), server Linux AMD64, dan Docker Compose v2. Paket berisi installer server, website, panel, API, worker, migrator, CLI, dan migrasi. Installer Windows dibangun terpisah setelah alamat API ditetapkan.
+Panduan ini memakai [installer server dari GitHub Releases](https://github.com/KazokuCommunity/app/releases/tag/server-v0.1.0), server Linux AMD64, dan Docker Compose v2. Paket berisi installer server, website, panel, API, worker, migrator, CLI, dan migrasi. Installer Windows dibangun terpisah setelah alamat API ditetapkan.
 
 Siapkan juga **curl**, **jq**, **openssl**, dan **sha256sum** di server. Jalankan perintah Compose dari akun operator yang sudah punya akses ke Docker.
 
@@ -11,16 +11,16 @@ Website, Panel, dan Service dapat berjalan pada satu host Linux. Arahkan domain 
 Jalankan langsung di terminal server:
 
 ~~~bash
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.0.9/install.sh | bash
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.1.0/install.sh | bash
 ~~~
 
 Untuk menyimpan konfigurasi tanpa menyalakan layanan, gunakan:
 
 ~~~bash
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.0.9/install.sh | bash -s -- --configure-only
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.1.0/install.sh | bash -s -- --configure-only
 ~~~
 
-Paket disimpan di **~/.local/share/zoku-server/server-v0.0.9** untuk akun biasa, atau **/opt/zoku/server-v0.0.9** jika installer dijalankan sebagai root. Masuk ke direktori paket yang tercetak sebelum menjalankan perintah operator di bawah. Jika lebih suka mengunduh dan mengekstrak paket sendiri, gunakan kedua aset arsip dan checksum dari rilis yang sama:
+Paket disimpan di **~/.local/share/zoku-server/server-v0.1.0** untuk akun biasa, atau **/opt/zoku/server-v0.1.0** jika installer dijalankan sebagai root. Masuk ke direktori paket yang tercetak sebelum menjalankan perintah operator di bawah. Jika lebih suka mengunduh dan mengekstrak paket sendiri, gunakan kedua aset arsip dan checksum dari rilis yang sama:
 
 ~~~sh
 sha256sum -c zoku-server-linux-amd64.tar.gz.sha256
@@ -54,7 +54,7 @@ zoku_compose() {
 Jalankan update dari akun Linux yang memasang Zoku. Gunakan **ZOKU_INSTALL_CONFIG_DIR** yang sama jika saat instalasi memakai lokasi khusus.
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.0.9/update.sh | bash
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.1.0/update.sh | bash
 ~~~
 
 Update memeriksa SHA-256 paket, memakai kembali **compose.env**, Caddyfile, kunci, dan direktori penyimpanan. Setelah API siap dan container berjalan stabil, updater menghapus direktori versi paket sebelumnya. Konfigurasi Cloudflare Tunnel yang sudah ada tetap dipakai. Siapkan cadangan database sebelum update yang membawa migrasi baru. Jika container baru gagal, updater mencoba menjalankan kembali paket lama. Migrasi database yang sempat berjalan tetap berlaku.
@@ -62,13 +62,13 @@ Update memeriksa SHA-256 paket, memakai kembali **compose.env**, Caddyfile, kunc
 Tambahkan **--smtp** untuk mengaktifkan verifikasi email dan reset kata sandi. Updater membaca nama file **API_ENV** dari **compose.env**, menyembunyikan App Password saat diketik, dan membuat ulang API. Jika API gagal memuat konfigurasi, updater memulihkan file sebelumnya.
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.0.9/update.sh | bash -s -- --smtp
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.1.0/update.sh | bash -s -- --smtp
 ~~~
 
 Untuk melepas layanan, jalankan dari terminal interaktif dan ketik **hapus** ketika diminta.
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.0.9/uninstall.sh | bash
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.1.0/uninstall.sh | bash
 ~~~
 
 Uninstall menghentikan dan menghapus container project **zoku-install** beserta direktori paket aktif. Database PostgreSQL, modpack, kunci, konfigurasi, volume Caddy, dan konfigurasi Cloudflare tetap tersedia untuk pemulihan. Setelah uninstall, pemasangan versi yang sama dapat memakai konfigurasi yang tersimpan. Gunakan **update.sh** untuk pindah ke versi lebih baru.
