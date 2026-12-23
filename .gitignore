@@ -9,6 +9,7 @@ run/
 
 # Konfigurasi pribadi, cache editor dan keluaran Windows
 .env.*
+smtp.env.example
 !.env.example
 .vs/
 .idea/
