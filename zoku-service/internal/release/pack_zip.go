@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,92 +21,164 @@ import (
 
 const zipPackLimit = 512 << 20
 
-func (s *Service) panelZip(w http.ResponseWriter, r *http.Request) {
-	app, ok := siteFor(r)
-	if !ok || !app.panel {
-		fail(w, 403)
-		return
-	}
-	p, code := s.browser(r, app)
-	if code != 0 {
-		fail(w, code)
-		return
-	}
-	if !p.canPanel() {
-		fail(w, 403)
+// zipChunkLimit membatasi satu bagian. Cloudflare menolak permintaan di atas 100 MB,
+// jadi ZIP dikirim Panel sepotong demi sepotong.
+const zipChunkLimit = 32 << 20
+
+func (s *Service) zipUploads(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.staffRequest(w, r); !ok {
 		return
 	}
 	ctx := r.Context()
-	if r.Method == "GET" {
-		rows, err := s.DB.Query(ctx, `SELECT json_build_object('variant',j.variant,'version',j.version,'state',j.state,'detail',j.detail,'active',coalesce(p.stable,false))
+	rows, err := s.DB.Query(ctx, `SELECT json_build_object('variant',j.variant,'version',j.version,'state',j.state,'detail',j.detail,'active',coalesce(p.stable,false))
 FROM zip_pack_uploads j LEFT JOIN packs p ON p.id=j.id ORDER BY j.created_at DESC LIMIT 25`)
-		if err != nil {
-			dbFail(w, err)
-			return
-		}
-		list, err := pgx.CollectRows(rows, pgx.RowTo[json.RawMessage])
-		if err != nil {
-			dbFail(w, err)
-			return
-		}
-		var active json.RawMessage
-		if err = s.DB.QueryRow(ctx, "SELECT coalesce(json_object_agg(variant,version),'{}') FROM packs WHERE stable").Scan(&active); err != nil {
-			dbFail(w, err)
-			return
-		}
-		reply(w, 200, data{"data": data{"active": active, "uploads": list}})
+	if err != nil {
+		dbFail(w, err)
+		return
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowTo[json.RawMessage])
+	if err != nil {
+		dbFail(w, err)
+		return
+	}
+	var active json.RawMessage
+	if err = s.DB.QueryRow(ctx, "SELECT coalesce(json_object_agg(variant,version),'{}') FROM packs WHERE stable").Scan(&active); err != nil {
+		dbFail(w, err)
+		return
+	}
+	reply(w, 200, data{"data": data{"active": active, "uploads": list}})
+}
+
+// startZip mendaftarkan unggahan baru; isinya menyusul lewat zipChunk.
+func (s *Service) startZip(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.staffRequest(w, r)
+	if !ok {
 		return
 	}
 	version := r.URL.Query().Get("version")
 	variant, known := packVariant(r)
-	if !known || !packVersion.MatchString(version) || r.Header.Get("Content-Type") != "application/zip" {
+	size, err := strconv.ParseInt(r.URL.Query().Get("size"), 10, 64)
+	if !known || !packVersion.MatchString(version) || err != nil {
 		fail(w, 422)
 		return
 	}
-	if r.ContentLength < 1 || r.ContentLength > zipPackLimit {
+	if size < 1 || size > zipPackLimit {
 		fail(w, 413)
 		return
 	}
-	if !s.limitAuth(w, r, "zip:upload:"+p.ID, 4) {
+	if !s.limitAuth(w, r, "zip:upload:"+p.ID, 20) {
+		return
+	}
+	ctx, id := r.Context(), uuid.NewString()
+	var abandoned []string
+	err = pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		// Halaman yang dimuat ulang memulai dari awal, jadi sisa unggahan lama dilepas.
+		rows, _ := tx.Query(ctx, `UPDATE zip_pack_uploads SET state='failed',detail='Diganti unggahan baru.'
+ WHERE state='uploading' AND variant=$1 AND version=$2 RETURNING id::text`, variant, version)
+		var err error
+		if abandoned, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO zip_pack_uploads(id,version,actor,size_bytes,state,variant)
+SELECT $1,$2,$3,$4,'uploading',$5 WHERE NOT EXISTS(SELECT FROM packs WHERE version=$2 AND variant=$5)`, id, version, p.ID, size, variant)
+		if err == nil && tag.RowsAffected() == 0 {
+			return errPackExists
+		}
+		return err
+	})
+	if errors.Is(err, errPackExists) {
+		fail(w, 409)
+		return
+	}
+	if err != nil {
+		dbFail(w, err)
+		return
+	}
+	for _, old := range abandoned {
+		_ = s.removeObject(ctx, "pack-uploads/"+old)
+	}
+	reply(w, 201, data{"data": data{"id": id, "received": 0, "state": "uploading"}})
+}
+
+var errPackExists = errors.New("versi sudah diterbitkan")
+
+// zipChunk menambahkan satu bagian. Bila offset tidak cocok, tidak ada yang ditulis dan
+// jumlah byte yang sudah diterima dikembalikan, sehingga Panel bisa melanjutkan dari sana.
+func (s *Service) zipChunk(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.staffRequest(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	offset, err := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
+	if !validID(id) || err != nil || offset < 0 {
+		fail(w, 422)
 		return
 	}
 	deadline := time.Now().Add(10 * time.Minute)
 	controller := http.NewResponseController(w)
 	_ = controller.SetReadDeadline(deadline)
 	_ = controller.SetWriteDeadline(deadline)
-	id := uuid.NewString()
-	tag, err := s.DB.Exec(ctx, `INSERT INTO zip_pack_uploads(id,version,actor,size_bytes,state,variant)
-SELECT $1,$2,$3,$4,'uploading',$5 WHERE NOT EXISTS(SELECT FROM packs WHERE version=$2 AND variant=$5)`, id, version, p.ID, r.ContentLength, variant)
+	// Dibaca utuh dulu, supaya sambungan yang putus tidak meninggalkan bagian separuh jadi.
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, zipChunkLimit))
 	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			fail(w, 413)
+		} else {
+			fail(w, 400)
+		}
+		return
+	}
+	ctx := r.Context()
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		fail(w, 503)
+		return
+	}
+	defer tx.Rollback(ctx)
+	var size int64
+	var state string
+	if err = tx.QueryRow(ctx, "SELECT size_bytes,state FROM zip_pack_uploads WHERE id=$1 AND actor=$2 FOR UPDATE", id, p.ID).Scan(&size, &state); err != nil {
 		dbFail(w, err)
 		return
 	}
-	if tag.RowsAffected() == 0 {
+	if state != "uploading" {
 		fail(w, 409)
 		return
 	}
-	err = s.putObject(ctx, "pack-uploads/"+id, http.MaxBytesReader(w, r.Body, zipPackLimit), r.ContentLength)
+	received, err := s.appendUpload("pack-uploads/"+id, offset, size, body)
+	if errors.Is(err, errUploadTooLong) {
+		fail(w, 413)
+		return
+	}
 	if err != nil {
-		cleanCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_, _ = s.DB.Exec(cleanCtx, "UPDATE zip_pack_uploads SET state='failed',detail='Unggahan terputus.' WHERE id=$1 AND state='uploading'", id)
-		_ = s.removeObject(cleanCtx, "pack-uploads/"+id)
 		fail(w, 503)
 		return
 	}
-	tag, err = s.DB.Exec(ctx, "UPDATE zip_pack_uploads SET state='pending' WHERE id=$1 AND state='uploading'", id)
-	if err != nil || tag.RowsAffected() != 1 {
+	if received == size {
+		state = "pending"
+	}
+	if _, err = tx.Exec(ctx, "UPDATE zip_pack_uploads SET state=$2,touched_at=now() WHERE id=$1", id, state); err == nil {
+		err = tx.Commit(ctx)
+	}
+	if err != nil {
 		fail(w, 503)
 		return
 	}
-	reply(w, 202, data{"data": data{"variant": variant, "version": version, "state": "pending"}})
+	reply(w, 200, data{"data": data{"id": id, "received": received, "state": state}})
 }
 
 // WorkZipPack memeriksa unggahan ZIP lalu menerbitkannya; hanya dijalankan worker.
 func (s *Service) WorkZipPack(parent context.Context) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
 	defer cancel()
-	_, _ = s.DB.Exec(ctx, "UPDATE zip_pack_uploads SET state='failed',detail='Unggahan kedaluwarsa.' WHERE state='uploading' AND created_at<now()-interval '15 minutes'")
+	rows, _ := s.DB.Query(ctx, "UPDATE zip_pack_uploads SET state='failed',detail='Unggahan terhenti.' WHERE state='uploading' AND touched_at<now()-interval '15 minutes' RETURNING id::text")
+	if stale, err := pgx.CollectRows(rows, pgx.RowTo[string]); err == nil {
+		for _, id := range stale {
+			_ = s.removeObject(ctx, "pack-uploads/"+id)
+		}
+	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return

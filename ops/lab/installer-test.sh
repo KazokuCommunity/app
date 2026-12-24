@@ -51,7 +51,7 @@ fi
 cat /tmp/download.log
 grep -F 'Terminal interaktif diperlukan.' /tmp/download.log
 test -x "/opt/zoku/$SERVER_TAG/ops/build/bin/zokuservice"
-printf '%s\n' y y y example.net '' '' n db.example.net 'Nama Salah' kazoku_app kazoku_data 'p@ss/w ord' n n y |
+printf '%s\n' y y y example.net '' '' n db.example.net 'Nama Salah' kazoku_app kazoku_data 'p@ss/w ord' n '' y |
   bash "/opt/zoku/$SERVER_TAG/install.sh" --configure-only
 grep -F "API_HOST='api.example.net'" "$HOME/.config/zoku-install/compose.env"
 grep -F "ZOKU_STORAGE_DIR='/storage'" "$HOME/.config/zoku-install/api.env"
@@ -62,7 +62,7 @@ grep -Fx "DATABASE_URL='postgres://kazoku_app:p%40ss%2Fw%20ord@db.example.net:54
 test "$(stat -c '%a:%u:%g' "$HOME/.config/zoku-install/storage")" = 700:65534:65534
 test "$(stat -c '%a' "$HOME/.config/zoku-install/migrator.env")" = 600
 local_db="$HOME/db-bawaan"
-printf '%s\n' y y y example.net '' '' '' kazoku_user kazoku_db '' '' smtp@example.net 'abcd efgh' n y |
+printf '%s\n' y y y example.net '' '' '' kazoku_user kazoku_db '' '' smtp@example.net 'abcd efgh' 1 y |
   ZOKU_INSTALL_CONFIG_DIR="$local_db" bash "/opt/zoku/$SERVER_TAG/install.sh" --configure-only > /tmp/db.log 2>&1
 ! grep -q 'abcd' /tmp/db.log
 grep -Fx "SMTP_USERNAME='smtp@example.net'" "$local_db/api.env"
@@ -91,6 +91,15 @@ printf "LAN_PORT='5432'\nLAN_ROLE='heidisql'\nLAN_NETWORKS='192.168.1.0/24'\n" >
 "$local_db/zoku-compose" echo-args > /tmp/args.log 2>&1 || true
 grep -F 'ops/staging/lan.yaml' /tmp/args.log
 rm "$local_db/lan.env"
+# Cloudflare Tunnel: Caddy melayani HTTP di loopback, tanpa sertifikat.
+tunnel="$HOME/tunnel"
+printf '%s\n' y y y example.net '' '' '' '' '' '' n 2 8080 70000 8081 y y |
+  ZOKU_INSTALL_CONFIG_DIR="$tunnel" bash "/opt/zoku/$SERVER_TAG/install.sh" --configure-only > /tmp/tunnel.log 2>&1
+test "$(grep -c '^http://{$[A-Z]*_HOST}:8081 {$' "$tunnel/Caddyfile")" = 3
+test "$(grep -c '^    bind 127.0.0.1$' "$tunnel/Caddyfile")" = 3
+! grep -q 'tls ' "$tunnel/Caddyfile"
+grep -Fx "ZOKU_TUNNEL='127.0.0.1:8081'" "$tunnel/compose.env"
+test "$(grep -c '^{$[A-Z]*_HOST} {$' "$local_db/Caddyfile")" = 3
 # Server Alpine tanpa Docker: installer memasangnya lewat apk (tiruan).
 mkdir /tmp/apk-mock
 cat > /tmp/apk-mock/apk <<'MOCK'

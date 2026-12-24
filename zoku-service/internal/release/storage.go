@@ -66,6 +66,38 @@ func (s *Service) putObject(ctx context.Context, key string, body io.Reader, siz
 	return s.files.Rename(temp, key)
 }
 
+var errUploadTooLong = errors.New("unggahan melebihi ukuran yang didaftarkan")
+
+// appendUpload menulis body hanya bila offset sama dengan ukuran berkas sekarang.
+func (s *Service) appendUpload(key string, offset, size int64, body []byte) (int64, error) {
+	if !objectKeyValid(key) {
+		return 0, errors.New("objek tidak valid")
+	}
+	if err := s.files.MkdirAll(path.Dir(key), 0700); err != nil {
+		return 0, err
+	}
+	file, err := s.files.OpenFile(key, os.O_WRONLY|os.O_CREATE, 0600)
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return 0, err
+	}
+	received := info.Size()
+	if offset != received || len(body) == 0 {
+		return received, nil
+	}
+	if received+int64(len(body)) > size {
+		return received, errUploadTooLong
+	}
+	if _, err = file.WriteAt(body, received); err != nil {
+		return received, err
+	}
+	return received + int64(len(body)), file.Sync()
+}
+
 func (s *Service) openDiskObject(key string) (*os.File, os.FileInfo, error) {
 	if !objectKeyValid(key) {
 		return nil, nil, os.ErrNotExist

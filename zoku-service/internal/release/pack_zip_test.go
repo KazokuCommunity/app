@@ -6,11 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func makePackZIP(t *testing.T, paths ...string) []byte {
@@ -43,21 +46,76 @@ func exerciseZipPublication(t *testing.T, s *Service, panel, session, csrf strin
 	s.files = files
 	defer func() { s.files = nil; files.Close() }()
 	h := s.Handler()
-	send := func(query string, payload []byte, want int) {
+	part := func(method, query string, payload []byte, want int) (reply struct {
+		Data struct {
+			ID       string
+			Received int64
+			State    string
+		}
+	}) {
 		t.Helper()
-		req := httptest.NewRequest("POST", panel+"/api/v1/staff/modpack-zips?"+query, bytes.NewReader(payload))
+		req := httptest.NewRequest(method, panel+"/api/v1/staff/modpack-zips/uploads"+query, bytes.NewReader(payload))
 		req.Header.Set("Origin", panel)
-		req.Header.Set("Content-Type", "application/zip")
+		req.Header.Set("Content-Type", "application/octet-stream")
 		req.Header.Set("X-CSRF-Token", csrf)
 		req.AddCookie(&http.Cookie{Name: sessionName, Value: session})
 		out := httptest.NewRecorder()
 		h.ServeHTTP(out, req)
 		if out.Code != want {
-			t.Fatalf("upload %s: %d, ingin %d: %s", query, out.Code, want, out.Body.String())
+			t.Fatalf("%s %s: %d, ingin %d: %s", method, query, out.Code, want, out.Body.String())
+		}
+		if want < 300 {
+			if err := json.Unmarshal(out.Body.Bytes(), &reply); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return
+	}
+	// send memulai unggahan lalu mengirimnya dalam dua bagian; want adalah kode saat memulai.
+	send := func(query string, payload []byte, want int) {
+		t.Helper()
+		started := part("POST", fmt.Sprintf("?%s&size=%d", query, len(payload)), nil, want)
+		if want != 201 {
+			return
+		}
+		half, chunk := len(payload)/2, "/"+started.Data.ID+"?offset="
+		if got := part("PUT", chunk+"0", payload[:half], 200); got.Data.Received != int64(half) || got.Data.State != "uploading" {
+			t.Fatalf("bagian pertama: %+v", got)
 		}
 		s.WorkZipPack(ctx)
+		// Bagian yang terkirim ulang atau terlalu maju tidak ditulis; posisinya dikembalikan.
+		for _, offset := range []string{"0", fmt.Sprint(half + 1)} {
+			if got := part("PUT", chunk+offset, payload[:half], 200); got.Data.Received != int64(half) {
+				t.Fatalf("offset %s: %+v", offset, got)
+			}
+		}
+		part("PUT", chunk+fmt.Sprint(half), append(bytes.Clone(payload[half:]), 'x'), 413)
+		if got := part("PUT", chunk+fmt.Sprint(half), payload[half:], 200); got.Data.Received != int64(len(payload)) || got.Data.State != "pending" {
+			t.Fatalf("bagian terakhir: %+v", got)
+		}
+		part("PUT", chunk+fmt.Sprint(len(payload)), []byte("x"), 409)
+		s.WorkZipPack(ctx)
 	}
-	upload := func(version string, payload []byte) { t.Helper(); send("version="+version, payload, 202) }
+	part("POST", "?version=3.0.0&size=0", nil, 413)
+	part("POST", fmt.Sprintf("?version=3.0.0&size=%d", zipPackLimit+1), nil, 413)
+	part("PUT", "/"+uuid.NewString()+"?offset=0", []byte("x"), 404)
+	// Halaman yang dimuat ulang boleh memulai versi yang sama dari awal.
+	abandoned := part("POST", "?version=3.0.0&size=10", nil, 201).Data.ID
+	part("PUT", "/"+abandoned+"?offset=0", []byte("12345"), 200)
+	fresh := part("POST", "?version=3.0.0&size=10", nil, 201).Data.ID
+	part("PUT", "/"+abandoned+"?offset=5", []byte("67890"), 409)
+	part("PUT", "/"+fresh+"?offset=0", []byte("12345"), 200)
+	if _, err := s.DB.Exec(ctx, "UPDATE zip_pack_uploads SET touched_at=now()-interval '20 minutes' WHERE id=$1", fresh); err != nil {
+		t.Fatal(err)
+	}
+	s.WorkZipPack(ctx)
+	part("PUT", "/"+fresh+"?offset=5", []byte("67890"), 409)
+	for _, id := range []string{abandoned, fresh} {
+		if _, err := files.Stat("pack-uploads/" + id); !os.IsNotExist(err) {
+			t.Fatalf("sisa unggahan %s tidak dihapus: %v", id, err)
+		}
+	}
+	upload := func(version string, payload []byte) { t.Helper(); send("version="+version, payload, 201) }
 	upload(versionOK, makePackZIP(t, "mods/core.jar", "config/options.toml"))
 	upload(versionBad, makePackZIP(t, "wrong-root/core.jar"))
 	var id, version string
@@ -133,7 +191,7 @@ func exerciseZipPublication(t *testing.T, s *Service, panel, session, csrf strin
 		t.Fatalf("minimal belum diterbitkan: %d", got.Code)
 	}
 	send("variant=raksasa&version="+versionOK, makePackZIP(t, "mods/core.jar"), 422)
-	send("variant=minimal&version="+versionOK, makePackZIP(t, "mods/inti.jar"), 202)
+	send("variant=minimal&version="+versionOK, makePackZIP(t, "mods/inti.jar"), 201)
 	send("variant=minimal&version="+versionOK, makePackZIP(t, "mods/inti.jar"), 409)
 	active := func(variant string) string {
 		t.Helper()

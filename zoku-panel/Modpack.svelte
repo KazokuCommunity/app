@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import Icon from './Icon.svelte'
-  import { publish, staff, targets, when, type Operations, type Release, type Tools } from './shared'
+  import { publish, staff, uploadPack, targets, when, type Operations, type Release, type Tools } from './shared'
   let { tools, busy }: { tools: Tools; busy: boolean } = $props()
 
   type Upload = { variant: string; version: string; state: 'uploading' | 'pending' | 'ready' | 'failed'; detail: string }
@@ -25,7 +25,7 @@
     void tools.run(async () => {
       percent = 0
       try {
-        await tools.upload(staff + 'modpack-zips?variant=' + kind + '&version=' + encodeURIComponent(next), selected, 'application/zip', value => percent = value)
+        await uploadPack(tools, kind, next, selected, value => percent = value)
       } finally { percent = null }
       version = ''; files = new DataTransfer().files
       await load()

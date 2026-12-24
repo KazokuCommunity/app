@@ -8,7 +8,7 @@
   import Server from './Server.svelte'
   import Accounts from './Accounts.svelte'
   import Audit from './Audit.svelte'
-  import type { Question, Tools } from './shared'
+  import { Temporary, type Question, type Tools } from './shared'
   import mark from '../kazoku-website/assets/torii.svg'
 
   type Profile = { account_id: string; display_name: string; roles: string[] }
@@ -66,17 +66,19 @@
     return result?.data ?? result
   }
   // XMLHttpRequest dipakai karena fetch tidak melaporkan kemajuan unggahan.
-  const upload: Tools['upload'] = (path, file, type, progress) => new Promise((resolve, reject) => {
+  const upload: Tools['upload'] = (path, file, type, progress, method = 'POST') => new Promise((resolve, reject) => {
     const request = new XMLHttpRequest()
-    request.open('POST', path)
+    request.open(method, path)
     request.timeout = 600000
     for (const [name, value] of Object.entries({ ...guarded(), 'Content-Type': type })) request.setRequestHeader(name, value)
     request.upload.onprogress = event => progress(event.lengthComputable ? Math.round(event.loaded / event.total * 100) : 0)
-    request.ontimeout = request.onerror = () => reject(new Failure('Unggahan terputus. Periksa koneksi lalu unggah lagi.'))
+    request.ontimeout = request.onerror = () => reject(new Temporary('Unggahan terputus. Periksa koneksi lalu unggah lagi.'))
     request.onload = () => {
       let result: any = null
       try { result = JSON.parse(request.responseText) } catch { /* Balasan proxy bukan JSON. */ }
       if (request.status < 300) resolve(result?.data)
+      // Kode 5xx dari proxy atau layanan yang sedang dimulai ulang layak dicoba lagi.
+      else if (request.status >= 500) reject(new Temporary('Server tidak menerima unggahan (HTTP ' + request.status + '). Coba lagi.'))
       else reject(explain(request.status, result?.code ?? '', path))
     }
     request.send(file)

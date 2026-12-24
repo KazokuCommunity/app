@@ -16,14 +16,14 @@ Lihat [format ZIP dan cara menyiapkan alur](docs/ALUR-UTAMA.md).
 
 Untuk server Linux AMD64 (dicoba di Alpine). Satu installer memasang website, panel, API, worker, PostgreSQL, dan HTTPS di Docker.
 
-Siapkan tiga domain yang mengarah ke server (misalnya `example.net`, `panel.example.net`, `api.example.net`), port 80 dan 443 yang terbuka, serta App Password Gmail untuk email pendaftaran. Lalu jalankan sebagai root:
+Siapkan tiga domain yang mengarah ke server (misalnya `example.net`, `panel.example.net`, `api.example.net`), port 80 dan 443 yang terbuka (atau Cloudflare Tunnel), serta App Password Gmail untuk email pendaftaran. Lalu jalankan sebagai root:
 
 ~~~sh
 apk add bash curl
 ~~~
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.0/install.sh | bash
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.1/install.sh | bash
 ~~~
 
 Installer menampilkan layar bertahap: pemeriksaan server, domain, username dan nama database PostgreSQL, email, lalu ringkasan sebelum memasang. Setelah selesai, menunya membantu membuat admin pertama. Ketik `zokuManage` di server untuk melihat layanan, log, port, sumber daya, dan database, atau membuka database ke HeidiSQL di jaringan rumah. Ikuti [panduan server](docs/SETUP-SERVER-LOKAL.md) untuk cadangan, update, dan penerbitan launcher.

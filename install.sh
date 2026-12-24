@@ -120,7 +120,7 @@ inspect_server() {
   if (( memory < 900 )); then warn_line 'RAM di bawah 1 GB. Database dan layanan bisa kehabisan memori.'; fi
   if (( disk < 5 )); then warn_line 'Ruang kosong di bawah 5 GB. Modpack dan image Docker butuh tempat.'; fi
   for port in 80 443; do
-    if port_used "$port"; then warn_line "Port $port sedang dipakai program lain. HTTPS memerlukan port 80 dan 443."; fi
+    if port_used "$port"; then warn_line "Port $port sedang dipakai program lain. Sertifikat otomatis memerlukan port 80 dan 443."; fi
   done
 }
 
@@ -144,7 +144,7 @@ check_selection() {
   fi
   if (( service )); then
     [[ -x $root/ops/build/bin/zoku && -x $root/ops/build/bin/zokuservice &&
-       -x $root/ops/build/bin/migrator && -x $root/ops/build/bin/zokumanage && -f $root/zoku-service/db/migrations/013_game_players.sql ]] ||
+       -x $root/ops/build/bin/migrator && -x $root/ops/build/bin/zokumanage && -f $root/zoku-service/db/migrations/014_chunked_pack_uploads.sql ]] ||
       die 'Biner layanan atau migrasi belum tersedia. Jalankan dari paket staging.'
   fi
 }
@@ -269,11 +269,24 @@ else
     fi
   fi
 
-  tls_dir=''
-  screen 6 'HTTPS' 'Sertifikat dibuat dan diperpanjang otomatis (Let'"'"'s Encrypt) selama port' \
-    '80 dan 443 terbuka. Pakai sertifikat sendiri hanya untuk jaringan lokal.'
-  ask_yes 'Pakai sertifikat TLS yang sudah ada' n
-  if (( answer )); then
+  tls_dir='' tunnel_port='' tunnel_bind=''
+  screen 6 'HTTPS' 'Otomatis   server punya IP publik, port 80 dan 443 terbuka' \
+    'Tunnel     domain lewat Cloudflare Tunnel; HTTPS diurus Cloudflare' 'Sendiri    Anda punya berkas sertifikat, misalnya untuk jaringan lokal'
+  if (( ! tui )); then printf 'Cara HTTPS:\n'; fi
+  menu 0 'Sertifikat otomatis (Let'"'"'s Encrypt)' 'Cloudflare Tunnel' 'Sertifikat sendiri'
+  https_mode=$answer
+  if (( https_mode == 1 )); then
+    while true; do
+      ask 'Port lokal yang dihubungi Tunnel' 80; tunnel_port=$answer
+      if [[ ! $tunnel_port =~ ^[1-9][0-9]{0,4}$ ]] || (( tunnel_port > 65535 )); then warn_line 'Isi angka 1 sampai 65535.' >&2
+      elif [[ $tunnel_port == 8080 || $tunnel_port == 55432 ]]; then warn_line 'Port itu dipakai Zoku. Pilih yang lain.' >&2
+      elif port_used "$tunnel_port"; then warn_line "Port $tunnel_port sedang dipakai program lain." >&2
+      else break; fi
+    done
+    ask_yes 'cloudflared berjalan langsung di server ini (bukan di Docker atau komputer lain)' y
+    # Selama cloudflared ada di server ini, jaringan tidak perlu bisa membuka port HTTP-nya.
+    if (( answer )); then tunnel_bind=127.0.0.1; fi
+  elif (( https_mode == 2 )); then
     ask 'Folder sertifikat absolut, berisi fullchain.pem dan privkey.pem'; tls_dir=$answer
     [[ $tls_dir == /* && -r $tls_dir/fullchain.pem && -r $tls_dir/privkey.pem ]] ||
       die 'Folder harus berisi fullchain.pem dan privkey.pem yang dapat dibaca.'
@@ -292,7 +305,7 @@ else
     fi
     fact 'Email' "${sender:-belum diatur}"
   fi
-  fact 'Sertifikat' "${tls_dir:-otomatis}"
+  if [[ -n $tunnel_port ]]; then fact 'HTTPS' "Cloudflare Tunnel, port lokal $tunnel_port"; else fact 'Sertifikat' "${tls_dir:-otomatis}"; fi
   fact 'Konfigurasi' "$config"
   ask_yes 'Lanjutkan' y
   (( answer )) || exit 0
@@ -314,6 +327,7 @@ else
     env_line WORKER_ENV "$config/worker.env"
     env_line CADDY_CONFIG "$config/Caddyfile"
     env_line ZOKU_TLS_DIR "$tls_dir"
+    if [[ -n $tunnel_port ]]; then env_line ZOKU_TUNNEL "${tunnel_bind:-IP-SERVER}:$tunnel_port"; fi
     if (( local_db )); then
       env_line ZOKU_DB_ENV "$config/postgres.env"
       env_line ZOKU_LAN_ENV "$config/lan.env"
@@ -352,12 +366,14 @@ else
     unset database
   fi
 
-  awk -v web="$website" -v panel="$panel" -v api="$service" -v tls="${tls_dir:+1}" '
+  awk -v web="$website" -v panel="$panel" -v api="$service" -v tls="${tls_dir:+1}" -v port="$tunnel_port" -v bind="$tunnel_bind" '
     /^\{\$WEB_HOST\} \{/   { enabled = web; host = 1 }
     /^\{\$PANEL_HOST\} \{/ { enabled = panel; host = 1 }
     /^\{\$API_HOST\} \{/   { enabled = api; host = 1 }
     enabled {
-      print
+      # Di belakang Tunnel, Caddy melayani HTTP biasa. Pengalihan ke HTTPS akan berputar.
+      if (host && port) { sub(/ \{$/, ""); print "http://" $0 ":" port " {"; if (bind) print "    bind " bind }
+      else print
       if (host && tls) print "    tls /certs/fullchain.pem /certs/privkey.pem"
     }
     { host = 0 }
@@ -460,7 +476,7 @@ start_all() {
   # Website dan Panel memakai API loopback yang sama walaupun dipasang terpisah.
   task 'Menunggu API siap' wait_ready ||
     die 'ZokuService belum siap di 127.0.0.1:8080. Periksa database, izin storage dan log API, lalu jalankan ulang installer.'
-  task 'Menyalakan website dan HTTPS' compose up -d edge || die 'Caddy gagal dinyalakan. Periksa port 80 dan 443.'
+  task 'Menyalakan website dan HTTPS' compose up -d edge || die 'Caddy gagal dinyalakan. Periksa apakah portnya dipakai program lain.'
   if [[ -f $config/lan.env ]]; then
     task 'Menyalakan akses jaringan rumah' compose up -d db-lan || warn_line 'Akses jaringan rumah gagal. Periksa lewat zokuManage.'
   fi
@@ -507,6 +523,21 @@ first_admin() {
   pause
 }
 
+# Isian untuk dashboard Cloudflare, menu Networks > Tunnels > Public Hostname.
+tunnel_guide() {
+  local target=$1 host
+  printf '\n'
+  info 'Di dashboard Cloudflare Tunnel, arahkan tiap nama ke layanan ini:'
+  printf '\n'
+  for host in "$(setting WEB_HOST)" "$(setting PANEL_HOST)" "$(setting API_HOST)"; do
+    if [[ $host != inactive-* ]]; then printf '    %-30s HTTP   %s\n' "$host" "${target/127.0.0.1/localhost}"; fi
+  done
+  printf '\n'
+  info 'Jenisnya HTTP, bukan HTTPS. Biarkan HTTP Host Header kosong.'
+  info 'Jangan memasang tantangan (Under Attack, Bot Fight) pada domain API:'
+  info 'launcher dan server Minecraft tidak bisa melewatinya.'
+}
+
 summary() {
   printf '\n'
   if (( website )); then fact 'Website' "https://$(setting WEB_HOST)"; fi
@@ -526,6 +557,7 @@ manage() {
     if (( service )); then
       labels=('Buka zokuManage (layanan, log, port, database)' 'Buat admin pertama') actions=(manager admin)
     else labels=('Lihat status layanan' 'Lihat log terakhir') actions=(status logs); fi
+    if [[ -n $(setting ZOKU_TUNNEL) ]]; then labels+=('Lihat isian Cloudflare Tunnel'); actions+=(tunnel); fi
     labels+=('Nyalakan ulang semua layanan' 'Selesai')
     actions+=(start quit)
     menu "$start" "${labels[@]}"
@@ -534,6 +566,7 @@ manage() {
       status) printf '\n'; compose ps || true; pause ;;
       admin) first_admin ;;
       manager) manager || pause ;;
+      tunnel) tunnel_guide "$(setting ZOKU_TUNNEL)"; pause ;;
       logs) printf '\n'; compose logs --tail=40 || true; pause ;;
       start) start_all; pause ;;
       quit) return ;;
@@ -549,6 +582,8 @@ if (( tui )); then
     start_all
     printf '\n'
     ok_line 'Zoku sudah menyala.'
+    tunnel=$(setting ZOKU_TUNNEL)
+    if [[ -n $tunnel ]]; then tunnel_guide "$tunnel"; fi
     if (( want_lan )); then open_home_access; fi
     pause
     # Setelah pasang baru, langkah berikutnya adalah admin pertama.
@@ -560,6 +595,8 @@ fi
 start_all
 compose ps
 printf 'Layanan yang dipilih sudah dijalankan. Periksa DNS dan HTTPS dari komputer pemain.\n'
+tunnel=$(setting ZOKU_TUNNEL)
+if [[ -n $tunnel ]]; then tunnel_guide "$tunnel"; fi
 if (( want_lan )); then open_home_access; fi
 if (( service )) && [[ -x $config/zoku-compose ]]; then
   cat <<EOF

@@ -37,8 +37,9 @@ func failCode(w http.ResponseWriter, status int, code string) {
 func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
 	s.identityRoutes(mux)
-	mux.HandleFunc("GET /api/v1/staff/modpack-zips", s.panelZip)
-	mux.HandleFunc("POST /api/v1/staff/modpack-zips", s.panelZip)
+	mux.HandleFunc("GET /api/v1/staff/modpack-zips", s.zipUploads)
+	mux.HandleFunc("POST /api/v1/staff/modpack-zips/uploads", s.startZip)
+	mux.HandleFunc("PUT /api/v1/staff/modpack-zips/uploads/{id}", s.zipChunk)
 	mux.HandleFunc("POST /api/v1/game/sync", s.gameSync)
 	mux.HandleFunc("GET /api/v1/staff/players", s.players)
 	mux.HandleFunc("POST /api/v1/staff/players/{name}/password", s.resetPlayer)

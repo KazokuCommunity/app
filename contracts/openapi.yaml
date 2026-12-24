@@ -506,20 +506,35 @@ paths:
       responses:
         '200': {description: Versi modpack aktif dan hingga 25 unggahan terakhir}
         default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/modpack-zips/uploads:
     post:
-      security: [{cookie: [], csrf: []}]
+      description: Memulai unggahan. Unggahan versi yang sama yang belum selesai dibatalkan.
+      security: [{cookie: [], csrf: []}, {bearer: []}]
       parameters:
         - {name: version, in: query, required: true, schema: {type: string}, description: Versi modpack x.y.z}
+        - {name: size, in: query, required: true, schema: {type: integer, minimum: 1, maximum: 536870912}, description: Ukuran ZIP dalam byte}
         - {$ref: '#/components/parameters/Variant'}
+      responses:
+        '201': {description: 'data.id, received, state'}
+        '409': {description: Versi sudah pernah diterbitkan atau sedang diproses}
+        '413': {description: ZIP kosong atau melebihi 512 MiB}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/modpack-zips/uploads/{id}:
+    put:
+      description: Mengirim satu bagian, paling besar 32 MiB. Unggahan yang diam 15 menit dibatalkan.
+      security: [{cookie: [], csrf: []}, {bearer: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {name: offset, in: query, required: true, schema: {type: integer, minimum: 0}}
       requestBody:
         required: true
         content:
-          application/zip:
+          application/octet-stream:
             schema: {type: string, format: binary}
       responses:
-        '202': {description: ZIP masuk antrean worker untuk diperiksa dan diterbitkan}
-        '409': {description: Versi sudah pernah diterbitkan atau sedang diproses}
-        '413': {description: ZIP kosong atau melebihi 512 MiB}
+        '200': {description: 'data.received adalah posisi untuk bagian berikutnya. Offset yang tidak cocok tidak ditulis. state menjadi pending setelah lengkap, lalu worker memeriksa dan menerbitkan.'}
+        '409': {description: Unggahan sudah selesai atau dibatalkan}
+        '413': {description: Bagian terlalu besar atau melebihi ukuran yang didaftarkan}
         default: {$ref: '#/components/responses/Error'}
   /api/v1/staff/accounts:
     get:
