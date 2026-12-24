@@ -7,7 +7,7 @@ Panduan ini memakai [installer server dari GitHub Releases](https://github.com/K
 - Server Linux x86_64 dengan akses root. Panduan memakai Alpine; distro lain perlu Docker dan Docker Compose v2 yang sudah terpasang.
 - Tiga nama domain yang mengarah ke IP server, misalnya **example.net**, **panel.example.net**, dan **api.example.net**.
 - Salah satu: port TCP 80 dan 443 terbuka supaya Caddy bisa mengambil sertifikat HTTPS sendiri, atau **Cloudflare Tunnel** yang sudah tersambung ke server.
-- Akun Gmail atau Google Workspace dengan **App Password** (perlu verifikasi dua langkah). Tanpa email pengirim, tidak ada yang bisa mendaftar, termasuk admin pertama.
+- Akun Gmail atau Google Workspace dengan **App Password** (perlu verifikasi dua langkah). Akunnya harus benar-benar ada. Tanpa email pengirim, pemain tidak bisa mendaftar atau masuk di website.
 
 ## 1. Pasang
 
@@ -20,7 +20,7 @@ apk add bash curl
 Lalu jalankan installer:
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.1/install.sh | bash
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.2/install.sh | bash
 ~~~
 
 Installer menampilkan layar bertahap. Pilih dengan panah lalu Enter; tidak ada yang diubah sebelum Anda menyetujui ringkasannya.
@@ -31,7 +31,7 @@ Installer menampilkan layar bertahap. Pilih dengan panah lalu Enter; tidak ada y
 | Layanan | **Semuanya** |
 | Domain | domain Anda; panel dan api sudah diisikan. Alamat DNS-nya ikut diperiksa |
 | Database | **Ya** untuk memasang PostgreSQL, lalu **username** dan **nama database**. Kata sandinya dibuat otomatis. Pilih **Ya** untuk jaringan rumah bila ingin memakai HeidiSQL |
-| Email | alamat Gmail dan App Password (tidak tampil saat diketik) |
+| Email | alamat Gmail dan App Password (tidak tampil saat diketik). Keduanya langsung dicoba ke Gmail |
 | HTTPS | **Sertifikat otomatis** bila server punya IP publik, atau **Cloudflare Tunnel** ([isiannya](#cloudflare-tunnel)) |
 | Ringkasan | **Ya** untuk memasang |
 
@@ -42,30 +42,25 @@ Di Alpine yang belum punya Docker, installer menawarkan memasangnya lewat `apk`.
 Untuk menyimpan konfigurasi tanpa menyalakan apa pun:
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.1/install.sh | bash -s -- --configure-only
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.2/install.sh | bash -s -- --configure-only
 ~~~
 
-Menjalankan **bash install.sh** lagi dari folder paket membuka menu: zokuManage, admin pertama, dan nyalakan ulang.
+Menjalankan **bash install.sh** lagi dari folder paket membuka menu: zokuManage, admin, nyalakan ulang, dan copot pemasangan. Bila server masih menyimpan pemasangan versi lain, installer menawarkan memperbarui atau menghapusnya dulu.
 
 | Lokasi | Isi |
 |---|---|
-| `/opt/zoku/server-v0.3.1` | paket (akun biasa: `~/.local/share/zoku-server/`) |
+| `/opt/zoku/server-v0.3.2` | paket (akun biasa: `~/.local/share/zoku-server/`) |
 | `~/.config/zoku-install` | konfigurasi, kata sandi, dan folder **storage** (modpack dan installer launcher) |
 | volume Docker `zoku-install_database` | database PostgreSQL bawaan |
 
 ## 2. Buat admin pertama
 
-1. Buka **https://example.net/auth/register**, buat akun, lalu klik tautan verifikasi yang masuk ke email.
-2. Di installer, pilih **Buat admin pertama** dan isi nama pengguna tadi. Kalau installer sudah ditutup, buka lagi dengan `bash /opt/zoku/server-v0.3.1/install.sh`.
+1. Di menu installer, pilih **Buat atau kelola admin**. Kalau installer sudah ditutup, ketik `zokuManage admin`.
+2. Tekan **t**, lalu isi nama pengguna, email, dan kata sandi. Tidak perlu verifikasi email. Akun yang sudah terdaftar di website cukup diisi nama penggunanya.
 3. Masukkan kunci yang tampil sebagai **kunci penyiapan** di aplikasi autentikator (berbasis waktu).
 4. Buka **https://panel.example.net/auth/login** dan masuk dengan nama pengguna, kata sandi, dan kode enam digit.
 
-Tanpa menu, perintahnya:
-
-~~~sh
-~/.config/zoku-install/zoku-compose exec api /bin-kazoku/zokuservice bootstrap NAMA_AKUN
-~/.config/zoku-install/zoku-compose exec api /bin-kazoku/zokuservice enroll-staff NAMA_AKUN
-~~~
+Admin berikutnya dibuat dengan cara yang sama. Di halaman itu juga ada kunci autentikator baru (**g**), kata sandi baru (**p**), dan cabut akses (**x**).
 
 ## 3. Isi lewat Panel
 
@@ -92,13 +87,26 @@ zokuManage
 | Log | log yang terus berjalan, dengan saringan kata |
 | Port | port yang menerima koneksi, programnya, dan apakah bisa dijangkau dari jaringan |
 | Sumber daya | CPU, RAM, swap, disk, jaringan, dan container terberat |
-| Database | isi tabel, SQL, cadangan dan pemulihan, akses jaringan rumah |
+| Database | isi tabel, SQL, cadangan dan pemulihan, login database, akses jaringan rumah |
+| Admin | buat admin, kunci autentikator, kata sandi, cabut akses |
+| Konfigurasi | semua isian installer dan pengaturan lain |
 
 Tekan **?** untuk daftar tombol. SQL berjalan dalam mode baca; **F2** mengizinkan perubahan. Untuk cadangan terjadwal, jalankan `zokuManage backup` lewat cron.
 
+### Mengubah konfigurasi
+
+Buka halaman **Konfigurasi** (atau `zokuManage config`), pilih baris, lalu tekan Enter.
+
+- **Layanan, domain, HTTPS, dan email** dikumpulkan dulu. Tekan **s** untuk menerapkannya sekaligus, atau **z** untuk membatalkan. Kalau layanan gagal menyala, pengaturan lama dikembalikan.
+- **Komunitas dan database** langsung berlaku: alamat server Minecraft, undangan Discord, pesan pemeliharaan, kata sandi database, port dan jaringan HeidiSQL.
+- Nama dan pengguna database bawaan hanya ditampilkan. Database di server lain bisa diganti alamatnya; isinya tidak ikut dipindah.
+- Mengganti **domain API** membuat launcher dan mod yang sudah dibagikan tidak tersambung lagi, jadi keduanya harus dibuat ulang.
+
 ### HeidiSQL dari jaringan rumah
 
-Di halaman **Database**, tekan **l** lalu Enter (atau jalankan `zokuManage lan on`). Isian HeidiSQL langsung ditampilkan; kata sandinya hanya sekali, dan **g** membuat yang baru.
+Di halaman **Database**, tekan **l** lalu Enter (atau jalankan `zokuManage lan on`). Halaman itu menampilkan semua login database. **v** memperlihatkan kata sandi, dan **g** membuat yang baru untuk HeidiSQL.
+
+Kolom **Databases** di HeidiSQL wajib diisi nama database. Kalau kosong, muncul `database "heidisql" does not exist`.
 
 - Database sendiri tetap tertutup. Sebuah penerus menerima koneksi hanya dari jaringan rumah yang terdeteksi, lalu meneruskannya.
 - Akun `heidisql` bisa melihat dan mengubah isi tabel serta membuat tabel sendiri. Akun itu tidak bisa menghapus atau mengubah struktur tabel aplikasi.
@@ -118,7 +126,7 @@ Di halaman **Database**, tekan **l** lalu Enter (atau jalankan `zokuManage lan o
 ~/.config/zoku-install/zoku-compose logs --tail=80 api worker edge
 ~~~
 
-Terapkan perubahan `api.env` (misalnya SMTP):
+Terapkan perubahan `api.env` yang diedit langsung:
 
 ~~~sh
 ~/.config/zoku-install/zoku-compose up -d --force-recreate api
@@ -156,24 +164,29 @@ Jangan menjalankan `zoku-compose down -v`: opsi **-v** menghapus database.
 Jalankan update dari akun Linux yang memasang Zoku. Gunakan **ZOKU_INSTALL_CONFIG_DIR** yang sama jika saat instalasi memakai lokasi khusus.
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.1/update.sh | bash
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.2/update.sh | bash
 ~~~
 
 Update memeriksa SHA-256 paket, memakai kembali **compose.env**, Caddyfile, database, dan direktori penyimpanan. Setelah API siap dan container berjalan stabil, updater menghapus direktori versi paket sebelumnya. Konfigurasi Cloudflare Tunnel yang sudah ada tetap dipakai. Siapkan cadangan database sebelum update yang membawa migrasi baru. Jika container baru gagal, updater mencoba menjalankan kembali paket lama. Migrasi database yang sempat berjalan tetap berlaku.
 
-Tambahkan **--smtp** untuk mengaktifkan verifikasi email dan reset kata sandi. Updater membaca nama file **API_ENV** dari **compose.env**, menyembunyikan App Password saat diketik, dan membuat ulang API. Jika API gagal memuat konfigurasi, updater memulihkan file sebelumnya.
+Email bisa diganti di **zokuManage**, halaman **Konfigurasi**. Tanpa layar, tambahkan **--smtp** untuk mengaktifkan verifikasi email dan reset kata sandi. Updater membaca nama file **API_ENV** dari **compose.env**, menyembunyikan App Password saat diketik, dan membuat ulang API. Jika API gagal memuat konfigurasi, updater memulihkan file sebelumnya.
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.1/update.sh | bash -s -- --smtp
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.2/update.sh | bash -s -- --smtp
 ~~~
 
-Untuk melepas layanan, jalankan dari terminal interaktif dan ketik **hapus** ketika diminta.
+Untuk mencopot Zoku:
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.1/uninstall.sh | bash
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.2/uninstall.sh | bash
 ~~~
 
-Uninstall menghentikan dan menghapus container project **zoku-install** beserta direktori paket aktif. Database PostgreSQL, modpack, konfigurasi, volume Caddy, dan konfigurasi Cloudflare tetap tersedia untuk pemulihan. Setelah uninstall, pemasangan versi yang sama dapat memakai konfigurasi yang tersimpan. Gunakan **update.sh** untuk pindah ke versi lebih baru.
+| Pilihan | Yang terjadi |
+|---|---|
+| 1. Lepas layanan, simpan data | container dan perintah zokuManage dihapus. Database, modpack, installer launcher, konfigurasi, dan paket installer tetap ada. Jalankan `install.sh` lagi untuk menyalakannya |
+| 2. Hapus semua data | semuanya dihapus, **termasuk database, modpack, dan folder backups**. Perlu mengetik `HAPUS SEMUA`. Salin dulu cadangan yang masih diperlukan |
+
+Docker beserta image-nya, Cloudflare Tunnel, container lain, dan database di server lain tidak disentuh. Tanpa pertanyaan: tambahkan `-s -- --simpan --yes` atau `-s -- --hapus-semua --yes`.
 
 ## 7. Pilihan lain
 
@@ -190,7 +203,7 @@ Di dashboard Cloudflare, buka Tunnel Anda, lalu tambahkan tiga **Public Hostname
 | api.example.net | HTTP | localhost:80 |
 
 - Pilih **HTTP**, bukan HTTPS, dan biarkan **HTTP Host Header** kosong. Zoku membedakan ketiga layanan dari nama domainnya.
-- Isian ini bisa dilihat lagi dari menu installer, **Lihat isian Cloudflare Tunnel**.
+- Isian ini bisa dilihat lagi dari menu installer, **Lihat isian Cloudflare Tunnel**, dan diubah di zokuManage, halaman **Konfigurasi**.
 - Domain API tidak boleh diberi tantangan (Under Attack Mode, Bot Fight Mode, Managed Challenge). Launcher dan server Minecraft bukan browser, jadi tidak bisa melewatinya.
 - Bila cloudflared berjalan di Docker atau komputer lain, jawab **Tidak** pada pertanyaannya. Caddy lalu menerima koneksi dari jaringan, dan URL di atas memakai IP server.
 - Cloudflare menolak kiriman di atas 100 MB. Panel mengirim modpack per 24 MB, jadi ZIP sampai 512 MB tetap bisa diunggah. Installer launcher harus di bawah 100 MB.

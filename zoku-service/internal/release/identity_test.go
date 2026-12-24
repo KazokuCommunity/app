@@ -500,5 +500,6 @@ FROM accounts a WHERE a.id=$1`, emailID).Scan(&removed))
 	}
 	_, err = s.registerLocal(ctx, username, password, email)
 	must(err)
+	exerciseOperator(t, s)
 	exerciseZipPublication(t, s, panel, panelAdmin.token, panelAdmin.csrf)
 }

@@ -136,6 +136,13 @@ test "$(cat "$c/install-root")" = "$target"
 grep -F '# Fixture Cloudflare Tunnel' "$c/Caddyfile"
 test -x /usr/local/bin/zokuManage
 test "$(cat "$c/storage/fixture")" = fixture
+# Installer versi lain tidak menimpa konfigurasi yang ada, dan menyebut jalan keluarnya.
+cp "$c/compose.env" /tmp/compose.before
+printf '%s\n' "$old" > "$c/install-root"
+if bash "$target/install.sh" --configure-only < /dev/null > /tmp/lama.log 2>&1; then exit 1; fi
+grep -F 'konfigurasi server-v0.0.0. Pakai update.sh' /tmp/lama.log
+cmp /tmp/compose.before "$c/compose.env"
+printf '%s\n' "$target" > "$c/install-root"
 cp "$c/api.env" "$c/api-custom.env"
 printf "\nexport SMTP_USERNAME='old@example.net'\nSMTP_APP_PASSWORD='old-fixture'\n" >> "$c/api-custom.env"
 sed -i 's@/api.env@/api-custom.env@' "$c/compose.env"
@@ -153,8 +160,25 @@ grep -Fq "SMTP_USERNAME='smtp@example.net'" "$c/api-custom.env"
 test "$(grep -c 'SMTP_USERNAME=' "$c/api-custom.env")" = 1
 ! grep -q '^SMTP_' "$c/api.env"
 test "$(stat -c '%a' "$c/api-custom.env")" = 600
-bash /assets/uninstall.sh --yes
+# Simpan data: hanya layanan yang dilepas. Skrip lewat pipa harus tetap terbaca utuh.
+cat /assets/uninstall.sh | bash -s -- --yes
 test ! -e /usr/local/bin/zokuManage
-test ! -e "$target"
+test -x "$target/install.sh"
 test "$(cat "$c/storage/fixture")" = fixture
 test -s "$c/api.env"
+# Hapus semua: folder yang memuat folder rumah ditolak, sisanya bersih.
+mkdir "$HOME/luar"
+sed -i "s@^ZOKU_STORAGE_HOST_DIR=.*@ZOKU_STORAGE_HOST_DIR='$HOME/luar'@" "$c/compose.env"
+cp "$c/install-root" "$c/components" "$c/compose.env" "$HOME/"
+if ZOKU_INSTALL_CONFIG_DIR="$HOME" bash /assets/uninstall.sh --hapus-semua --yes > /tmp/tolak.log 2>&1; then exit 1; fi
+grep -F 'tidak dihapus' /tmp/tolak.log
+test -s "$c/api.env"
+test -x "$target/install.sh"
+if bash /assets/uninstall.sh --simpan --hapus-semua --yes; then exit 1; fi
+bash /assets/uninstall.sh --hapus-semua --yes > /tmp/hapus.log
+cat /tmp/hapus.log
+grep -F "$HOME/luar" /tmp/hapus.log
+test -d "$HOME/luar"
+test ! -e "$c"
+test ! -e /opt/zoku
+test -s "$local_db/api.env"

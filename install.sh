@@ -149,6 +149,26 @@ check_selection() {
   fi
 }
 
+# Konfigurasi dari versi lain: tawarkan jalan keluar, jangan menimpa.
+if [[ -f $config/install-root && ! -L $config && $(<"$config/install-root") != "$root" ]]; then
+  previous=$(<"$config/install-root")
+  maintenance="$root/ops/installer/server-maintenance.sh"
+  (( tui && ! configure_only )) ||
+    die "Server ini masih menyimpan konfigurasi ${previous##*/}. Pakai update.sh untuk memperbarui, atau uninstall.sh untuk menghapusnya."
+  screen 1 'Pemasangan lama ditemukan' "Server ini sudah punya Zoku ${previous##*/} di $config." \
+    'Memperbarui mempertahankan akun, modpack, dan pengaturan. Domain, HTTPS, dan email' \
+    'bisa diubah setelahnya lewat zokuManage, halaman Konfigurasi.'
+  menu 0 "Perbarui ke ${root##*/}, data tetap" 'Hapus semuanya, lalu pasang dari awal' 'Batal'
+  printf '\n'
+  case "$answer" in
+    0) ZOKU_INSTALL_CONFIG_DIR="$config" bash "$maintenance" update "$root" || die 'Pembaruan belum selesai. Versi lama tetap dipakai.' ;;
+    1) ZOKU_INSTALL_CONFIG_DIR="$config" ZOKU_KEEP_PACKAGE="$root" bash "$maintenance" --hapus-semua || die 'Penghapusan belum selesai.'
+       if [[ -e $config ]]; then exit 0; fi ;;
+    *) exit 0 ;;
+  esac
+  pause
+fi
+
 existing=0 want_lan=0
 if [[ -e $config || -L $config ]]; then
   existing=1
@@ -253,8 +273,8 @@ else
 
   sender=''
   if (( service )); then
-    screen 5 'Email pengirim' 'Dipakai untuk verifikasi akun admin. Tanpa email, admin pertama belum' \
-      'bisa mendaftar. Siapkan App Password dari akun Gmail Anda:' 'https://myaccount.google.com/apppasswords'
+    screen 5 'Email pengirim' 'Dipakai untuk pendaftaran, login, dan reset kata sandi. Harus akun Gmail' \
+      'yang benar-benar ada, dengan App Password yang dibuat di akun itu:' 'https://myaccount.google.com/apppasswords'
     ask_yes 'Atur email pengirim sekarang' y
     if (( answer )); then
       while true; do
@@ -266,6 +286,20 @@ else
       app_password=${answer// /}
       answer=''
       [[ -n $app_password ]] || die 'App Password wajib diisi.'
+      # Salah alamat atau sandi baru terasa saat orang mendaftar, jadi dicoba sekarang.
+      if (( tui )); then
+        printf '\n'; info 'Mencoba masuk ke Gmail…'
+        while ! problem=$(SMTP_USERNAME="$sender" SMTP_APP_PASSWORD="$app_password" "$root/ops/build/bin/zokumanage" check-email 2>&1); do
+          warn_line "${problem#zokuManage: }"
+          printf '\n'
+          menu 0 'Isi ulang alamat dan App Password' 'Lewati, atur nanti di zokuManage' 'Tetap pakai isian ini'
+          if (( answer == 1 )); then sender='' app_password=''; break; elif (( answer == 2 )); then break; fi
+          ask 'Email Gmail atau Google Workspace pengirim' "$sender"; sender=$answer
+          ask_secret 'Gmail App Password'; app_password=${answer// /}; answer=''
+          printf '\n'
+        done
+        if [[ -z ${problem:-} ]]; then ok_line 'Gmail menerima alamat dan App Password ini.'; pause; fi
+      fi
     fi
   fi
 
@@ -366,18 +400,14 @@ else
     unset database
   fi
 
-  awk -v web="$website" -v panel="$panel" -v api="$service" -v tls="${tls_dir:+1}" -v port="$tunnel_port" -v bind="$tunnel_bind" '
-    /^\{\$WEB_HOST\} \{/   { enabled = web; host = 1 }
-    /^\{\$PANEL_HOST\} \{/ { enabled = panel; host = 1 }
-    /^\{\$API_HOST\} \{/   { enabled = api; host = 1 }
-    enabled {
-      # Di belakang Tunnel, Caddy melayani HTTP biasa. Pengalihan ke HTTPS akan berputar.
-      if (host && port) { sub(/ \{$/, ""); print "http://" $0 ":" port " {"; if (bind) print "    bind " bind }
-      else print
-      if (host && tls) print "    tls /certs/fullchain.pem /certs/privkey.pem"
-    }
-    { host = 0 }
-  ' "$root/ops/staging/Caddyfile" > "$draft/Caddyfile"
+  caddy_args=(--port "${tunnel_port:-80}")
+  if (( website )); then caddy_args+=(--website); fi
+  if (( panel )); then caddy_args+=(--panel); fi
+  if (( service )); then caddy_args+=(--service); fi
+  if [[ -n $tunnel_port ]]; then caddy_args+=(--https tunnel); elif [[ -n $tls_dir ]]; then caddy_args+=(--https sertifikat); fi
+  if [[ -n $tunnel_bind ]]; then caddy_args+=(--local); fi
+  "$root/ops/build/bin/zokumanage" caddyfile "$root/ops/staging/Caddyfile" "${caddy_args[@]}" > "$draft/Caddyfile" ||
+    die 'Gagal menghasilkan konfigurasi Caddy.'
   [[ -s $draft/Caddyfile ]] || die 'Gagal menghasilkan konfigurasi Caddy.'
   if [[ -n $tls_dir ]]; then
     cat > "$draft/tls.override.yaml" <<'EOF'
@@ -488,40 +518,14 @@ start_all() {
 
 manager() { ZOKU_INSTALL_CONFIG_DIR="$config" "$root/ops/build/bin/zokumanage" "$@"; }
 
-# Kata sandi HeidiSQL hanya tampil sekali, jadi keluarannya tidak masuk catatan.
+# Isinya memuat kata sandi, jadi tidak masuk catatan.
 open_home_access() {
   printf '\n'
-  if manager lan on; then info 'Simpan isian ini sekarang; kata sandinya tidak ditampilkan lagi.'
+  if manager lan on; then info 'Bisa dilihat lagi di zokuManage, halaman Database, tombol l.'
   else warn_line 'Akses jaringan rumah belum menyala. Coba lagi lewat zokuManage, halaman Database, tombol l.'; fi
 }
 
 smtp_ready() { grep -q '^[[:space:]]*SMTP_USERNAME=' "$(setting API_ENV)"; }
-
-# Menjadikan akun yang sudah terdaftar sebagai admin dan menampilkan kunci autentikator.
-first_admin() {
-  local name output
-  screen 8 'Admin pertama' "1. Buka https://$(setting WEB_HOST)/auth/register dan buat akun." \
-    '2. Klik tautan verifikasi yang masuk ke email.' '3. Kembali ke sini dan isi nama pengguna akun itu.'
-  if ! smtp_ready; then warn_line 'Email pengirim belum diatur, jadi pendaftaran masih ditolak.'; fi
-  ask 'Nama pengguna akun (kosongkan untuk kembali)'
-  name=$answer
-  [[ -n $name ]] || return 0
-  if [[ ! $name =~ ^[a-z0-9][a-z0-9_.-]{2,31}$ ]]; then warn_line 'Nama pengguna tidak valid.'; pause; return 0; fi
-  # Bootstrap menolak bila admin sudah ada; pemasangan kunci tetap boleh dicoba.
-  if ! output=$(compose exec -T api /bin-kazoku/zokuservice bootstrap "$name" 2>&1); then
-    warn_line "Akun belum dijadikan admin: ${output##*$'\n'}"
-    ask_yes 'Akun ini sudah admin dan hanya butuh kunci autentikator' n
-    (( answer )) || return 0
-  fi
-  if ! output=$(compose exec -T api /bin-kazoku/zokuservice enroll-staff "$name" 2>&1); then
-    warn_line "Kunci autentikator gagal dibuat: ${output##*$'\n'}"; pause; return 0
-  fi
-  printf '\n'
-  ok_line "$name sekarang admin."
-  printf '\n  Masukkan kunci ini di aplikasi autentikator (pilih kunci penyiapan, berbasis waktu):\n\n    %s%s%s\n' "$bold$accent" "$output" "$reset"
-  printf '\n  Kunci tidak ditampilkan lagi. Setelah tersimpan, masuk lewat\n  https://%s/auth/login\n' "$(setting PANEL_HOST)"
-  pause
-}
 
 # Isian untuk dashboard Cloudflare, menu Networks > Tunnels > Public Hostname.
 tunnel_guide() {
@@ -555,16 +559,21 @@ manage() {
     summary
     printf '\n'
     if (( service )); then
-      labels=('Buka zokuManage (layanan, log, port, database)' 'Buat admin pertama') actions=(manager admin)
+      labels=('Buka zokuManage (layanan, log, database, konfigurasi)' 'Buat atau kelola admin') actions=(manager admin)
     else labels=('Lihat status layanan' 'Lihat log terakhir') actions=(status logs); fi
     if [[ -n $(setting ZOKU_TUNNEL) ]]; then labels+=('Lihat isian Cloudflare Tunnel'); actions+=(tunnel); fi
-    labels+=('Nyalakan ulang semua layanan' 'Selesai')
-    actions+=(start quit)
+    labels+=('Nyalakan ulang semua layanan' 'Copot pemasangan' 'Selesai')
+    actions+=(start uninstall quit)
     menu "$start" "${labels[@]}"
     start=0
     case "${actions[answer]}" in
       status) printf '\n'; compose ps || true; pause ;;
-      admin) first_admin ;;
+      admin) manager admin || pause ;;
+      uninstall)
+        ZOKU_INSTALL_CONFIG_DIR="$config" bash "$root/ops/installer/server-maintenance.sh" || true
+        # Dibatalkan berarti layanan masih ada, jadi kembali ke menu.
+        if [[ ! -e $config || -z $(docker ps -q --filter label=com.docker.compose.project=zoku-install) ]]; then exit 0; fi
+        pause ;;
       manager) manager || pause ;;
       tunnel) tunnel_guide "$(setting ZOKU_TUNNEL)"; pause ;;
       logs) printf '\n'; compose logs --tail=40 || true; pause ;;

@@ -152,7 +152,8 @@ var roleName = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
 // Akun ini bisa melihat dan mengubah isi semua tabel serta membuat tabel sendiri.
 // Hak pemilik tidak diwariskan: akun aplikasi juga memiliki katalog PostgreSQL,
 // jadi mewarisinya akan membuka hash kata sandi. Struktur tabel diubah lewat migrasi.
-func (d *Database) GrantHome(ctx context.Context, role string) (string, error) {
+// Kata sandi kosong berarti dibuat baru.
+func (d *Database) GrantHome(ctx context.Context, role, password string) (string, error) {
 	if !roleName.MatchString(role) || strings.HasPrefix(role, "pg_") {
 		return "", errors.New("nama akun memakai huruf kecil, angka, dan garis bawah")
 	}
@@ -165,20 +166,23 @@ func (d *Database) GrantHome(ctx context.Context, role string) (string, error) {
 	if role == owner || super {
 		return "", errors.New("pakai nama lain; akun ini milik aplikasi atau superuser")
 	}
-	letters := "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	raw := make([]byte, 20)
-	_, _ = rand.Read(raw)
-	for i := range raw {
-		raw[i] = letters[int(raw[i])%len(letters)]
+	if password == "" {
+		letters := "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+		raw := make([]byte, 20)
+		_, _ = rand.Read(raw)
+		for i := range raw {
+			raw[i] = letters[int(raw[i])%len(letters)]
+		}
+		password = string(raw)
 	}
-	password, name := string(raw), pgx.Identifier{role}.Sanitize()
+	name := pgx.Identifier{role}.Sanitize()
 	verb := "CREATE"
 	if known {
 		verb = "ALTER"
 	}
 	return password, pgx.BeginFunc(ctx, d.conn, func(tx pgx.Tx) error {
 		for _, sql := range []string{
-			fmt.Sprintf("%s ROLE %s LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB PASSWORD '%s'", verb, name, password),
+			fmt.Sprintf("%s ROLE %s LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB PASSWORD %s", verb, name, literal(password)),
 			fmt.Sprintf("GRANT CONNECT,TEMPORARY ON DATABASE %s TO %s", pgx.Identifier{database}.Sanitize(), name),
 			"GRANT USAGE,CREATE ON SCHEMA public TO " + name,
 			"GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO " + name,
@@ -193,6 +197,13 @@ func (d *Database) GrantHome(ctx context.Context, role string) (string, error) {
 		}
 		return nil
 	})
+}
+
+func literal(text string) string { return "'" + strings.ReplaceAll(text, "'", "''") + "'" }
+
+func (d *Database) setPassword(ctx context.Context, role, password string) error {
+	_, err := d.conn.Exec(ctx, "ALTER ROLE "+pgx.Identifier{role}.Sanitize()+" PASSWORD "+literal(password))
+	return explain(err)
 }
 
 func (d *Database) RevokeHome(ctx context.Context, role string) error {

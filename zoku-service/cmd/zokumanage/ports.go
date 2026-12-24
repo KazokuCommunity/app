@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/KazokuCommunity/app/zoku-service/internal/manage"
 	tea "github.com/charmbracelet/bubbletea"
@@ -41,6 +42,9 @@ func (p *portsPage) receive(msg tea.Msg) tea.Cmd {
 func (a *app) purpose(port manage.Port) string {
 	if a.install != nil && a.install.LAN != nil && port.Number == a.install.LAN.Port {
 		return "Database untuk jaringan rumah"
+	}
+	if a.install != nil && strings.HasSuffix(a.install.Env["ZOKU_TUNNEL"], fmt.Sprintf(":%d", port.Number)) {
+		return "Website, Panel, API untuk Tunnel"
 	}
 	names := map[int]string{
 		22: "SSH", 53: "DNS", 68: "DHCP", 80: "HTTP, dialihkan ke HTTPS", 123: "Waktu (NTP)", 443: "HTTPS: website, Panel, API",

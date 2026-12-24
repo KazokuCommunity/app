@@ -2,19 +2,33 @@
 set -euo pipefail
 umask 077
 
+# Kurung ini membuat bash membaca skrip sampai habis sebelum menjalankannya,
+# supaya perintah di dalamnya tidak ikut memakan masukan dari curl | bash.
+{
 die() { printf 'Zoku: %s\n' "$*" >&2; exit 1; }
 
-mode=${1:-uninstall}
-confirm=1
-if [[ $mode == --yes ]]; then mode=uninstall; confirm=0; fi
-case "$mode" in
-  -h|--help)
-    printf 'Pemakaian: bash uninstall.sh [--yes]\nHapus container dan paket server, lalu simpan konfigurasi, volume, dan data.\n'
-    exit 0 ;;
-  uninstall) (( $# <= 1 )) || die 'Opsi uninstall tidak valid.' ;;
-  update) [[ $# == 2 || ( $# == 3 && $3 == --smtp ) ]] || die 'Gunakan update.sh dari aset GitHub Release.' ;;
-  *) die 'Opsi tidak dikenal.' ;;
-esac
+usage() {
+  cat <<'EOF'
+Pemakaian: bash uninstall.sh [--simpan | --hapus-semua] [--yes]
+  --simpan        lepas layanan; database, modpack, installer, dan konfigurasi tetap ada
+  --hapus-semua   hapus semuanya, termasuk database, modpack, dan cadangan
+  --yes           tanpa pertanyaan (tanpa pilihan lain berarti --simpan)
+EOF
+}
+mode=uninstall choice='' confirm=1
+if [[ ${1:-} == update ]]; then
+  mode=update
+  [[ $# == 2 || ( $# == 3 && $3 == --smtp ) ]] || die 'Gunakan update.sh dari aset GitHub Release.'
+else
+  for option in "$@"; do
+    case "$option" in
+      -h|--help) usage; exit 0 ;;
+      --simpan|--hapus-semua) [[ -z $choice ]] || die 'Pilih salah satu: --simpan atau --hapus-semua.'; choice=${option#--} ;;
+      --yes) confirm=0 ;;
+      *) usage >&2; die 'Opsi tidak dikenal.' ;;
+    esac
+  done
+fi
 
 config=${ZOKU_INSTALL_CONFIG_DIR:-"${XDG_CONFIG_HOME:-"$HOME/.config"}/zoku-install"}
 [[ $config == /* && $config != / && ! -L $config && -f $config/install-root &&
@@ -149,38 +163,115 @@ read -r website panel service < "$config/components"
 if [[ ${3:-} == --smtp ]] && (( ! service )); then
   die 'SMTP hanya bisa diatur pada instalasi ZokuService.'
 fi
-docker compose version >/dev/null || die 'Docker Compose v2 diperlukan.'
-if [[ $mode == uninstall && $confirm == 1 ]]; then
-  old=$(<"$config/install-root")
-  managed_package "$old" || die 'Paket yang aktif bukan paket yang dikelola installer.'
-  printf 'Hapus layanan dan paket %s? Ketik hapus untuk melanjutkan: ' "${old##*/}" >&2
-  if [[ -t 0 ]]; then
-    read -r reply
-  else
-    read -r reply </dev/tty
+docker compose version >/dev/null </dev/null || die 'Docker Compose v2 diperlukan.'
+
+reply=''
+ask_user() {
+  printf '%s' "$1" >&2
+  if [[ -t 0 ]]; then IFS= read -r reply; else IFS= read -r reply </dev/tty; fi
+}
+
+# remove_tree FOLDER PENANDA: hanya menghapus folder yang benar-benar dibuat installer.
+# Alamat kosong, terlalu pendek, tautan, atau folder yang memuat folder rumah ditolak.
+remove_tree() {
+  local path=${1:?} marker=${2:?} real home
+  [[ $path == /*/* && ! -L $path && -d $path && -f $path/$marker ]] || die "Folder ini tidak dihapus karena isinya tidak dikenali: $path"
+  real=$(cd -- "$path" && pwd -P)
+  home=$(cd -- "${HOME:?}" && pwd -P)
+  [[ $real == /*/* && $home/ != "$real"/* ]] || die "Folder ini tidak dihapus demi keamanan: $real"
+  rm -r -- "${real:?}"
+}
+
+if [[ $mode == uninstall ]]; then
+  docker info >/dev/null 2>&1 </dev/null || die 'Docker tidak menjawab, jadi layanan belum bisa dilepas. Nyalakan Docker dulu.'
+  if [[ -z $choice && $confirm == 0 ]]; then choice=simpan; fi
+  if [[ -z $choice ]]; then
+    active=$(<"$config/install-root")
+    cat >&2 <<EOF
+
+Copot Zoku ${active##*/}
+
+  1) Lepas layanan, simpan data
+     Tetap ada: database, modpack, installer launcher, konfigurasi, dan paket
+     installer. Jalankan install.sh lagi untuk menyalakannya kembali.
+
+  2) Hapus semua data
+     Kembali seperti server yang belum pernah dipasangi Zoku.
+
+EOF
+    while [[ -z $choice ]]; do
+      ask_user 'Pilih 1 atau 2 (Enter untuk batal): '
+      case "$reply" in
+        1) choice=simpan ;;
+        2) choice=hapus-semua ;;
+        '') printf 'Dibatalkan.\n'; exit 0 ;;
+      esac
+    done
   fi
-  [[ $reply == hapus ]] || exit 0
-  approved=$old
+  if (( confirm )); then
+    if [[ $choice == hapus-semua ]]; then
+      printf '\nDihapus selamanya:\n' >&2
+      if [[ -f $config/postgres.env ]]; then printf '  - database: akun admin, akun pemain, dan catatan rilis\n' >&2; fi
+      printf '  - modpack dan installer launcher yang diunggah\n  - cadangan database di %s/backups\n  - konfigurasi, kata sandi, dan sertifikat\n  - paket di %s\n' "$config" "$base" >&2
+      printf 'Tidak disentuh: Docker, Cloudflare Tunnel, dan container lain.\n\n' >&2
+      ask_user 'Ketik HAPUS SEMUA untuk melanjutkan: '
+      if [[ $reply != 'HAPUS SEMUA' ]]; then printf 'Dibatalkan. Tidak ada yang dihapus.\n'; exit 0; fi
+    else
+      ask_user 'Website, Panel, dan API berhenti. Lanjutkan? (y/n): '
+      if [[ ${reply,,} != y && ${reply,,} != ya ]]; then printf 'Dibatalkan.\n'; exit 0; fi
+    fi
+  fi
 fi
 
 lock="$config/.maintenance.lock"
 mkdir -- "$lock" || die 'Maintenance lain berjalan. Periksa proses sebelum membuka lock.'
 pointer=
-trap 'if [[ -n $pointer ]]; then rm -f -- "$pointer"; fi; rmdir -- "$lock"' EXIT
-old=$(<"$config/install-root")
-managed_path "$old" || die 'Paket aktif berada di luar lokasi yang dikelola installer.'
+trap 'if [[ -n $pointer ]]; then rm -f -- "$pointer"; fi; if [[ -d $lock ]]; then rmdir -- "$lock"; fi' EXIT
 
 if [[ $mode == uninstall ]]; then
-  [[ $confirm == 0 || $old == "$approved" ]] || die 'Paket aktif berubah. Jalankan ulang uninstall.'
-  managed_package "$old" || die 'Paket aktif berubah. Jalankan ulang uninstall.'
-  compose "$old" down --remove-orphans
+  # Lewat label, supaya tetap bisa walaupun paket versi lamanya sudah tidak ada.
+  # on_project JENIS SARINGAN PERINTAH
+  on_project() {
+    local ids
+    ids=$(docker "$1" ls "$2" --filter label=com.docker.compose.project=zoku-install </dev/null) || return 1
+    [[ -n $ids ]] || return 0
+    # shellcheck disable=SC2086
+    docker "$1" "$3" $ids </dev/null >/dev/null
+  }
+  printf 'Menghentikan layanan…\n'
+  on_project container -q stop
+  on_project container -aq rm
+  on_project network -q rm
   for name in zokuManage zokumanage; do
-    if grep -qs '^# Dibuat installer Zoku$' "$command_dir/$name"; then rm -- "$command_dir/$name"; fi
+    if grep -qs '^# Dibuat installer Zoku$' "$command_dir/$name"; then rm -- "${command_dir:?}/${name:?}"; fi
   done
-  rm -r -- "$old"
-  printf 'Paket dihapus. Konfigurasi dan data tersimpan di %s.\n' "$config"
+  if [[ $choice == simpan ]]; then
+    printf 'Layanan dilepas. Konfigurasi dan modpack tetap ada di %s.\n' "$config"
+    if [[ -f $config/postgres.env ]]; then printf 'Database tetap ada di volume Docker zoku-install_database.\n'; fi
+    printf 'Nyalakan lagi dengan: bash %s/install.sh\n' "$(<"$config/install-root")"
+    exit 0
+  fi
+  printf 'Menghapus data…\n'
+  on_project volume -q rm
+  storage=$(sed -n "s/^ZOKU_STORAGE_HOST_DIR='\(.*\)'$/\1/p" "$config/compose.env")
+  remote=0
+  if [[ $service == 1 && ! -f $config/postgres.env ]]; then remote=1; fi
+  remove_tree "$config" install-root
+  for package in "$base"/server-v*; do
+    if managed_package "$package" && [[ $package != "${ZOKU_KEEP_PACKAGE:-}" ]]; then remove_tree "$package" .zoku-release; fi
+  done
+  rmdir -- "$base" 2>/dev/null || true
+  printf 'Semua data Zoku di server ini sudah dihapus.\n'
+  if [[ -n $storage && $storage != "$config"/* && -d $storage ]]; then printf 'Folder modpack di luar konfigurasi tidak dihapus: %s\n' "$storage"; fi
+  if (( remote )); then printf 'Database di server lain tidak dihapus.\n'; fi
+  for package in "$config"-lama-*; do
+    if [[ -d $package ]]; then printf 'Cadangan lama masih ada dan memuat kata sandi: %s\n' "$package"; fi
+  done
   exit 0
 fi
+
+old=$(<"$config/install-root")
+managed_path "$old" || die 'Paket aktif berada di luar lokasi yang dikelola installer.'
 
 target=$(cd -- "$2" && pwd -P)
 managed_package "$target" || die 'Paket update tidak valid.'
@@ -229,3 +320,5 @@ if (( previous )); then
 fi
 printf 'Update ke %s selesai. Paket lama dibersihkan.\n' "${target##*/}"
 if [[ ${3:-} == --smtp ]]; then configure_smtp "$target"; fi
+exit 0
+}

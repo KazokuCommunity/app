@@ -5,9 +5,11 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"net/url"
 	"os"
 	"strings"
@@ -42,9 +44,8 @@ func loadAccountMail() (sendAccountMail, error) {
 	if username == "" && password == "" {
 		return nil, nil
 	}
-	sender, ok := accountEmail(username)
-	password = strings.ReplaceAll(strings.TrimSpace(password), " ", "")
-	if !ok || password == "" || strings.ContainsAny(password, "\r\n") {
+	sender, password, err := CleanMail(username, password)
+	if err != nil {
 		return nil, errors.New("isi SMTP_USERNAME dan SMTP_APP_PASSWORD di konfigurasi privat")
 	}
 	web, err := url.Parse(siteOrigin("WEB"))
@@ -55,33 +56,57 @@ func loadAccountMail() (sendAccountMail, error) {
 	return gmailSender(sender, password), nil
 }
 
-func gmailSender(sender, password string) sendAccountMail {
-	const host = "smtp.gmail.com"
-	return func(ctx context.Context, recipient, subject, body string) error {
-		dialer := net.Dialer{Timeout: 8 * time.Second}
-		conn, err := dialer.DialContext(ctx, "tcp", host+":587")
-		if err != nil {
-			return err
-		}
-		defer conn.Close()
-		deadline := time.Now().Add(15 * time.Second)
-		if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-			deadline = d
-		}
+const gmailHost = "smtp.gmail.com"
+
+// ErrMailRejected berarti Gmail menolak alamat atau App Password-nya.
+var ErrMailRejected = errors.New("Gmail menolak alamat atau App Password ini")
+
+// gmailLogin membuka sambungan yang sudah masuk ke akun pengirim.
+func gmailLogin(ctx context.Context, sender, password string) (*smtp.Client, error) {
+	dialer := net.Dialer{Timeout: 8 * time.Second}
+	conn, err := dialer.DialContext(ctx, "tcp", gmailHost+":587")
+	if err != nil {
+		return nil, err
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	c, err := func() (*smtp.Client, error) {
 		if err := conn.SetDeadline(deadline); err != nil {
-			return err
+			return nil, err
 		}
-		c, err := smtp.NewClient(conn, host)
+		c, err := smtp.NewClient(conn, gmailHost)
+		if err != nil {
+			return nil, err
+		}
+		if err := c.StartTLS(&tls.Config{ServerName: gmailHost, MinVersion: tls.VersionTLS12}); err != nil {
+			return nil, err
+		}
+		return c, loginError(c.Auth(smtp.PlainAuth("", sender, password, gmailHost)))
+	}()
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+func loginError(err error) error {
+	var reply *textproto.Error
+	if errors.As(err, &reply) && reply.Code >= 500 {
+		return ErrMailRejected
+	}
+	return err
+}
+
+func gmailSender(sender, password string) sendAccountMail {
+	return func(ctx context.Context, recipient, subject, body string) error {
+		c, err := gmailLogin(ctx, sender, password)
 		if err != nil {
 			return err
 		}
 		defer c.Close()
-		if err := c.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
-			return err
-		}
-		if err := c.Auth(smtp.PlainAuth("", sender, password, host)); err != nil {
-			return err
-		}
 		if err := c.Mail(sender); err != nil {
 			return err
 		}
@@ -99,4 +124,51 @@ func gmailSender(sender, password string) sendAccountMail {
 		}
 		return data.Close()
 	}
+}
+
+// CleanMail merapikan isian email pengirim dan App Password.
+func CleanMail(sender, password string) (string, string, error) {
+	sender, ok := accountEmail(sender)
+	password = strings.ReplaceAll(strings.TrimSpace(password), " ", "")
+	if !ok {
+		return "", "", errors.New("alamat email pengirim tidak valid")
+	}
+	if password == "" || strings.ContainsAny(password, "\r\n") {
+		return "", "", errors.New("App Password belum diisi")
+	}
+	return sender, password, nil
+}
+
+// CheckMail masuk ke Gmail tanpa mengirim apa pun.
+func CheckMail(ctx context.Context, sender, password string) error {
+	sender, password, err := CleanMail(sender, password)
+	if err != nil {
+		return err
+	}
+	c, err := gmailLogin(ctx, sender, password)
+	if err != nil {
+		return err
+	}
+	return c.Quit()
+}
+
+func SendTestMail(ctx context.Context, sender, password, recipient string) error {
+	sender, password, err := CleanMail(sender, password)
+	if err != nil {
+		return err
+	}
+	recipient, ok := accountEmail(recipient)
+	if !ok {
+		return errors.New("alamat tujuan tidak valid")
+	}
+	return gmailSender(sender, password)(ctx, recipient, "Uji email Zoku", "Email dari server Zoku sudah bisa terkirim.\r\n")
+}
+
+// logMail mencatat sebabnya tanpa alamat penerima.
+func logMail(text string, err error) {
+	reason := "Gmail tidak bisa dihubungi atau menolak pesan"
+	if errors.Is(err, ErrMailRejected) {
+		reason = err.Error()
+	}
+	log.Printf("%s: %s", text, reason)
 }

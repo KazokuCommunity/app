@@ -71,7 +71,7 @@ func TestDatabase(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 
-	password, err := writer.GrantHome(ctx, role)
+	password, err := writer.GrantHome(ctx, role, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestDatabase(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{info.User, "Nama Salah", "pg_x", `x"; DROP`} {
-		if _, err = writer.GrantHome(ctx, bad); err == nil {
+		if _, err = writer.GrantHome(ctx, bad, ""); err == nil {
 			t.Fatalf("nama diterima: %s", bad)
 		}
 	}

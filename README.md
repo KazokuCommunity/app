@@ -23,10 +23,10 @@ apk add bash curl
 ~~~
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.1/install.sh | bash
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.2/install.sh | bash
 ~~~
 
-Installer menampilkan layar bertahap: pemeriksaan server, domain, username dan nama database PostgreSQL, email, lalu ringkasan sebelum memasang. Setelah selesai, menunya membantu membuat admin pertama. Ketik `zokuManage` di server untuk melihat layanan, log, port, sumber daya, dan database, atau membuka database ke HeidiSQL di jaringan rumah. Ikuti [panduan server](docs/SETUP-SERVER-LOKAL.md) untuk cadangan, update, dan penerbitan launcher.
+Installer menampilkan layar bertahap: pemeriksaan server, domain, username dan nama database PostgreSQL, email, lalu ringkasan sebelum memasang. Setelah selesai, menunya membantu membuat admin pertama. Ketik `zokuManage` di server untuk melihat layanan, log, port, sumber daya, dan database, mengelola admin, mengubah konfigurasi, atau membuka database ke HeidiSQL di jaringan rumah. Ikuti [panduan server](docs/SETUP-SERVER-LOKAL.md) untuk cadangan, update, uninstall, dan penerbitan launcher.
 
 ## Mulai di Windows
 

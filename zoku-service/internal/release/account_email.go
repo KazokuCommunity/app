@@ -70,7 +70,7 @@ func (s *Service) queueEmail(purpose, id, email string) bool {
 		defer cancel()
 		if purpose == "changed" {
 			if err := s.accountMail(ctx, email, "Kata sandi ZokuAccount telah diubah", "Kata sandi ZokuAccount Anda telah diperbarui. Hubungi pengelola Kazoku jika Anda tidak meminta perubahan ini.\r\n"); err != nil {
-				log.Print("ZokuAccount: pengiriman pemberitahuan perubahan kata sandi gagal")
+				logMail("ZokuAccount: pengiriman pemberitahuan perubahan kata sandi gagal", err)
 			}
 			return
 		}
@@ -112,7 +112,7 @@ WHERE a.active AND c.email=$4 AND ($5='' OR c.account_id=NULLIF($5,'')::uuid) AN
 			body = "Nama pengguna yang diundang: " + username + "\r\n\r\n" + body
 		}
 		if err := s.accountMail(ctx, email, subject, body); err != nil {
-			log.Print("ZokuAccount: pengiriman email akun gagal")
+			logMail("ZokuAccount: pengiriman email akun gagal", err)
 		}
 	}()
 	return true

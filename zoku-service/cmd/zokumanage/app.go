@@ -21,9 +21,11 @@ const (
 	pagePorts
 	pageResources
 	pageDatabase
+	pageAdmin
+	pageSettings
 )
 
-var pageNames = []string{"Layanan", "Log", "Port", "Sumber daya", "Database"}
+var pageNames = []string{"Layanan", "Log", "Port", "Sumber daya", "Database", "Admin", "Konfigurasi"}
 
 type app struct {
 	ctx           context.Context
@@ -42,6 +44,8 @@ type app struct {
 	ports     portsPage
 	resources resourcesPage
 	database  databasePage
+	admin     adminPage
+	settings  settingsPage
 }
 
 // prompt meminta persetujuan; word berarti kata yang harus diketik.
@@ -50,6 +54,7 @@ type prompt struct {
 	input             textinput.Model
 	accept            func(*app, string) tea.Cmd
 	asks              bool // meminta isian, bukan kata tertentu
+	optional          bool // isian boleh kosong
 }
 
 type (
@@ -71,7 +76,7 @@ func newApp(ctx context.Context, install *manage.Install, err error) *app {
 func tick() tea.Cmd { return tea.Tick(2*time.Second, func(t time.Time) tea.Msg { return tickMsg(t) }) }
 
 func (a *app) Init() tea.Cmd {
-	return tea.Batch(tick(), a.loadServices(), a.loadStats(), a.loadSample())
+	return tea.Batch(tick(), a.loadServices(), a.loadStats(), a.loadSample(), a.open(a.page))
 }
 
 func (a *app) say(text string, err error) {
@@ -107,6 +112,13 @@ func (a *app) confirm(title, text, word string, accept func(*app, string) tea.Cm
 	}
 }
 
+// askSecret meminta isian yang tidak ditampilkan.
+func (a *app) askSecret(title, text string, optional bool, accept func(*app, string) tea.Cmd) {
+	a.askFor(title, text, "", accept)
+	a.prompt.optional = optional
+	a.prompt.input.EchoMode, a.prompt.input.EchoCharacter = textinput.EchoPassword, '•'
+}
+
 func (a *app) askFor(title, text, value string, accept func(*app, string) tea.Cmd) {
 	a.prompt = &prompt{title: title, text: text, asks: true, input: field(""), accept: accept}
 	a.prompt.input.SetValue(value)
@@ -131,6 +143,10 @@ func (a *app) open(next page) tea.Cmd {
 		return a.loadPorts()
 	case pageDatabase:
 		return a.loadDatabase()
+	case pageAdmin:
+		return a.loadAdmins()
+	case pageSettings:
+		return a.loadSettings()
 	}
 	return nil
 }
@@ -168,7 +184,7 @@ func (a *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMsg:
 		return a, nil
 	}
-	return a, tea.Batch(a.services.receive(a, msg), a.logs.receive(a, msg), a.ports.receive(msg), a.resources.receive(msg), a.database.receive(a, msg))
+	return a, tea.Batch(a.services.receive(a, msg), a.logs.receive(a, msg), a.ports.receive(msg), a.resources.receive(msg), a.database.receive(a, msg), a.admin.receive(a, msg), a.settings.receive(a, msg))
 }
 
 func (a *app) key(k tea.KeyMsg) tea.Cmd {
@@ -190,7 +206,7 @@ func (a *app) key(k tea.KeyMsg) tea.Cmd {
 				break
 			}
 			value := strings.TrimSpace(p.input.Value())
-			if p.word != "" && value != p.word || p.asks && value == "" {
+			if p.word != "" && value != p.word || p.asks && value == "" && !p.optional {
 				return nil
 			}
 			a.prompt = nil
@@ -221,7 +237,7 @@ func (a *app) key(k tea.KeyMsg) tea.Cmd {
 	case "?":
 		a.help = true
 		return nil
-	case "1", "2", "3", "4", "5":
+	case "1", "2", "3", "4", "5", "6", "7":
 		return a.open(page(name[0] - '1'))
 	case "tab":
 		return a.open((a.page + 1) % page(len(pageNames)))
@@ -237,6 +253,10 @@ func (a *app) key(k tea.KeyMsg) tea.Cmd {
 		a.ports.selected = navigate(name, a.ports.selected, len(a.ports.list), a.bodyHeight())
 	case pageDatabase:
 		return a.database.key(a, k)
+	case pageAdmin:
+		return a.admin.key(a, name)
+	case pageSettings:
+		return a.settings.key(a, name)
 	}
 	return nil
 }
@@ -271,9 +291,16 @@ func (a *app) View() string {
 	if up := a.resources.now.Uptime; up > 0 {
 		title += dim.Render("  menyala " + manage.Duration(up))
 	}
-	tabs := []string{}
+	tabs, room := []string{}, len(pageNames)
+	for _, name := range pageNames {
+		room += len(name) + 4
+	}
 	for i, name := range pageNames {
 		text := fmt.Sprintf(" %d %s ", i+1, name)
+		if room > a.width && page(i) != a.page {
+			// Di layar sempit hanya halaman yang terbuka yang ditulis lengkap.
+			text = fmt.Sprintf(" %d %s ", i+1, name[:3])
+		}
 		if page(i) == a.page {
 			tabs = append(tabs, current.Render(text))
 		} else {
@@ -292,6 +319,10 @@ func (a *app) View() string {
 		body, keys = a.resources.view(a)
 	case pageDatabase:
 		body, keys = a.database.view(a)
+	case pageAdmin:
+		body, keys = a.admin.view(a)
+	case pageSettings:
+		body, keys = a.settings.view(a)
 	}
 	if a.help {
 		body, keys = box.Render(helpText), "tombol apa saja menutup"
@@ -310,6 +341,9 @@ func (a *app) View() string {
 		status = dim.Render(" " + keys)
 	}
 	message := ""
+	if a.page == pageAdmin && a.admin.secret != "" {
+		status = dim.Render(" " + keys)
+	}
 	switch {
 	case a.busy != "":
 		message = accent.Render(" " + a.busy + "…")
@@ -334,12 +368,15 @@ func (a *app) View() string {
 	return strings.Join(out, "\n")
 }
 
-const helpText = `1-5 atau Tab   pindah halaman
+const helpText = `1-7 atau Tab   pindah halaman
 ↑ ↓            pilih baris, PgUp/PgDn lompat
 
 Layanan        s nyalakan   x matikan   r mulai ulang   Enter lihat log
 Log            ← → ganti layanan   / saring   f ikuti baris terbaru
 Database       Enter buka tabel   e tulis SQL   F2 izinkan perubahan
-               b cadangkan   p pulihkan   l akses jaringan rumah (HeidiSQL)
+               b cadangkan   p pulihkan   l login database (HeidiSQL)
+Admin          t tambah   Enter jadikan admin   g kunci baru   p kata sandi
+Konfigurasi    Enter ubah   s simpan dan terapkan   z batalkan
 
-Perintah tanpa layar: zokuManage backup, zokuManage lan on, zokuManage lan off`
+Perintah tanpa layar: zokuManage backup, lan on, lan off
+Buka langsung: zokuManage admin, zokuManage config`

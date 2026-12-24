@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log"
 	"math/big"
 	"net/http"
 	"regexp"
@@ -56,7 +55,7 @@ VALUES($1,$2,$3,$4,now()+make_interval(secs=>$5))`, key, digest(browser+code), i
 		body := "Kode login ZokuAccount: " + code + "\r\n\r\nBerlaku 5 menit. Abaikan email ini jika Anda tidak sedang masuk.\r\n"
 		if err := s.accountMail(ctx, email, "Kode login ZokuAccount", body); err != nil {
 			_, _ = s.DB.Exec(ctx, "DELETE FROM account_login_challenges WHERE digest=$1", key)
-			log.Print("ZokuAccount: pengiriman kode login gagal")
+			logMail("ZokuAccount: pengiriman kode login gagal", err)
 		}
 	}()
 	cookie(w, loginEmailCookie, browser, loginEmailSeconds)

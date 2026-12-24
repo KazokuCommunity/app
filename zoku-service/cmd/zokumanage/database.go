@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -45,8 +44,8 @@ type databasePage struct {
 	backup int
 	list   []manage.Backup
 
-	homes    []manage.Home
-	password string
+	homes []manage.Home
+	show  bool // kata sandi ditampilkan
 }
 
 type (
@@ -63,9 +62,9 @@ type (
 	}
 	// install berisi keadaan setelah akses rumah diubah.
 	lanMsg struct {
-		install        *manage.Install
-		password, text string
-		err            error
+		install *manage.Install
+		text    string
+		err     error
 	}
 )
 
@@ -76,13 +75,6 @@ func (d *databasePage) init() {
 	d.editor.CharLimit = 20000
 	d.editor.SetHeight(8)
 	d.editor.KeyMap.InsertNewline.SetKeys("enter")
-}
-
-func databaseName(install *manage.Install) string {
-	if u, err := url.Parse(install.DatabaseURL); err == nil {
-		return strings.TrimPrefix(u.Path, "/")
-	}
-	return ""
 }
 
 func (a *app) loadDatabase() tea.Cmd {
@@ -156,7 +148,7 @@ func (d *databasePage) receive(a *app, msg tea.Msg) tea.Cmd {
 		d.backup = move(d.backup, 0, len(d.list))
 		return a.loadDatabase()
 	case lanMsg:
-		a.busy, a.install, d.password = "", m.install, m.password
+		a.busy, a.install = "", m.install
 		a.say(m.text, m.err)
 	}
 	return nil
@@ -307,7 +299,7 @@ func (d *databasePage) key(a *app, k tea.KeyMsg) tea.Cmd {
 }
 
 // changeLAN bekerja pada salinan, karena layar terus membaca a.install.
-func (a *app) changeLAN(label, text string, change func(context.Context, *manage.Install) (string, error)) tea.Cmd {
+func (a *app) changeLAN(label, text string, change func(context.Context, *manage.Install) error) tea.Cmd {
 	if a.busy != "" {
 		return nil
 	}
@@ -316,21 +308,24 @@ func (a *app) changeLAN(label, text string, change func(context.Context, *manage
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(a.ctx, 3*time.Minute)
 		defer cancel()
-		password, err := change(ctx, install)
-		return lanMsg{install, password, text, err}
+		err := change(ctx, install)
+		return lanMsg{install, text, err}
 	}
 }
 
-func (a *app) enableLAN(lan manage.LAN) tea.Cmd {
-	return a.changeLAN("Menyiapkan akses jaringan rumah", "Akses jaringan rumah menyala", func(ctx context.Context, install *manage.Install) (string, error) {
-		return install.EnableLAN(ctx, lan)
+func (a *app) enableLAN(lan manage.LAN, renew bool) tea.Cmd {
+	return a.changeLAN("Menyiapkan akses jaringan rumah", "Akses jaringan rumah menyala", func(ctx context.Context, install *manage.Install) error {
+		_, err := install.EnableLAN(ctx, lan, renew)
+		return err
 	})
 }
 
 func (d *databasePage) lanKey(a *app, name string) tea.Cmd {
 	switch name {
 	case "esc":
-		d.mode, d.password = modeTables, ""
+		d.mode, d.show = modeTables, false
+	case "v":
+		d.show = !d.show
 	case "enter":
 		if a.install.LAN != nil {
 			return nil
@@ -347,22 +342,22 @@ func (d *databasePage) lanKey(a *app, name string) tea.Cmd {
 				return nil
 			}
 			lan.Port = port
-			return a.enableLAN(lan)
+			return a.enableLAN(lan, false)
 		})
 	case "g":
 		if a.install.LAN == nil {
 			return nil
 		}
 		a.confirm("Buat kata sandi baru?", "Kata sandi yang tersimpan di HeidiSQL tidak berlaku lagi.", "", func(a *app, _ string) tea.Cmd {
-			return a.enableLAN(*a.install.LAN)
+			return a.enableLAN(*a.install.LAN, true)
 		})
 	case "x":
 		if a.install.LAN == nil {
 			return nil
 		}
 		a.confirm("Matikan akses jaringan rumah?", "HeidiSQL langsung terputus. Website dan Panel tidak terpengaruh.", "", func(a *app, _ string) tea.Cmd {
-			return a.changeLAN("Mematikan akses", "Akses jaringan rumah dimatikan", func(ctx context.Context, install *manage.Install) (string, error) {
-				return "", install.DisableLAN(ctx)
+			return a.changeLAN("Mematikan akses", "Akses jaringan rumah dimatikan", func(ctx context.Context, install *manage.Install) error {
+				return install.DisableLAN(ctx)
 			})
 		})
 	}
@@ -397,7 +392,7 @@ func (d *databasePage) view(a *app) (string, string) {
 			rows = append(rows, []string{t.Name, t.Kind, count, t.Size})
 		}
 		return head + table([]column{{"Tabel", 0}, {"Jenis", 14}, {"Perkiraan baris", 16}, {"Ukuran", 11}}, rows, d.selected, a.width, a.bodyHeight()-3),
-			"Enter buka   e SQL   b cadangkan   p pulihkan   l akses rumah"
+			"Enter buka   e SQL   b cadangkan   p pulihkan   l login database"
 	case modeRows, modeResult:
 		title := "Hasil SQL"
 		keys := "← → kolom   Enter rincian   e SQL   Esc kembali"
@@ -458,46 +453,60 @@ func (d *databasePage) view(a *app) (string, string) {
 	return d.lanView(a)
 }
 
-func (d *databasePage) lanView(a *app) (string, string) {
-	out := []string{"  " + strong.Render("Akses dari jaringan rumah (HeidiSQL)"), ""}
-	lan := a.install.LAN
-	if !a.install.LocalDB {
-		return strings.Join(append(out, "  Database ini dipasang di tempat lain, jadi aksesnya diatur di server databasenya."), "\n"), "Esc kembali"
+func (d *databasePage) secret(password string) string {
+	switch {
+	case password == "":
+		return dim.Render("belum tersimpan; tekan g untuk membuat yang baru")
+	case d.show:
+		return accent.Render(password)
 	}
-	if lan == nil {
-		out = append(out, "  Sekarang database hanya bisa dibuka dari server ini.", "")
+	return "••••••••" + dim.Render("   v tampilkan")
+}
+
+// lanView menampilkan semua login database: akun aplikasi dan akun HeidiSQL.
+func (d *databasePage) lanView(a *app) (string, string) {
+	owner, lan := a.install.OwnerLogin(), a.install.LAN
+	out := []string{}
+	block := func(title string, lines ...[2]string) {
+		out = append(out, "  "+strong.Render(title))
+		for _, line := range lines {
+			out = append(out, "  "+dim.Render(fit(line[0], 16))+line[1])
+		}
+	}
+	remote := func(lan manage.LAN) string {
+		for _, home := range d.homes {
+			for _, network := range lan.Networks {
+				if network.Contains(home.Address) {
+					return home.Address.String()
+				}
+			}
+		}
+		return bad.Render("server tidak berada di " + manage.Networks(lan.Networks))
+	}
+	keys := "v tampilkan sandi   Esc kembali"
+	switch {
+	case !a.install.LocalDB:
+		out = append(out, "  "+strong.Render("Jaringan rumah"), "  Database ini dipasang di tempat lain, jadi aksesnya diatur di server databasenya.")
+	case lan == nil:
+		out = append(out, "  "+strong.Render("Jaringan rumah (HeidiSQL)")+dim.Render("   mati"))
 		if len(d.homes) == 0 {
 			out = append(out, bad.Render("  Server ini tidak terhubung ke jaringan rumah."))
 		}
 		for _, home := range d.homes {
-			out = append(out, fmt.Sprintf("  Jaringan terdeteksi   %s (server: %s, %s)", home.Network, home.Address, home.Interface))
+			out = append(out, fmt.Sprintf("  Terdeteksi %s (server: %s). Enter membuat akun khusus untuk jaringan itu.", home.Network, home.Address))
 		}
-		out = append(out, "", "  Setelah dinyalakan, komputer di jaringan itu bisa masuk dengan akun khusus.",
-			"  Akun itu bisa melihat dan mengubah isi tabel, tetapi bukan pemilik database.")
-		return strings.Join(out, "\n"), "Enter nyalakan   Esc kembali"
+		keys = "Enter nyalakan akses rumah   " + keys
+	default:
+		block("Jaringan rumah (HeidiSQL)",
+			[2]string{"Jenis jaringan", "PostgreSQL (TCP/IP), library libpq"}, [2]string{"Host", remote(*lan)}, [2]string{"Port", fmt.Sprint(lan.Port)},
+			[2]string{"Pengguna", lan.Role}, [2]string{"Kata sandi", d.secret(a.install.HomePassword())},
+			[2]string{"Database", owner.Database + accent.Render("   wajib diisi di kolom Databases")})
+		out = append(out, dim.Render("  Hanya dari "+manage.Networks(lan.Networks)+". Tidak dienkripsi; jangan teruskan portnya di router."))
+		keys = "g sandi baru   x matikan   " + keys
 	}
-	host := ""
-	for _, home := range d.homes {
-		for _, network := range lan.Networks {
-			if network.Contains(home.Address) {
-				host = home.Address.String()
-			}
-		}
-	}
-	if host == "" {
-		host = bad.Render("server tidak berada di " + manage.Networks(lan.Networks))
-	}
-	password := dim.Render("tidak disimpan; tekan g untuk membuat yang baru")
-	if d.password != "" {
-		password = accent.Render(d.password) + dim.Render("   hanya tampil sekali, simpan di HeidiSQL")
-	}
-	for _, line := range [][2]string{
-		{"Jenis jaringan", "PostgreSQL (TCP/IP)"}, {"Library", "libpq (PostgreSQL)"}, {"Host", host}, {"Pengguna", lan.Role},
-		{"Kata sandi", password}, {"Port", fmt.Sprint(lan.Port)}, {"Database", databaseName(a.install)},
-	} {
-		out = append(out, "  "+dim.Render(fit(line[0], 16))+line[1])
-	}
-	out = append(out, "", "  Hanya menerima komputer dari "+manage.Networks(lan.Networks)+".",
-		dim.Render("  Isi yang lewat jaringan rumah tidak dienkripsi. Jangan teruskan port ini di router."))
-	return strings.Join(out, "\n"), "g kata sandi baru   x matikan   Esc kembali"
+	out = append(out, "")
+	block("Akun aplikasi (pemilik database, dipakai API)",
+		[2]string{"Host", a.install.DatabaseHost() + dim.Render("   dari server ini")}, [2]string{"Pengguna", owner.User},
+		[2]string{"Kata sandi", d.secret(owner.Password)}, [2]string{"Database", owner.Database})
+	return strings.Join(out, "\n"), keys
 }

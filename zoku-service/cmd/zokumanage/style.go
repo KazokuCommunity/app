@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -120,3 +121,5 @@ func spark(values []float64, width int) string {
 }
 
 func move(selected, step, count int) int { return max(0, min(count-1, selected+step)) }
+
+func plural(count int, noun string) string { return strconv.Itoa(count) + " " + noun }

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -43,7 +44,13 @@ func run(cmd *exec.Cmd) ([]byte, error) {
 		return out.Bytes(), nil
 	}
 	lines := strings.Split(strings.TrimSpace(problem.String()), "\n")
-	if text := Clean(lines[len(lines)-1]); text != "" {
+	last := lines[len(lines)-1]
+	// Caddy menulis galat sebagai JSON; yang berguna hanya pesannya.
+	var entry struct{ Msg, Error string }
+	if json.Unmarshal([]byte(last), &entry) == nil && entry.Msg != "" {
+		last = strings.TrimSpace(entry.Msg + " " + entry.Error)
+	}
+	if text := Clean(last); text != "" {
 		return out.Bytes(), errors.New(text)
 	}
 	if errors.Is(err, exec.ErrNotFound) {
@@ -205,8 +212,9 @@ func (i *Install) Restore(ctx context.Context, name string) (safety string, err 
 	return safety, errors.Join(err, i.compose(context.WithoutCancel(ctx), nil, nil, "start", "api", "worker"))
 }
 
-// EnableLAN membuat akun, menyalakan penerus, dan mengembalikan kata sandi baru.
-func (i *Install) EnableLAN(ctx context.Context, lan LAN) (string, error) {
+// EnableLAN membuat akun, menyalakan penerus, dan mengembalikan kata sandinya.
+// Kata sandi yang tersimpan dipakai lagi, kecuali renew meminta yang baru.
+func (i *Install) EnableLAN(ctx context.Context, lan LAN, renew bool) (string, error) {
 	if !i.LocalDB {
 		return "", errors.New("database ini tidak dipasang oleh installer; atur aksesnya di server databasenya")
 	}
@@ -225,8 +233,15 @@ func (i *Install) EnableLAN(ctx context.Context, lan LAN) (string, error) {
 		return "", err
 	}
 	defer db.Close()
-	password, err := db.GrantHome(ctx, lan.Role)
-	if err != nil {
+	password := i.HomePassword()
+	if renew {
+		password = ""
+	}
+	if password, err = db.GrantHome(ctx, lan.Role, password); err != nil {
+		return "", err
+	}
+	saved := setEnv("", map[string]string{"LAN_PASSWORD": password})
+	if err = replaceFile(i.loginFile(), &saved); err != nil {
 		return "", err
 	}
 	if err = i.SaveLAN(lan); err != nil {
@@ -271,6 +286,7 @@ func (i *Install) DisableLAN(ctx context.Context) error {
 		return err
 	}
 	i.LAN = nil
+	_ = os.Remove(i.loginFile())
 	db, err := OpenDatabase(ctx, i.DatabaseURL, true)
 	if err != nil {
 		return fmt.Errorf("akses ditutup, tetapi akun %s belum dinonaktifkan: %w", role, err)

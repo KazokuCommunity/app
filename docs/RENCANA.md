@@ -82,6 +82,6 @@ Yang diterima dengan keputusan ini: checksum mendeteksi unduhan rusak, tetapi ti
 - Tahap 1: tabel `members`, `whitelist`, `server_access`, dan `notifications` masih ada di database. Trigger publikasi dari migrasi 004 tetap menulis ke `notifications`; tidak ada yang membacanya.
 - Tahap 1: kolom S3 tidak ada lagi. API dan worker wajib punya `ZOKU_STORAGE_DIR`, termasuk di lab lokal.
 - Perintah `zoku member`, `zoku whitelist`, dan `zokuservice sync-whitelist` sudah dihapus. Mod tidak lagi memeriksa whitelist.
-- Panel tidak bisa membuat admin pertama. `zokuservice bootstrap` dan `enroll-staff` tetap dijalankan di terminal server.
+- Panel tidak bisa membuat admin pertama. Admin pertama dibuat di terminal server lewat `zokuManage admin`; `zokuservice bootstrap` dan `enroll-staff` tetap ada.
 - Versi minimal dan regular harus bisa masuk server yang sama, jadi mod opsional harus mod sisi klien.
 - PC "8 GB" sering melaporkan sedikit di bawah atau di atas angka itu; ambang deteksi perlu toleransi.
