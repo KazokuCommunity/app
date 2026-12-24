@@ -1,9 +1,12 @@
 package release
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 type Installer struct {
@@ -38,6 +41,11 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 	}
 	var item Installer
 	e := s.DB.QueryRow(r.Context(), `SELECT r.target,a.id,r.version,a.size_bytes,a.sha256 FROM channels c JOIN releases r ON r.id=c.release_id JOIN artifacts a ON a.release_id=r.id WHERE r.target=$1 AND r.state='ready'`, target+"-x86_64").Scan(&item.Target, &item.ID, &item.Version, &item.Size, &item.Hash)
+	if errors.Is(e, pgx.ErrNoRows) {
+		// Belum ada rilis berarti tidak ada pembaruan, bukan galat.
+		w.WriteHeader(204)
+		return
+	}
 	if e != nil {
 		dbFail(w, e)
 		return

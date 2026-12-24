@@ -131,7 +131,7 @@ mod tests {
 
     #[cfg(debug_assertions)]
     #[test]
-    #[ignore = "requires JDK 21 and the locally built Kazoku Login JAR"]
+    #[ignore = "requires JDK 21 and the locally built zokuLoginSystem JAR"]
     fn local_install_repairs_core_and_preserves_extras() -> Result<()> {
         use std::sync::atomic::AtomicBool;
         crate::minecraft::java()?;
@@ -143,7 +143,7 @@ mod tests {
         fs::write(profile.join("tambahan/demo.jar"), b"demo")?;
         pack::install_local(&profile, &stop, true)?;
         let mods = profile.join("game/mods");
-        let core = mods.join("kazoku-login.jar");
+        let core = mods.join("zokuLoginSystem.jar");
         let original = fs::read(&core)?;
         assert!(original.starts_with(b"PK"));
         fs::write(&core, b"broken")?;

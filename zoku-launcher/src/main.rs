@@ -1,3 +1,6 @@
+// Tanpa ini Windows membuka jendela konsol di belakang launcher.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod account;
 mod check;
 mod crash;
@@ -45,6 +48,7 @@ enum Action {
     Page(Page),
     Status,
     Ram(u8),
+    Variant(prefs::Variant),
     Official,
     GameFolder,
     Next,
@@ -114,6 +118,8 @@ struct Launcher {
     ram: u8,
     ram_max: u8,
     memory_gb: Option<u64>,
+    variant: prefs::Variant,
+    recommended: prefs::Variant,
     java_args: String,
     typing_args: bool,
     prefs_path: Option<PathBuf>,
@@ -161,6 +167,7 @@ fn run(
     game: Option<Game>,
     stop: Arc<AtomicBool>,
     ram: u8,
+    variant: prefs::Variant,
     java_args: &[String],
     tx: &mpsc::Sender<Update>,
 ) -> Result<Update> {
@@ -257,11 +264,11 @@ fn run(
     }
     let install = || match &session {
         Session::Account(client) | Session::Player(client) => {
-            pack::install_profile(&root, client, &stop, &report, custom)
+            pack::install_profile(&root, client, &stop, &report, custom, variant)
         }
         #[cfg(debug_assertions)]
         Session::Local => {
-            report("Memasang mod Kazoku Login dari build lokal…".into());
+            report("Memasang zokuLoginSystem dari build lokal…".into());
             pack::install_local(&root, &stop, custom)?;
             Ok("uji lokal".into())
         }
@@ -418,6 +425,15 @@ impl Launcher {
                     self.save_prefs();
                 }
             }
+            Action::Variant(variant) => {
+                if self.variant != variant {
+                    self.variant = variant;
+                    // Tombol utama kembali ke UNDUH sampai varian ini terpasang.
+                    self.instance_ready = false;
+                    self.modpack_check = Lookup::Idle;
+                    self.save_prefs();
+                }
+            }
             Action::Official => {
                 self.selected = 0;
                 self.instance_ready = false;
@@ -483,12 +499,15 @@ impl Launcher {
                     (self.session.clone(), self.game.clone(), self.stop.clone());
                 let selected = self.selected;
                 let ram = self.ram;
+                let variant = self.variant;
                 std::thread::spawn(move || {
-                    let result = run(action, selected, client, game, stop, ram, &java_args, &tx)
-                        .unwrap_or_else(|e| match e.downcast::<crash::Crashed>() {
-                            Ok(crash::Crashed(found)) => Update::Crashed(Box::new(found)),
-                            Err(e) => Update::Failed(e.to_string()),
-                        });
+                    let result = run(
+                        action, selected, client, game, stop, ram, variant, &java_args, &tx,
+                    )
+                    .unwrap_or_else(|e| match e.downcast::<crash::Crashed>() {
+                        Ok(crash::Crashed(found)) => Update::Crashed(Box::new(found)),
+                        Err(e) => Update::Failed(e.to_string()),
+                    });
                     let _ = tx.send(result);
                 });
                 self.follow(action, selected, rx, cx);
@@ -752,6 +771,8 @@ impl Launcher {
         let Some(path) = &self.prefs_path else { return };
         let prefs = prefs::Prefs {
             ram: Some(self.ram),
+            // Selama sama dengan saran, pilihan ikut berubah bila RAM ditambah.
+            variant: (self.variant != self.recommended).then_some(self.variant),
             java_args: self.java_args.clone(),
             // Akun Microsoft tidak disimpan; nama offline lama ikut dilupakan.
             offline_name: self
@@ -794,10 +815,11 @@ impl Launcher {
     fn check_modpack(&mut self, cx: &mut Context<Self>) {
         self.modpack_check = Lookup::Busy;
         let installed = self.installed.clone();
+        let variant = self.variant;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { check::modpack(installed) })
+                .spawn(async move { check::modpack(installed, variant) })
                 .await;
             let _ = this.update(cx, |ui, cx| {
                 ui.modpack_check =
@@ -893,6 +915,8 @@ fn main() {
                             discord: None,
                             ram: saved.ram.unwrap_or(4).clamp(2, ram_max),
                             ram_max,
+                            variant: saved.variant.unwrap_or(prefs::recommended(memory)),
+                            recommended: prefs::recommended(memory),
                             memory_gb: memory.map(|bytes| bytes.div_ceil(1 << 30)),
                             java_args: saved.java_args,
                             typing_args: false,
@@ -968,6 +992,7 @@ mod tests {
                 None,
                 Arc::new(AtomicBool::new(false)),
                 4,
+                prefs::Variant::Regular,
                 &[],
                 &tx,
             );

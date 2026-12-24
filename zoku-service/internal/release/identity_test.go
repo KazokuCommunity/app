@@ -37,7 +37,7 @@ func TestIdentity(t *testing.T) {
 	exec := func(query string, args ...any) { t.Helper(); _, e := db.Exec(ctx, query, args...); must(e) }
 	exec("CREATE SCHEMA " + schema)
 	defer exec("DROP SCHEMA " + schema + " CASCADE")
-	for _, f := range []string{"001_foundation", "002_identity", "003_game", "004_community", "005_native_accounts", "006_account_email", "007_account_management", "008_zip_pack_uploads", "009_account_login_email", "010_drop_signatures", "011_launcher_settings"} {
+	for _, f := range []string{"001_foundation", "002_identity", "003_game", "004_community", "005_native_accounts", "006_account_email", "007_account_management", "008_zip_pack_uploads", "009_account_login_email", "010_drop_signatures", "011_launcher_settings", "012_pack_variants", "013_game_players"} {
 		sql, e := os.ReadFile("../../db/migrations/" + f + ".sql")
 		must(e)
 		exec(strings.Split(string(sql), "-- +goose Down")[0])
@@ -299,6 +299,9 @@ func TestIdentity(t *testing.T) {
 	call(user, "GET", "/api/v1/me", "", "", 401)
 	exec("UPDATE web_sessions SET authenticated_at=now()-interval '10 minutes'")
 	setRoles(playerID, `["admin"]`, etag(3), 403)
+	if old := call(admin, "POST", staff+"accounts", `{"action":"invite","reason":"uji"}`, "", 403); !strings.Contains(old.Body.String(), "reauth_required") {
+		t.Fatal("Panel harus tahu bahwa admin perlu masuk ulang: " + old.Body.String())
+	}
 
 	s.requireLoginEmail = true
 	login(web, "player", "", 503)
@@ -421,7 +424,14 @@ func TestIdentity(t *testing.T) {
 	call(next, "POST", "/auth/login-email", nextCode, "", 303)
 
 	admin = bearer(adminID)
-	exerciseLauncherRelease(t, s, admin.bearer)
+	exerciseLauncherRelease(t, s, "9.0.0", func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+admin.bearer) })
+	exerciseLauncherRelease(t, s, "9.1.0", func(r *http.Request) {
+		r.Host = strings.TrimPrefix(panel, "http://")
+		r.AddCookie(&http.Cookie{Name: sessionName, Value: panelAdmin.token})
+		r.Header.Set("Origin", panel)
+		r.Header.Set("X-CSRF-Token", panelAdmin.csrf)
+	})
+	exercisePlayers(t, s, admin.bearer)
 	accounts := staff + "accounts"
 	result := call(admin, "GET", accounts+"?q="+email, "", "", 200)
 	if !strings.Contains(result.Body.String(), emailID) || strings.Contains(result.Body.String(), "password_hash") {

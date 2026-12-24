@@ -19,7 +19,7 @@ bin=$PWD/ops/build/bin
 export XDG_CONFIG_HOME=$PWD/ops/build/config
 case "${1:-}" in
   launcher)
-    export MICROSOFT_CLIENT_ID ZOKU_MINECRAFT_HOME ZOKU_GAME_LOGIN
+    export MICROSOFT_CLIENT_ID ZOKU_MINECRAFT_HOME
     exec ./zoku-launcher/target/debug/zoku-launcher ;;
   migrate)
     export DATABASE_URL

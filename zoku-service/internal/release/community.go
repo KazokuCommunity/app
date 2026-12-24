@@ -72,24 +72,8 @@ func (s *Service) changelogs(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) operations(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var p principal
-	var status int
-	if auth := r.Header.Get("Authorization"); auth != "" {
-		p, status = s.bearer(ctx, auth)
-	} else {
-		app, ok := siteFor(r)
-		if !ok || !app.panel {
-			fail(w, 403)
-			return
-		}
-		p, status = s.browser(r, app)
-	}
-	if status != 0 {
-		fail(w, status)
-		return
-	}
-	if !p.canPanel() {
-		fail(w, 403)
+	p, ok := s.staffRequest(w, r)
+	if !ok {
 		return
 	}
 	if r.Method != "POST" {
@@ -219,7 +203,7 @@ func (s *Service) operations(w http.ResponseWriter, r *http.Request) {
 				fail(w, 409)
 				return
 			}
-			exec("UPDATE packs SET stable=false WHERE stable")
+			exec("UPDATE packs SET stable=false WHERE stable AND variant=$1", target)
 			exec("UPDATE packs SET stable=true WHERE id=$1", in.ID)
 		} else {
 			exec("UPDATE channels SET release_id=$1,revision=revision+1 WHERE target=$2 AND EXISTS(SELECT FROM releases WHERE id=$1 AND state='ready')", in.ID, target)

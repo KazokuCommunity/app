@@ -15,27 +15,12 @@ import (
 
 func (s *Service) manage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var p principal
-	var code int
-	if auth := r.Header.Get("Authorization"); auth != "" {
-		p, code = s.bearer(ctx, auth)
-	} else {
-		app, ok := siteFor(r)
-		if !ok || !app.panel {
-			fail(w, 403)
-			return
-		}
-		p, code = s.browser(r, app)
-	}
-	if code != 0 {
-		fail(w, code)
+	p, ok := s.staffRequest(w, r)
+	if !ok {
 		return
 	}
+	code := 0
 	resource := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/v1/staff/"), "/")[0]
-	if !p.canPanel() {
-		fail(w, 403)
-		return
-	}
 	id := r.PathValue("id")
 	if id != "" && !validID(id) {
 		fail(w, 400)
@@ -46,7 +31,7 @@ func (s *Service) manage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if resource == "accounts" && time.Since(*p.AuthTime) > 5*time.Minute {
-		fail(w, 403)
+		failCode(w, 403, "reauth_required")
 		return
 	}
 	key := r.Header.Get("Idempotency-Key")

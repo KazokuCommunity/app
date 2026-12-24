@@ -1,7 +1,8 @@
 import { defineConfig } from 'vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 
-const api = { target: 'http://127.0.0.1:8080', changeOrigin: false }
+declare const process: { env: Record<string, string | undefined> }
+const api = { target: process.env.ZOKU_DEV_API_ORIGIN ?? 'http://127.0.0.1:8080', changeOrigin: false }
 
 export default defineConfig({
   plugins: [svelte()],

@@ -1,7 +1,7 @@
-const releases = document.querySelector<HTMLElement>('#rilis')!
-const modpack = document.querySelector<HTMLElement>('#modpack')!
-const account = document.querySelector<HTMLElement>('#account')!
-const server = document.querySelector<HTMLElement>('#server')!
+const find = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
+const releases = find('#rilis')
+const account = find('#account')
+const server = find('#server')
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text: string) {
   const node = document.createElement(tag)
@@ -37,60 +37,81 @@ type Installer = {
   notes?: string
   experimental?: boolean
 }
+const platforms: Record<string, string> = { 'windows-x86_64': 'Windows', 'linux-x86_64': 'Linux' }
+const megabytes = (size: number) => (size / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' MB'
+
+function checksum(value: string) {
+  const box = element('details', '')
+  box.className = 'sum'
+  box.append(element('summary', 'Periksa SHA-256'), element('code', value))
+  return box
+}
+function download(label: string, href: string) {
+  const link = element('a', label)
+  link.className = 'button'
+  link.href = href
+  return link
+}
+
+/** Tombol utama langsung mengunduh installer yang cocok dengan komputer pengunjung. */
+function featureInstaller(files: Installer[]) {
+  const agent = navigator.userAgent
+  const target = /Windows/.test(agent) ? 'windows-x86_64' : /Linux/.test(agent) && !/Android/.test(agent) ? 'linux-x86_64' : ''
+  const file = files.find(item => item.target === target)
+  if (!file) return
+  const button = find<HTMLAnchorElement>('#utama-unduh')
+  button.textContent = 'Unduh untuk ' + platforms[target]
+  button.href = '/api/v1/public/downloads/' + encodeURIComponent(file.artifact_id)
+  find('#utama-info').textContent = 'ZokuLauncher ' + file.version + ', ' + megabytes(file.size_bytes)
+}
 
 async function loadReleases() {
   releases.replaceChildren(element('p', 'Memeriksa installer…'))
   try {
     const result = await read<{data: Installer[]}>('/api/v1/public/launcher-releases?channel=stable')
-    if (!result || result.data.length === 0) {
-      releases.replaceChildren(element('h3', 'Menunggu rilis perdana'),
-        element('p', 'Installer Windows dan Linux 64-bit akan tersedia di sini setelah dirilis.'))
+    const files = (result?.data ?? []).filter(file => platforms[file.target] && file.artifact_id && file.version
+      && file.size_bytes > 0 && /^[a-f0-9]{64}$/i.test(file.sha256))
+      .sort((a, b) => b.target.localeCompare(a.target))
+    if (!files.length) {
+      releases.replaceChildren(element('p', 'Installer belum dirilis. Sementara ini, modpack bisa dipakai dengan launcher lain.'))
       return
     }
-    const list = document.createDocumentFragment()
-    for (const file of result.data) {
-      const platform = file.target === 'windows-x86_64' ? 'Windows 64-bit'
-        : file.target === 'linux-x86_64' ? 'Linux 64-bit' : null
-      if (!platform || !file.artifact_id || !file.version || !(file.size_bytes > 0) || !/^[a-f0-9]{64}$/i.test(file.sha256)) continue
-      if (file.experimental) list.append(element('h3', 'Rilis percobaan lokal'))
-      const link = element('a', (file.experimental ? 'Unduh berkas uji · ' : 'Unduh untuk ') + platform)
-      link.className = 'button'
-      link.href = '/api/v1/public/downloads/' + encodeURIComponent(file.artifact_id)
-      list.append(link, element('p', 'Versi ' + file.version + ' · ' + (file.size_bytes / 1e6).toFixed(1) + ' MB'))
-      if (file.notes) list.append(element('p', file.notes))
-      const hash = element('details', '')
-      hash.append(element('summary', 'Periksa SHA-256'), element('code', file.sha256))
-      list.append(hash)
-    }
-    if (!list.childElementCount) throw new Error('Invalid release')
-    releases.replaceChildren(list)
+    featureInstaller(files)
+    releases.replaceChildren(...files.map(file => {
+      const row = element('article', '')
+      row.className = 'file'
+      const info = element('p', 'Versi ' + file.version + ', ' + megabytes(file.size_bytes) + (file.experimental ? ' (uji lokal)' : ''))
+      info.className = 'quiet'
+      row.append(element('h3', platforms[file.target] + ' 64-bit'), info,
+        download('Unduh', '/api/v1/public/downloads/' + encodeURIComponent(file.artifact_id)), checksum(file.sha256))
+      return row
+    }))
   } catch {
-    releases.replaceChildren(element('p', 'Daftar unduhan belum bisa dimuat.'), action('Coba lagi', loadReleases))
+    releases.replaceChildren(element('p', 'Daftar installer gagal dimuat. Periksa koneksi Anda.'), action('Muat lagi', loadReleases))
   }
 }
 
-type Modpack = { version: string, size_bytes: number, sha256: string, minecraft: string, neoforge: string }
+type Modpack = { variant: string, version: string, size_bytes: number, sha256: string, minecraft: string, neoforge: string }
 
-async function loadModpack() {
-  modpack.replaceChildren(element('p', 'Memeriksa modpack…'))
+async function loadModpacks() {
+  const cards = document.querySelectorAll<HTMLElement>('.pack')
+  const fill = (card: HTMLElement, ...nodes: Node[]) => card.querySelector('.slot')!.replaceChildren(...nodes)
   try {
-    const result = await read<{data: Modpack}>('/api/v1/public/modpack')
-    if (!result) {
-      modpack.replaceChildren(element('p', 'Modpack belum diterbitkan.'))
-      return
+    const packs = (await read<{data: Modpack[]}>('/api/v1/public/modpacks'))?.data ?? []
+    for (const card of cards) {
+      const pack = packs.find(item => item.variant === card.dataset.variant)
+      if (!pack) {
+        fill(card, element('p', 'Belum diterbitkan.'))
+        continue
+      }
+      fill(card, download('Unduh ZIP', '/api/v1/public/modpack/download?variant=' + pack.variant),
+        element('p', 'Versi ' + pack.version + ', ' + megabytes(pack.size_bytes)), checksum(pack.sha256))
     }
-    const pack = result.data
-    const link = element('a', 'Unduh Modpack (ZIP)')
-    link.className = 'button'
-    link.href = '/api/v1/public/modpack/download'
-    const hash = element('details', '')
-    hash.append(element('summary', 'Periksa SHA-256'), element('code', pack.sha256))
-    modpack.replaceChildren(link,
-      element('p', 'Versi ' + pack.version + ' · ' + (pack.size_bytes / 1e6).toFixed(1) + ' MB'),
-      element('p', 'Tanpa launcher: pasang Minecraft ' + pack.minecraft + ' dan NeoForge ' + pack.neoforge + ', lalu ekstrak folder mods dan config ke folder game.'),
-      hash)
+    const manual = find('#manual')
+    manual.hidden = !packs.length
+    if (packs[0]) manual.textContent = 'ZIP hanya diperlukan tanpa ZokuLauncher. Pakai Minecraft ' + packs[0].minecraft + ' dan NeoForge ' + packs[0].neoforge + '.'
   } catch {
-    modpack.replaceChildren(element('p', 'Modpack belum bisa dimuat.'), action('Coba lagi', loadModpack))
+    for (const card of cards) fill(card, element('p', 'Modpack gagal dimuat.'), action('Muat lagi', loadModpacks))
   }
 }
 
@@ -152,15 +173,22 @@ async function loadAccount() {
   }
 }
 
+type Status = { status: string, maintenance_message?: string, players?: {online: number, max: number} | null, discord_invite?: string }
+
 async function loadServer() {
+  const text = server.lastElementChild!
   try {
-    const result = await read<{data: {status: string, maintenance_message?: string}}>('/api/v1/public/servers/kazoku')
-    if (!result) return
-    const { status, maintenance_message } = result.data
-    const labels: Record<string, string> = {online: 'Server aktif', offline: 'Server tidak aktif', maintenance: 'Pemeliharaan server'}
-    server.textContent = [labels[status] ?? 'Status server belum tersedia', maintenance_message].filter(Boolean).join(' · ')
+    const status = (await read<{data: Status}>('/api/v1/public/servers/kazoku'))?.data
+    const labels: Record<string, string> = { online: 'Server menyala', offline: 'Server sedang mati', maintenance: 'Server dalam pemeliharaan' }
+    server.dataset.state = status?.status ?? ''
+    text.textContent = [labels[status?.status ?? ''] ?? 'Status server belum tersedia',
+      status?.maintenance_message || (status?.players ? status.players.online + ' dari ' + status.players.max + ' pemain' : '')].filter(Boolean).join(', ')
+    const invite = status?.discord_invite ?? ''
+    const discord = find<HTMLAnchorElement>('#discord')
+    discord.hidden = !/^https:\/\/discord\.(gg|com)\//.test(invite)
+    if (!discord.hidden) discord.href = invite
   } catch {
-    server.replaceChildren(action('Periksa status server lagi', loadServer))
+    text.textContent = 'Status server belum tersedia'
   }
 }
 
@@ -170,7 +198,7 @@ document.querySelector('#akses-akun')!.addEventListener('toggle', event => {
   if ((event as ToggleEvent).newState === 'open') loadAccount()
 })
 loadReleases()
-loadModpack()
+loadModpacks()
 loadServer()
 
 if (authIssue) document.querySelector<HTMLElement>('#akses-akun')!.showPopover()

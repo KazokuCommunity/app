@@ -43,7 +43,8 @@ compose() (
   local -a args=(--project-name zoku-install --env-file "$config/compose.env" -f "$root/ops/staging/compose.yaml")
   if [[ -f $config/postgres.env ]]; then args+=(-f "$root/ops/staging/postgres.yaml"); fi
   if [[ -f $config/tls.override.yaml ]]; then args+=(-f "$config/tls.override.yaml"); fi
-  unset SERVICE_UID SERVICE_GID WEB_HOST PANEL_HOST API_HOST ZOKU_STORAGE_HOST_DIR MIGRATOR_ENV API_ENV WORKER_ENV CADDY_CONFIG ZOKU_TLS_DIR ZOKU_DB_ENV
+  if [[ -f $config/lan.env && -f $root/ops/staging/lan.yaml ]]; then args+=(-f "$root/ops/staging/lan.yaml"); fi
+  unset SERVICE_UID SERVICE_GID WEB_HOST PANEL_HOST API_HOST ZOKU_STORAGE_HOST_DIR MIGRATOR_ENV API_ENV WORKER_ENV CADDY_CONFIG ZOKU_TLS_DIR ZOKU_DB_ENV ZOKU_LAN_ENV
   docker compose "${args[@]}" "$@"
 )
 
@@ -78,7 +79,20 @@ start_services() {
   else
     wait_api || return 1
   fi
-  compose "$root" up -d --force-recreate edge && container_ready "$root" edge
+  compose "$root" up -d --force-recreate edge && container_ready "$root" edge || return 1
+  # Akses HeidiSQL tidak boleh menggagalkan update layanan utama.
+  if [[ -f $config/lan.env && -f $root/ops/staging/lan.yaml ]]; then
+    compose "$root" up -d --no-deps --force-recreate db-lan ||
+      printf 'Akses database dari jaringan rumah gagal dinyalakan. Periksa lewat zokuManage.\n' >&2
+  fi
+}
+
+if (( EUID == 0 )); then command_dir=/usr/local/bin; else command_dir=$HOME/.local/bin; fi
+install_command() {
+  local tool=$1/ops/build/bin/zokumanage
+  [[ -x $tool ]] && (( service )) || return 0
+  ZOKU_INSTALL_CONFIG_DIR="$config" "$tool" install-command "$command_dir" ||
+    printf 'Perintah zokuManage belum terpasang di %s.\n' "$command_dir" >&2
 }
 
 configure_smtp() (
@@ -160,6 +174,9 @@ if [[ $mode == uninstall ]]; then
   [[ $confirm == 0 || $old == "$approved" ]] || die 'Paket aktif berubah. Jalankan ulang uninstall.'
   managed_package "$old" || die 'Paket aktif berubah. Jalankan ulang uninstall.'
   compose "$old" down --remove-orphans
+  for name in zokuManage zokumanage; do
+    if grep -qs '^# Dibuat installer Zoku$' "$command_dir/$name"; then rm -- "$command_dir/$name"; fi
+  done
   rm -r -- "$old"
   printf 'Paket dihapus. Konfigurasi dan data tersimpan di %s.\n' "$config"
   exit 0
@@ -206,6 +223,7 @@ if ! start_services "$target"; then
 fi
 mv -f -- "$pointer" "$config/install-root"
 pointer=
+install_command "$target"
 if (( previous )); then
   rm -r -- "$old"
 fi

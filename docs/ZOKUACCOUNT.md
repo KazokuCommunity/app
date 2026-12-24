@@ -23,7 +23,7 @@ sh ops/local.sh bootstrap nama-staf
 sh ops/local.sh enroll-staff nama-staf
 ~~~
 
-Tambahkan secret yang ditampilkan ke aplikasi autentikator sebagai TOTP enam digit dengan periode 30 detik. Setelah admin pertama dapat masuk, gunakan tab **ZokuAccount** untuk menyiapkan MFA staf berikutnya. Perintah lokal tetap tersedia untuk bootstrap dan pemulihan faktor yang hilang oleh operator. Menjalankan ulang `enroll-staff` mengganti secret dan mencabut sesi panel serta CLI yang aktif. Lindungi keluaran terminal dan cadangan database karena keduanya dapat memuat secret autentikator.
+Tambahkan secret yang ditampilkan ke aplikasi autentikator sebagai TOTP enam digit dengan periode 30 detik. Setelah admin pertama dapat masuk, gunakan halaman **Akun admin** untuk menyiapkan MFA staf berikutnya. Perintah lokal tetap tersedia untuk bootstrap dan pemulihan faktor yang hilang oleh operator. Menjalankan ulang `enroll-staff` mengganti secret dan mencabut sesi panel serta CLI yang aktif. Lindungi keluaran terminal dan cadangan database karena keduanya dapat memuat secret autentikator.
 
 Khusus lab lokal, atur `ZOKU_LOCAL_PANEL_PASSWORD_ONLY=1` pada proses ZokuService dan gunakan `ZOKU_ENV=local` serta origin ZokuPanel HTTP loopback. Setelah `bootstrap`, akun staf bisa masuk ke panel dengan nama pengguna dan kata sandi saja. Opsi tersebut diabaikan di staging.
 
@@ -31,7 +31,7 @@ Untuk CLI, jalankan `sh ops/local.sh cli auth login` dan ikuti kode perangkat. F
 
 ## Manajemen di ZokuPanel
 
-Terapkan migrasi 007 sebelum menggunakan tab **ZokuAccount**. Cari akun berdasarkan nama, username, email lengkap, atau ID. Pilih **Admin** atau **User** pada bagian **Peran akun**. Akun baru mendapat akses User. Akun lama yang hanya memiliki peran moderator, operator, atau release mendapat akses User sampai admin menetapkan peran baru.
+Terapkan migrasi 007 sebelum menggunakan halaman **Akun admin**. Cari akun berdasarkan nama, username, email lengkap, atau ID. Pilih **Admin** atau **User** pada bagian **Peran akun**. Akun baru mendapat akses User. Akun lama yang hanya memiliki peran moderator, operator, atau release mendapat akses User sampai admin menetapkan peran baru.
 
 - Undang akun melalui email. Penerima mengatur kata sandinya sendiri saat membuka tautan. Jika perlu, kirim ulang dari detail akun.
 - Ubah nama tampilan, aktifkan atau nonaktifkan akun, atur peran, dan kelola Support dari akun yang dipilih. Menonaktifkan akun mencabut sesi. Admin aktif terakhir yang masih bisa masuk ke panel dilindungi.

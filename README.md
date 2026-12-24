@@ -4,9 +4,11 @@
 
 ## Alur utama
 
-1. Staf masuk **ZokuPanel**, buka **Modpack**, lalu unggah satu ZIP. Setelah worker selesai memeriksa arsip, versi langsung aktif. Kelola akun di **Manajemen User**.
-2. Pemain membuka **ZokuWebsite** tanpa login, lalu mengunduh installer ZokuLauncher atau ZIP modpack.
+1. Admin masuk **ZokuPanel**, buka **Modpack**, lalu unggah ZIP Minimal atau Regular. Setelah lolos pemeriksaan, versi langsung aktif. Pemain, rilis launcher, dan server juga diatur di sana.
+2. Pemain membuka **ZokuWebsite** tanpa login, lalu mengunduh installer ZokuLauncher (bisa memilih folder) atau ZIP modpack.
 3. Pemain membuka **ZokuLauncher**, masuk dengan Microsoft atau mengisi nama offline, klik **Unduh Instance**, lalu **Main Sekarang**.
+
+4. Saat pertama masuk server, pemain membuat password untuk menjaga namanya. Lihat [zokuLoginSystem](docs/ZOKU-LOGIN-SYSTEM.md).
 
 Lihat [format ZIP dan cara menyiapkan alur](docs/ALUR-UTAMA.md).
 
@@ -21,10 +23,10 @@ apk add bash curl
 ~~~
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.2.0/install.sh | bash
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.0/install.sh | bash
 ~~~
 
-Setelah selesai, installer mencetak perintah untuk membuat admin pertama. Ikuti [panduan server](docs/SETUP-SERVER-LOKAL.md) untuk pertanyaan installer, admin, cadangan, update, dan penerbitan launcher.
+Installer menampilkan layar bertahap: pemeriksaan server, domain, username dan nama database PostgreSQL, email, lalu ringkasan sebelum memasang. Setelah selesai, menunya membantu membuat admin pertama. Ketik `zokuManage` di server untuk melihat layanan, log, port, sumber daya, dan database, atau membuka database ke HeidiSQL di jaringan rumah. Ikuti [panduan server](docs/SETUP-SERVER-LOKAL.md) untuk cadangan, update, dan penerbitan launcher.
 
 ## Mulai di Windows
 

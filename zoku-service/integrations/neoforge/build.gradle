@@ -2,7 +2,7 @@ plugins {
     id 'java-library'
     id 'net.neoforged.moddev' version '2.0.150'
 }
-version = '0.0.2'
+version = '1.0.0'
 group = 'id.kazoku'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 neoForge {
@@ -11,7 +11,7 @@ neoForge {
         disableRecompilation = true
     }
     mods {
-        kazokulogin { sourceSet sourceSets.main }
+        zokuloginsystem { sourceSet sourceSets.main }
     }
 }
 repositories { mavenCentral() }
@@ -23,20 +23,13 @@ dependencies {
     }
 }
 
-// Local operator tool. Run on the stopped server from a private terminal.
-tasks.register('operatorLibs', Copy) {
-    from configurations.runtimeClasspath
-    include 'bcprov-*.jar', 'gson-*.jar'
-    into layout.buildDirectory.dir('operator')
-}
-
-tasks.register('accountsCheck', JavaExec) {
+tasks.register('loginCheck', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'id.kazoku.AccountsCheck'
+    mainClass = 'id.kazoku.LoginCheck'
 }
-// AccountsCheck is a JavaExec smoke test, not a JUnit class.
+// LoginCheck memakai JavaExec, bukan JUnit.
 tasks.named('test') {
-    dependsOn tasks.named('accountsCheck')
+    dependsOn tasks.named('loginCheck')
     failOnNoDiscoveredTests = false
 }

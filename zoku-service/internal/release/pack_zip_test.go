@@ -43,20 +43,21 @@ func exerciseZipPublication(t *testing.T, s *Service, panel, session, csrf strin
 	s.files = files
 	defer func() { s.files = nil; files.Close() }()
 	h := s.Handler()
-	upload := func(version string, payload []byte) {
+	send := func(query string, payload []byte, want int) {
 		t.Helper()
-		req := httptest.NewRequest("POST", panel+"/api/v1/staff/modpack-zips?version="+version, bytes.NewReader(payload))
+		req := httptest.NewRequest("POST", panel+"/api/v1/staff/modpack-zips?"+query, bytes.NewReader(payload))
 		req.Header.Set("Origin", panel)
 		req.Header.Set("Content-Type", "application/zip")
 		req.Header.Set("X-CSRF-Token", csrf)
 		req.AddCookie(&http.Cookie{Name: sessionName, Value: session})
 		out := httptest.NewRecorder()
 		h.ServeHTTP(out, req)
-		if out.Code != 202 {
-			t.Fatalf("upload %s: %d %s", version, out.Code, out.Body.String())
+		if out.Code != want {
+			t.Fatalf("upload %s: %d, ingin %d: %s", query, out.Code, want, out.Body.String())
 		}
 		s.WorkZipPack(ctx)
 	}
+	upload := func(version string, payload []byte) { t.Helper(); send("version="+version, payload, 202) }
 	upload(versionOK, makePackZIP(t, "mods/core.jar", "config/options.toml"))
 	upload(versionBad, makePackZIP(t, "wrong-root/core.jar"))
 	var id, version string
@@ -126,6 +127,50 @@ func exerciseZipPublication(t *testing.T, s *Service, panel, session, csrf strin
 	if err != nil || response.StatusCode != 200 || n != published.Archive.Size ||
 		hex.EncodeToString(hash.Sum(nil)) != published.Archive.SHA {
 		t.Fatalf("ZIP yang diunduh tidak cocok. HTTP %d, byte %d, galat %v", response.StatusCode, n, err)
+	}
+	// Varian minimal boleh memakai nomor versi yang sama dan tidak menggeser regular.
+	if got := download("/api/v1/servers/kazoku/active-release?variant=minimal", ""); got.Code != 404 {
+		t.Fatalf("minimal belum diterbitkan: %d", got.Code)
+	}
+	send("variant=raksasa&version="+versionOK, makePackZIP(t, "mods/core.jar"), 422)
+	send("variant=minimal&version="+versionOK, makePackZIP(t, "mods/inti.jar"), 202)
+	send("variant=minimal&version="+versionOK, makePackZIP(t, "mods/inti.jar"), 409)
+	active := func(variant string) string {
+		t.Helper()
+		var item struct {
+			Data struct {
+				ID      string `json:"release_id"`
+				Variant string
+			}
+		}
+		got := download("/api/v1/servers/kazoku/active-release?variant="+variant, "")
+		if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &item) != nil || item.Data.Variant != variant {
+			t.Fatalf("rilis aktif %s: %d %s", variant, got.Code, got.Body.String())
+		}
+		return item.Data.ID
+	}
+	minimal := active("minimal")
+	if active("regular") != id || minimal == id {
+		t.Fatal("menerbitkan minimal mengganti regular")
+	}
+	for _, each := range []string{id, minimal} {
+		if got := download("/api/v1/releases/"+each+"/manifest", ""); got.Code != 200 {
+			t.Fatalf("manifest %s: %d", each, got.Code)
+		}
+	}
+	if got := download("/api/v1/servers/kazoku/active-release?variant=raksasa", ""); got.Code != 400 {
+		t.Fatalf("varian asing: %d", got.Code)
+	}
+	var offered struct {
+		Data []struct{ Variant, Version string }
+	}
+	if got := download("/api/v1/public/modpacks", ""); got.Code != 200 ||
+		json.Unmarshal(got.Body.Bytes(), &offered) != nil || len(offered.Data) != 2 ||
+		offered.Data[0].Variant != "minimal" || offered.Data[1].Variant != "regular" {
+		t.Fatalf("daftar modpack: %d %s", got.Code, got.Body.String())
+	}
+	if got := download("/api/v1/public/modpack/download?variant=minimal", ""); got.Header().Get("Content-Disposition") != `attachment; filename="Zoku-Modpack-minimal-`+versionOK+`.zip"` {
+		t.Fatalf("nama ZIP minimal: %q", got.Header().Get("Content-Disposition"))
 	}
 	var status string
 	if err = s.DB.QueryRow(ctx, "SELECT state FROM zip_pack_uploads WHERE version=$1", versionBad).Scan(&status); err != nil || status != "failed" {

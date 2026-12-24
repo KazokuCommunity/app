@@ -40,11 +40,11 @@ Dokumen ini mengalahkan `PLAN.md`, `BELUM-TERSEDIA.md`, dan dokumen fase jika is
 | 1 | Pangkas: Discord, Anggota + whitelist, S3, profil kustom | Selesai di kode; backend diuji di instalasi lokal Alpine (WSL), belum di server sungguhan |
 | 2 | Launcher dan unduhan modpack tanpa login, tombol unduh modpack di website, Support dimatikan | Selesai di kode; backend diuji di instalasi lokal Alpine (WSL), belum di server sungguhan |
 | 3 | Pemasangan otomatis Minecraft, NeoForge, dan Java | Selesai di kode; pemasangan asli lulus di Windows, game belum dijalankan, belum dikompilasi untuk Linux |
-| 4 | Dua versi modpack dan rekomendasi RAM | Belum |
-| 5 | zokuLoginSystem, daftar pemain dan reset password di Panel | Belum |
-| 6 | Fitur CLI ke Panel, tata letak Panel, perbaikan bug, tema gelap website dan panel | Belum |
-| 7 | Staging di `zokuy.net` dan uji sampai masuk server Minecraft nyata | Belum |
-| 8 | Installer bertanda tangan, cadangan, monitoring, CI, rilis | Belum |
+| 4 | Dua versi modpack dan rekomendasi RAM | Selesai di kode; ganti varian diuji launcher ke layanan lokal |
+| 5 | zokuLoginSystem, daftar pemain dan reset password di Panel | Selesai; diuji di server dan game NeoForge nyata pada satu komputer |
+| 6 | Fitur CLI ke Panel, tata letak Panel, perbaikan bug, tema gelap website dan panel | Selesai; diuji di browser |
+| 7 | Staging di `zokuy.net` dan uji sampai masuk server Minecraft nyata | Sebagian: alur lengkap lulus di WSL Alpine dengan domain buatan. Server asli, sertifikat otomatis, dan email asli belum |
+| 8 | Installer, cadangan, monitoring, CI, rilis | Installer server (TUI) dan launcher selesai; rilis belum |
 
 Migrasi database yang sudah ada tidak diedit. Tabel yang tidak dipakai dibiarkan dulu; penghapusannya lewat migrasi baru jika diputuskan.
 
@@ -66,8 +66,14 @@ Yang diterima dengan keputusan ini: checksum mendeteksi unduhan rusak, tetapi ti
 
 ## Belum diputuskan
 
-1. **Pengelolaan ZokuAccount di Panel.** Admin tetap butuh halaman untuk mengelola admin lain (dan Support kalau nanti diaktifkan), di samping daftar pemain server.
-2. **Reservasi nama.** Mod sekarang meminta kode reservasi dari staf sebelum pendaftaran pertama. Tanpa kode itu, siapa yang pertama masuk dengan suatu nama menjadi pemiliknya.
+1. **Folder data game.** Installer launcher bisa memilih folder untuk launcher, tetapi data game (sekitar 2 GB) selalu di folder AppData pemain.
+
+## Diputuskan saat tahap 4 sampai 7
+
+- Admin lain dikelola di halaman **Akun admin**, terpisah dari halaman **Pemain**.
+- Kode reservasi nama dihapus. Pemain pertama yang masuk dengan suatu nama membuat password dan menjadi pemiliknya. Lihat [zokuLoginSystem](ZOKU-LOGIN-SYSTEM.md).
+- Server dikelola dengan **zokuManage** di terminal. Database tidak dibuka langsung ke jaringan: HeidiSQL masuk lewat penerus yang hanya menerima jaringan rumah, dengan akun terbatas.
+- Kalau varian pilihan pemain belum diterbitkan, launcher memasang varian yang ada.
 
 ## Catatan teknis
 

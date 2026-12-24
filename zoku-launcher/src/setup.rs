@@ -8,7 +8,6 @@ use std::{
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
-    process::Command,
     sync::{
         Mutex, PoisonError,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -436,7 +435,7 @@ fn neoforge(
     report("Memasang NeoForge (beberapa menit)…".into());
     let log = cache.join("neoforge-install.log");
     let output = fs::File::create(&log)?;
-    let mut command = Command::new(java);
+    let mut command = minecraft::java_command(java);
     command
         .arg("-jar")
         .arg(&jar)

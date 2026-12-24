@@ -9,7 +9,7 @@ services:
       - database:/var/lib/postgresql/data
     healthcheck:
       # Lewat TCP: server sementara saat inisialisasi belum dianggap siap.
-      test: [CMD, pg_isready, -h, 127.0.0.1, -U, zoku, -d, zoku]
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 3s
       timeout: 3s
       retries: 40

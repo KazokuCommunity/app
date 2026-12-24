@@ -72,7 +72,7 @@ pwsh -File .\ops\windows.ps1 doctor
 pwsh -File .\ops\windows.ps1 launcher-local
 ~~~
 
-Pastikan host Rust adalah x86_64-pc-windows-msvc dan Java adalah 21 x64. Perintah doctor hanya menampilkan inventaris. Peringatan alat komponen yang tidak digunakan boleh diabaikan. Skrip launcher-local membangun JAR Kazoku Login 0.0.2 lalu menjalankan Cargo debug dengan --uji-lokal. Build pertama mengunduh banyak dependensi. Jaga koneksi dan sediakan ruang disk.
+Pastikan host Rust adalah x86_64-pc-windows-msvc dan Java adalah 21 x64. Perintah doctor hanya menampilkan inventaris. Peringatan alat komponen yang tidak digunakan boleh diabaikan. Skrip launcher-local membangun JAR zokuLoginSystem 1.0.0 lalu menjalankan Cargo debug dengan --uji-lokal. Build pertama mengunduh banyak dependensi. Jaga koneksi dan sediakan ruang disk.
 
 Saat jendela terbuka, masukkan nama offline, tekan Enter, pilih **Pengaturan → Cek Java**, kemudian **Modpack → Buat kustom** dan **Pasang / Lanjutkan / Perbaiki**. Data simulasi berada di `%LOCALAPPDATA%\Kazoku\uji-lokal`. Lihat [F4](F4.md) untuk pergantian profil. Skrip PowerShell tidak membaca ops/.env. Jika ingin menguji Microsoft nanti, set MICROSOFT_CLIENT_ID di sesi launcher sesuai [status Entra](F0.md).
 
@@ -104,7 +104,7 @@ Untuk pemeriksaan setelah pemasangan, jalankan dari PowerShell dengan toolchain 
 go -C zoku-service test ./...
 cargo +1.93.1-x86_64-pc-windows-msvc test --locked --manifest-path .\zoku-launcher\Cargo.toml
 $mod = '.\zoku-service\integrations\neoforge'
-& "$mod\gradlew.bat" --project-dir $mod accountsCheck
+& "$mod\gradlew.bat" --project-dir $mod loginCheck
 ~~~
 
 ## 5. Lab backend opsional

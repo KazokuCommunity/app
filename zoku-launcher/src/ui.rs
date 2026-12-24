@@ -575,6 +575,56 @@ impl Launcher {
                     }),
             )
     }
+    fn variant_card(&self, cx: &mut Context<Self>) -> Div {
+        let mut choices = div().flex().gap_3();
+        for (index, variant, about) in [
+            (
+                0usize,
+                prefs::Variant::Minimal,
+                "Hanya mod yang diperlukan. Lebih ringan untuk PC dengan RAM kecil.",
+            ),
+            (
+                1,
+                prefs::Variant::Regular,
+                "Lengkap dengan mod opsional untuk tampilan dan kenyamanan.",
+            ),
+        ] {
+            let active = self.variant == variant;
+            choices = choices.child(
+                col()
+                    .id(("variant", index))
+                    .flex_1()
+                    .min_w_0()
+                    .gap_1()
+                    .p_3()
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(rgb(if active { ORANGE } else { LINE }))
+                    .when(active, |d| d.bg(rgb(0x2c201e)))
+                    .cursor_pointer()
+                    .hover(|d| d.border_color(rgb(AMBER)))
+                    .child(
+                        row()
+                            .justify_between()
+                            .child(strong(variant.title(), 14.))
+                            .when(self.recommended == variant, |d| {
+                                d.child(label("Disarankan", 12., AMBER))
+                            }),
+                    )
+                    .child(label(about, 12., DIM))
+                    .on_click(cx.listener(move |s, _, _, cx| s.act(Action::Variant(variant), cx))),
+            );
+        }
+        card()
+            .gap_3()
+            .child(strong("Versi modpack", 17.))
+            .child(choices)
+            .child(label(
+                "Keduanya masuk ke server yang sama. Ganti versi lalu tekan UNDUH atau MAIN.",
+                12.,
+                DIM,
+            ))
+    }
     fn java_args_card(&self, cx: &mut Context<Self>) -> Div {
         let text = if self.java_args.is_empty() && !self.typing_args {
             label("Contoh: -XX:+UseZGC -XX:+AlwaysPreTouch", 13., DIM)
@@ -683,6 +733,7 @@ impl Launcher {
         let signed = self.session.is_some();
         let mut body = col()
             .gap_3()
+            .child(self.variant_card(cx))
             .child(self.memory_card(cx))
             .child(self.java_args_card(cx));
         if signed {
@@ -827,7 +878,7 @@ impl Launcher {
                         col()
                             .gap_0()
                             .flex_shrink_0()
-                            .child(strong("Kazoku", 14.))
+                            .child(strong(format!("Kazoku {}", self.variant.title()), 14.))
                             .child(label(
                                 format!(
                                     "{}  •  NeoForge {}",

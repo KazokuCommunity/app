@@ -1,5 +1,5 @@
 //! Cek pembaruan launcher dan modpack tanpa memasang apa pun.
-use crate::{account, update};
+use crate::{account, pack, prefs::Variant, update};
 use anyhow::{Context, Result};
 use serde_json::Value;
 
@@ -57,15 +57,16 @@ pub fn launcher() -> Result<Check> {
     })
 }
 
-pub fn modpack(installed: Option<String>) -> Result<Check> {
-    let active = account::Client::public().api("servers/kazoku/active-release", None)?;
+pub fn modpack(installed: Option<String>, wanted: Variant) -> Result<Check> {
+    let (active, variant) = pack::active_release(&account::Client::public(), wanted)?;
     let latest = active["pack_version"]
         .as_str()
         .context("Belum ada rilis modpack")?;
+    let latest = &pack::version_label(latest, variant);
     Ok(Check {
         summary: summary(installed.as_deref(), latest),
         notes: notes("modpack"),
-        newer: installed.as_deref() != Some(latest),
+        newer: installed.as_ref() != Some(latest),
     })
 }
 

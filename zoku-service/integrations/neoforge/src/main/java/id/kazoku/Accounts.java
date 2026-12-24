@@ -1,8 +1,8 @@
 package id.kazoku;
 
 import com.google.gson.Gson;
-import com.google.gson.JsonParser;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.*;
@@ -11,43 +11,64 @@ import java.util.*;
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator;
 import org.bouncycastle.crypto.params.Argon2Parameters;
 
-/** Local to one Linux game host. Only the server process may write these files. */
+/** Password dan perangkat pemain. Hanya proses server Minecraft yang menulis folder ini. */
 final class Accounts {
+    static final int MIN_PASSWORD = 8, MAX_PASSWORD = 128;
+    private static final int MAX_FAILURES = 5, LOCK_SECONDS = 300, MAX_DEVICES = 8;
     private static final Gson JSON = new Gson();
     private static final SecureRandom RANDOM = new SecureRandom();
     private final Path root;
 
-    record Entry(int schema, String player, boolean pending, String salt,
-                 String hash, int failures, long retryAt) {}
+    /** temporary: password dipasang admin dan harus diganti pemain. */
+    record Entry(String player, String uuid, String salt, String hash, boolean temporary,
+                 int failures, long retryAt, List<String> devices, long firstSeen, long lastSeen) {}
+
+    enum Result { OK, WRONG, LOCKED }
+
+    static final class WrongName extends IOException {
+        final String registered;
+        WrongName(String registered) {
+            super("Penulisan nama berbeda");
+            this.registered = registered;
+        }
+    }
 
     Accounts(Path root) throws IOException {
-        // Windows tests supply an existing private temporary directory. Never
-        // create a new account store without POSIX owner-only permissions.
-        if (!root.getFileSystem().supportedFileAttributeViews().contains("posix")) {
-            if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
-                throw new IOException("Siapkan direktori akun privat sebelum menjalankan pengujian");
-            }
-            this.root = root;
-            return;
-        }
-        this.root = Files.createDirectories(root, PosixFilePermissions.asFileAttribute(
-            PosixFilePermissions.fromString("rwx------")));
+        boolean posix = root.getFileSystem().supportedFileAttributeViews().contains("posix");
+        this.root = posix
+            ? Files.createDirectories(root, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
+            : Files.createDirectories(root);
+    }
+
+    static boolean validName(String player) { return player.matches("[A-Za-z0-9_]{3,16}"); }
+
+    static boolean validPassword(String password) {
+        return password.codePointCount(0, password.length()) >= MIN_PASSWORD && password.length() <= MAX_PASSWORD;
     }
 
     private Path file(String player) {
-        if (!player.matches("[A-Za-z0-9_]{3,16}")) throw new IllegalArgumentException();
+        if (!validName(player)) throw new IllegalArgumentException("Nama tidak valid");
         return root.resolve(player.toLowerCase(Locale.ROOT) + ".json");
     }
 
-    private Entry load(String player) throws IOException {
-        var fields = JsonParser.parseString(Files.readString(file(player))).getAsJsonObject();
-        if (!fields.keySet().equals(Set.of("player", "schema", "salt", "hash", "failures", "pending", "retryAt"))
-            || !fields.getAsJsonPrimitive("pending").isBoolean()) throw new IOException("Skema akun tidak valid");
-        var entry = JSON.fromJson(fields, Entry.class);
-        if (entry == null || entry.schema != 1 || !player.equals(entry.player)
-            || entry.failures < 0 || entry.failures > 5 || entry.retryAt < 0
-            || Base64.getDecoder().decode(entry.salt).length != 16
-            || Base64.getDecoder().decode(entry.hash).length != 32) throw new IOException("Data akun tidak valid");
+    private Entry read(Path file) throws IOException {
+        try {
+            var entry = JSON.fromJson(Files.readString(file), Entry.class);
+            if (entry == null || entry.player == null || entry.devices == null
+                || Base64.getDecoder().decode(entry.salt).length != 16
+                || Base64.getDecoder().decode(entry.hash).length != 32) throw new IOException("Data akun rusak");
+            return entry;
+        } catch (RuntimeException e) {
+            throw new IOException("Data akun rusak: " + file.getFileName());
+        }
+    }
+
+    /** null bila nama belum terdaftar. */
+    synchronized Entry find(String player) throws IOException {
+        Path file = file(player);
+        if (Files.notExists(file)) return null;
+        var entry = read(file);
+        if (!entry.player.equals(player)) throw new WrongName(entry.player);
         return entry;
     }
 
@@ -61,53 +82,101 @@ final class Accounts {
         }
     }
 
-    private static byte[] derive(char[] password, byte[] salt) {
+    /** Parameter yang sama dipakai ZokuService saat admin mengganti password. */
+    static byte[] derive(String password, byte[] salt) {
         var generator = new Argon2BytesGenerator();
         generator.init(new Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
-            .withSalt(salt).withMemoryAsKB(19456).withIterations(2).withParallelism(1).build());
+            .withSalt(salt).withMemoryAsKB(19 * 1024).withIterations(2).withParallelism(1).build());
         byte[] out = new byte[32];
-        generator.generateBytes(password, out);
+        generator.generateBytes(password.getBytes(StandardCharsets.UTF_8), out);
         return out;
     }
 
-    private Entry create(String name, boolean pending, char[] secret) {
+    private static String digest(String token) {
+        try {
+            return Base64.getEncoder().encodeToString(
+                MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Membuat password pertama, atau mengganti password sementara dari admin. */
+    synchronized void setPassword(String player, String password) throws IOException {
+        if (!validPassword(password)) throw new IllegalArgumentException("Panjang password tidak sesuai");
+        var old = find(player);
+        if (old != null && !old.temporary) throw new IOException("Nama sudah terdaftar");
         byte[] salt = new byte[16];
         RANDOM.nextBytes(salt);
-        var encoder = Base64.getEncoder();
-        return new Entry(1, name, pending, encoder.encodeToString(salt),
-            encoder.encodeToString(derive(secret, salt)), 0, 0);
-    }
-
-    synchronized String reserve(String player, boolean reset) throws IOException {
-        if (reset) load(player);
-        else if (!Files.notExists(file(player))) throw new IOException("Nama sudah dipesan");
-        byte[] random = new byte[18];
-        RANDOM.nextBytes(random);
-        String invite = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
-        save(create(player, true, invite.toCharArray()));
-        return invite;
-    }
-
-    synchronized boolean authenticate(String name, char[] invite, char[] password) throws IOException {
-        var entry = load(name);
         long now = Instant.now().getEpochSecond();
-        if (entry.retryAt > now || password.length < 12 || password.length > 128) return false;
+        var encoder = Base64.getEncoder();
+        save(new Entry(player, old == null ? "" : old.uuid, encoder.encodeToString(salt),
+            encoder.encodeToString(derive(password, salt)), false, 0, 0, List.of(),
+            old == null ? now : old.firstSeen, now));
+    }
+
+    synchronized Result login(String player, String password) throws IOException {
+        var e = find(player);
+        long now = Instant.now().getEpochSecond();
+        if (e == null) return Result.WRONG;
+        if (e.retryAt > now) return Result.LOCKED;
         var decoder = Base64.getDecoder();
-        var actual = derive(entry.pending ? invite : password, decoder.decode(entry.salt));
-        if (!MessageDigest.isEqual(decoder.decode(entry.hash), actual)) {
-            int count = entry.failures >= 5 ? 1 : entry.failures + 1;
-            save(new Entry(1, name, entry.pending, entry.salt, entry.hash, count, count == 5 ? now + 300 : 0));
-            return false;
+        if (password.length() > MAX_PASSWORD
+            || !MessageDigest.isEqual(decoder.decode(e.hash), derive(password, decoder.decode(e.salt)))) {
+            int count = e.failures + 1;
+            boolean lock = count >= MAX_FAILURES;
+            save(new Entry(player, e.uuid, e.salt, e.hash, e.temporary, lock ? 0 : count,
+                lock ? now + LOCK_SECONDS : 0, e.devices, e.firstSeen, e.lastSeen));
+            return lock ? Result.LOCKED : Result.WRONG;
         }
-        if (entry.pending) save(create(name, false, password));
-        else if (entry.failures > 0) save(new Entry(1, name, false, entry.salt, entry.hash, 0, 0));
+        if (e.failures > 0) save(new Entry(player, e.uuid, e.salt, e.hash, e.temporary, 0, 0,
+            e.devices, e.firstSeen, e.lastSeen));
+        return Result.OK;
+    }
+
+    /** Token yang disimpan perangkat pemain; server hanya menyimpan digest-nya. */
+    synchronized String trustDevice(String player) throws IOException {
+        var e = Objects.requireNonNull(find(player));
+        byte[] random = new byte[32];
+        RANDOM.nextBytes(random);
+        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
+        var devices = new ArrayList<>(e.devices);
+        devices.add(digest(token));
+        while (devices.size() > MAX_DEVICES) devices.removeFirst();
+        save(new Entry(player, e.uuid, e.salt, e.hash, e.temporary, e.failures, e.retryAt,
+            devices, e.firstSeen, e.lastSeen));
+        return token;
+    }
+
+    synchronized boolean trusted(String player, String token) throws IOException {
+        var e = find(player);
+        return e != null && !e.temporary && e.devices.contains(digest(token));
+    }
+
+    synchronized void seen(String player, String uuid) throws IOException {
+        var e = find(player);
+        if (e != null) save(new Entry(player, uuid, e.salt, e.hash, e.temporary, e.failures, e.retryAt,
+            e.devices, e.firstSeen, Instant.now().getEpochSecond()));
+    }
+
+    /** Password sementara dari Panel. Semua perangkat lama harus masuk lagi. false bila nama tidak terdaftar. */
+    synchronized boolean reset(String player, String salt, String hash) throws IOException {
+        if (Base64.getDecoder().decode(salt).length != 16 || Base64.getDecoder().decode(hash).length != 32)
+            throw new IllegalArgumentException("Data reset tidak valid");
+        var e = find(player);
+        if (e == null) return false;
+        save(new Entry(player, e.uuid, salt, hash, true, 0, 0, List.of(), e.firstSeen, e.lastSeen));
         return true;
     }
 
-    public static void main(String[] args) throws IOException {
-        if (args.length != 2 || !Set.of("reserve", "reset").contains(args[0]) || System.console() == null)
-            throw new IllegalArgumentException("Gunakan terminal lokal: reserve|reset Nama");
-        String invite = new Accounts(Path.of("kazoku-login")).reserve(args[1], args[0].equals("reset"));
-        System.console().printf("Kode pendaftaran privat untuk %s: %s%n", args[1], invite);
+    synchronized List<Entry> all() throws IOException {
+        var list = new ArrayList<Entry>();
+        try (var files = Files.newDirectoryStream(root, "*.json")) {
+            for (Path file : files) {
+                // Satu berkas rusak tidak boleh menyembunyikan pemain lain.
+                try { list.add(read(file)); } catch (IOException ignored) {}
+            }
+        }
+        return list;
     }
 }

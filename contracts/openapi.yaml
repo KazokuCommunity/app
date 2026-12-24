@@ -326,15 +326,79 @@ paths:
                       roles: {type: array, items: {type: string}}
                       support_active: {type: boolean}
         default: {$ref: '#/components/responses/Error'}
+  /api/v1/public/modpacks:
+    get:
+      security: []
+      responses:
+        '200': {description: 'Varian yang bisa diunduh, minimal lebih dulu: data[].variant, version, size_bytes, sha256, minecraft, neoforge'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/game/sync:
+    post:
+      description: Dipanggil mod zokuLoginSystem tiap 30 detik dengan token server dari Panel.
+      security: [{bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [players, applied]
+              properties:
+                players: {type: array, items: {type: object}, description: 'name, uuid, online, temporary, devices, first_seen, last_seen (detik Unix)'}
+                applied: {type: array, items: {type: string, format: uuid}, description: ID reset yang sudah dipasang}
+      responses:
+        '200': {description: 'data.resets[]: id, player, salt, hash (Argon2id, base64)'}
+        '401': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/players:
+    get:
+      security: [{cookie: []}, {bearer: []}]
+      parameters:
+        - {name: q, in: query, schema: {type: string, maxLength: 64}}
+      responses:
+        '200': {description: 'data.players, total, connected, last_sync, token_ready'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/players/{name}/password:
+    post:
+      security: [{cookie: [], csrf: []}, {bearer: []}]
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string, pattern: '^[A-Za-z0-9_]{3,16}$'}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, reason]
+              properties:
+                password: {type: string, minLength: 8}
+                reason: {type: string, minLength: 1, maxLength: 240}
+      responses:
+        '202': {description: Password sementara menunggu dijemput server Minecraft}
+        '404': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/game-token:
+    post:
+      security: [{cookie: [], csrf: []}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [reason], properties: {reason: {type: string, minLength: 1}}}
+      responses:
+        '201': {description: 'data.token, hanya ditampilkan sekali; token lama berhenti berlaku'}
+        default: {$ref: '#/components/responses/Error'}
   /api/v1/public/modpack:
     get:
       security: []
+      parameters: [{$ref: '#/components/parameters/Variant'}]
       responses:
         '200': {description: 'data.version, size_bytes, sha256, minecraft, neoforge dari ZIP aktif'}
         '404': {$ref: '#/components/responses/Error'}
   /api/v1/public/modpack/download:
     get:
       security: []
+      parameters: [{$ref: '#/components/parameters/Variant'}]
       responses:
         '200': {description: ZIP modpack aktif sebagai lampiran}
         '206': {description: Rentang byte ZIP}
@@ -342,6 +406,7 @@ paths:
   /api/v1/servers/kazoku/active-release:
     get:
       security: []
+      parameters: [{$ref: '#/components/parameters/Variant'}]
       responses:
         '200':
           description: Modpack stabil; terbuka tanpa akun
@@ -352,8 +417,9 @@ paths:
                 properties:
                   data:
                     type: object
-                    required: [release_id, pack_version, min_launcher]
+                    required: [release_id, variant, pack_version, min_launcher]
                     properties:
+                      variant: {enum: [minimal, regular]}
                       release_id: {type: string, format: uuid}
                       pack_version: {type: string}
                       min_launcher: {type: string}
@@ -444,6 +510,7 @@ paths:
       security: [{cookie: [], csrf: []}]
       parameters:
         - {name: version, in: query, required: true, schema: {type: string}, description: Versi modpack x.y.z}
+        - {$ref: '#/components/parameters/Variant'}
       requestBody:
         required: true
         content:
@@ -655,6 +722,7 @@ components:
     cookie: {type: apiKey, in: cookie, name: __Host-zoku}
     bearer: {type: http, scheme: bearer}
   parameters:
+    Variant: {name: variant, in: query, schema: {enum: [minimal, regular], default: regular}}
     Match: {in: header, name: If-Match, required: true, schema: {type: string}, description: ETag revisi dalam tanda kutip}
     Key: {in: header, name: Idempotency-Key, required: true, schema: {type: string, format: uuid}}
     Id: {in: path, name: id, required: true, schema: {type: string}}

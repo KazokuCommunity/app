@@ -32,8 +32,20 @@ pub fn system_java() -> Option<PathBuf> {
         .unwrap_or_else(|| "java".into());
     check_java(&java).ok().map(|()| java)
 }
+/// Proses Java tanpa jendela konsol sendiri.
+pub fn java_command(java: &Path) -> Command {
+    #[allow(unused_mut)]
+    let mut command = Command::new(java);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
 pub fn check_java(java: &Path) -> Result<()> {
-    let check = Command::new(java)
+    let check = java_command(java)
         .args(["-XshowSettings:properties", "-version"])
         .output()
         .context("Java 21 tidak bisa dijalankan")?;
@@ -212,7 +224,7 @@ pub fn play(root: &Path, player: &Game, ram: u8, extra: &[String]) -> Result<()>
     let cp = env::join_paths(paths)?
         .into_string()
         .map_err(|_| anyhow::anyhow!("Classpath tidak valid"))?;
-    let mut command = Command::new(java);
+    let mut command = java_command(&java);
     // Keluaran Java disimpan supaya penyebab crash bisa dibaca.
     let output = game.join(crash::OUTPUT);
     fs::create_dir_all(game.join("logs"))?;
@@ -222,15 +234,7 @@ pub fn play(root: &Path, player: &Game, ram: u8, extra: &[String]) -> Result<()>
         .stdout(Stdio::from(file.try_clone()?))
         .stderr(Stdio::from(file));
     scrub(&mut command);
-    let login =
-        env::var("ZOKU_GAME_LOGIN").unwrap_or_else(|_| "https://localhost:18443/login".to_owned());
-    ensure!(
-        url::Url::parse(&login)?.scheme() == "https",
-        "Login game memerlukan HTTPS"
-    );
-    command
-        .arg(format!("-Xmx{ram}G"))
-        .arg(format!("-Dkazoku.login={login}"));
+    command.arg(format!("-Xmx{ram}G"));
     let jvm = args(&vanilla, "jvm")
         .into_iter()
         .chain(args(&loader, "jvm"))

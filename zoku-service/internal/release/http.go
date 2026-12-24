@@ -16,6 +16,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 )
 
 type data = map[string]any
@@ -26,15 +27,22 @@ func reply(w http.ResponseWriter, status int, value any) {
 	json.NewEncoder(w).Encode(value)
 }
 func fail(w http.ResponseWriter, status int) {
+	failCode(w, status, strings.ReplaceAll(strings.ToLower(http.StatusText(status)), " ", "_"))
+}
+func failCode(w http.ResponseWriter, status int, code string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(data{"title": http.StatusText(status), "status": status, "code": strings.ReplaceAll(strings.ToLower(http.StatusText(status)), " ", "_"), "request_id": w.Header().Get("X-Request-ID")})
+	json.NewEncoder(w).Encode(data{"title": http.StatusText(status), "status": status, "code": code, "request_id": w.Header().Get("X-Request-ID")})
 }
 func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
 	s.identityRoutes(mux)
 	mux.HandleFunc("GET /api/v1/staff/modpack-zips", s.panelZip)
 	mux.HandleFunc("POST /api/v1/staff/modpack-zips", s.panelZip)
+	mux.HandleFunc("POST /api/v1/game/sync", s.gameSync)
+	mux.HandleFunc("GET /api/v1/staff/players", s.players)
+	mux.HandleFunc("POST /api/v1/staff/players/{name}/password", s.resetPlayer)
+	mux.HandleFunc("POST /api/v1/staff/game-token", s.newGameToken)
 	mux.HandleFunc("GET /metrics", s.metrics)
 	mux.HandleFunc("GET /updates/{target}/{arch}/{version}", s.update)
 	mux.HandleFunc("GET /api/v1/servers/kazoku/active-release", s.gamePack)
@@ -56,6 +64,7 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/staff/operations", s.operations)
 	mux.HandleFunc("GET /api/v1/public/launcher-releases", s.list)
 	mux.HandleFunc("GET /api/v1/public/downloads/{id}", s.download)
+	mux.HandleFunc("GET /api/v1/public/modpacks", s.publicModpacks)
 	mux.HandleFunc("GET /api/v1/public/modpack", s.publicModpack)
 	mux.HandleFunc("GET /api/v1/public/modpack/download", s.publicModpack)
 	mux.HandleFunc("GET /api/v1/staff/channels/{id}", s.staff)
@@ -88,7 +97,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 			fail(w, 503)
 			return
 		}
-		list = append(list, data{"target": target, "version": ver, "notes": notes, "artifact_id": id, "size_bytes": size, "sha256": hash, "experimental": true})
+		list = append(list, data{"target": target, "version": ver, "notes": notes, "artifact_id": id, "size_bytes": size, "sha256": hash, "experimental": os.Getenv("ZOKU_ENV") == "local"})
 	}
 	if rows.Err() != nil {
 		fail(w, 503)
@@ -131,11 +140,11 @@ func (s *Service) staff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	actor, status := s.Staff(ctx, r.Header.Get("Authorization"))
-	if status != 0 {
-		fail(w, status)
+	p, ok := s.staffRequest(w, r)
+	if !ok {
 		return
 	}
+	actor, status := p.ID, 0
 	id := r.PathValue("id")
 	if strings.Contains(r.Pattern, "channels/") {
 		if id != "linux-x86_64-stable" && id != "windows-x86_64-stable" {
@@ -174,6 +183,10 @@ func (s *Service) staff(w http.ResponseWriter, r *http.Request) {
 	var limit int64 = 65536
 	if upload {
 		limit = 128 << 20
+		deadline := time.Now().Add(10 * time.Minute)
+		controller := http.NewResponseController(w)
+		_ = controller.SetReadDeadline(deadline)
+		_ = controller.SetWriteDeadline(deadline)
 	}
 	body, e := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if e != nil {

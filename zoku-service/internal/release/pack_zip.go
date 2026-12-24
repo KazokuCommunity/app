@@ -37,7 +37,7 @@ func (s *Service) panelZip(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	if r.Method == "GET" {
-		rows, err := s.DB.Query(ctx, `SELECT json_build_object('version',j.version,'state',j.state,'detail',j.detail,'active',coalesce(p.stable,false))
+		rows, err := s.DB.Query(ctx, `SELECT json_build_object('variant',j.variant,'version',j.version,'state',j.state,'detail',j.detail,'active',coalesce(p.stable,false))
 FROM zip_pack_uploads j LEFT JOIN packs p ON p.id=j.id ORDER BY j.created_at DESC LIMIT 25`)
 		if err != nil {
 			dbFail(w, err)
@@ -48,17 +48,17 @@ FROM zip_pack_uploads j LEFT JOIN packs p ON p.id=j.id ORDER BY j.created_at DES
 			dbFail(w, err)
 			return
 		}
-		var active *string
-		err = s.DB.QueryRow(ctx, "SELECT version FROM packs WHERE stable").Scan(&active)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		var active json.RawMessage
+		if err = s.DB.QueryRow(ctx, "SELECT coalesce(json_object_agg(variant,version),'{}') FROM packs WHERE stable").Scan(&active); err != nil {
 			dbFail(w, err)
 			return
 		}
-		reply(w, 200, data{"data": data{"active_version": active, "uploads": list}})
+		reply(w, 200, data{"data": data{"active": active, "uploads": list}})
 		return
 	}
 	version := r.URL.Query().Get("version")
-	if !packVersion.MatchString(version) || r.Header.Get("Content-Type") != "application/zip" {
+	variant, known := packVariant(r)
+	if !known || !packVersion.MatchString(version) || r.Header.Get("Content-Type") != "application/zip" {
 		fail(w, 422)
 		return
 	}
@@ -74,8 +74,8 @@ FROM zip_pack_uploads j LEFT JOIN packs p ON p.id=j.id ORDER BY j.created_at DES
 	_ = controller.SetReadDeadline(deadline)
 	_ = controller.SetWriteDeadline(deadline)
 	id := uuid.NewString()
-	tag, err := s.DB.Exec(ctx, `INSERT INTO zip_pack_uploads(id,version,actor,size_bytes,state)
-SELECT $1,$2,$3,$4,'uploading' WHERE NOT EXISTS(SELECT FROM packs WHERE version=$2)`, id, version, p.ID, r.ContentLength)
+	tag, err := s.DB.Exec(ctx, `INSERT INTO zip_pack_uploads(id,version,actor,size_bytes,state,variant)
+SELECT $1,$2,$3,$4,'uploading',$5 WHERE NOT EXISTS(SELECT FROM packs WHERE version=$2 AND variant=$5)`, id, version, p.ID, r.ContentLength, variant)
 	if err != nil {
 		dbFail(w, err)
 		return
@@ -98,10 +98,10 @@ SELECT $1,$2,$3,$4,'uploading' WHERE NOT EXISTS(SELECT FROM packs WHERE version=
 		fail(w, 503)
 		return
 	}
-	reply(w, 202, data{"data": data{"version": version, "state": "pending"}})
+	reply(w, 202, data{"data": data{"variant": variant, "version": version, "state": "pending"}})
 }
 
-// WorkZipPack runs only in the worker, which owns the modpack signing key.
+// WorkZipPack memeriksa unggahan ZIP lalu menerbitkannya; hanya dijalankan worker.
 func (s *Service) WorkZipPack(parent context.Context) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
 	defer cancel()
@@ -115,10 +115,10 @@ func (s *Service) WorkZipPack(parent context.Context) {
 	if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(hashtext('kazoku.zip-publish'))").Scan(&locked); err != nil || !locked {
 		return
 	}
-	var id, version, actor string
+	var id, version, actor, variant string
 	var size int64
-	err = tx.QueryRow(ctx, `SELECT id,version,actor,size_bytes FROM zip_pack_uploads
-WHERE state='pending' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &version, &actor, &size)
+	err = tx.QueryRow(ctx, `SELECT id,version,actor,size_bytes,variant FROM zip_pack_uploads
+WHERE state='pending' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &version, &actor, &size, &variant)
 	if err != nil {
 		return
 	}
@@ -143,20 +143,20 @@ WHERE state='pending' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(
 		return
 	}
 	var exists bool
-	if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM packs WHERE version=$1)", version).Scan(&exists); err != nil {
+	if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM packs WHERE version=$1 AND variant=$2)", version, variant).Scan(&exists); err != nil {
 		return
 	}
 	if exists {
 		finishFailed("Versi sudah pernah diterbitkan.")
 		return
 	}
-	if _, err = tx.Exec(ctx, "UPDATE packs SET stable=false WHERE stable"); err != nil {
+	if _, err = tx.Exec(ctx, "UPDATE packs SET stable=false WHERE stable AND variant=$1", variant); err != nil {
 		return
 	}
-	if _, err = tx.Exec(ctx, "INSERT INTO packs(id,version,payload,stable) VALUES($1,$2,$3,true)", id, version, payload); err != nil {
+	if _, err = tx.Exec(ctx, "INSERT INTO packs(id,version,payload,stable,variant) VALUES($1,$2,$3,true,$4)", id, version, payload, variant); err != nil {
 		return
 	}
-	if _, err = tx.Exec(ctx, "INSERT INTO audit_events(actor,action,target,request_id,reason) VALUES($1,'pack.zip.published',$2,$3,$4)", actor, id, uuid.NewString(), version); err != nil {
+	if _, err = tx.Exec(ctx, "INSERT INTO audit_events(actor,action,target,request_id,reason) VALUES($1,'pack.zip.published',$2,$3,$4)", actor, id, uuid.NewString(), variant+" "+version); err != nil {
 		return
 	}
 	if _, err = tx.Exec(ctx, "UPDATE zip_pack_uploads SET state='ready' WHERE id=$1", id); err != nil {

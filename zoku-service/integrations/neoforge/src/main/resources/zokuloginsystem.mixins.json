@@ -1,0 +1,1 @@
+{"required":true,"package":"id.kazoku.mixin","compatibilityLevel":"JAVA_21","mixins":["PlayerListMixin"],"injectors":{"defaultRequire":1}}

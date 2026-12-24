@@ -32,6 +32,7 @@ jobs:
           set -eu
           [[ "$SERVER_TAG" =~ ^server-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           bash -n install.sh
+          bash -n ops/installer/tui.sh
           bash -n ops/installer/server-bootstrap.sh
           bash -n ops/installer/server-maintenance.sh
           bun install --frozen-lockfile
@@ -41,9 +42,9 @@ jobs:
           chmod +x install.sh
           tar -czf out/zoku-server-linux-amd64.tar.gz \
             install.sh \
-            ops/installer/server-maintenance.sh \
-            ops/build/bin/{migrator,zoku,zokuservice} \
-            ops/staging/{compose.yaml,postgres.yaml,Caddyfile} \
+            ops/installer/{server-maintenance,tui}.sh \
+            ops/build/bin/{migrator,zoku,zokuservice,zokumanage} \
+            ops/staging/{compose.yaml,postgres.yaml,lan.yaml,Caddyfile} \
             kazoku-website/dist zoku-panel/dist zoku-service/db/migrations \
             docs/{SETUP-SERVER-LOKAL,ZOKUACCOUNT,OPERASI,ALUR-UTAMA}.md
           (cd out && sha256sum zoku-server-linux-amd64.tar.gz > zoku-server-linux-amd64.tar.gz.sha256)

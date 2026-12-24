@@ -9,6 +9,53 @@ pub struct Prefs {
     pub ram: Option<u8>,
     pub java_args: String,
     pub offline_name: Option<String>,
+    /// Kosong berarti mengikuti saran menurut RAM komputer.
+    pub variant: Option<Variant>,
+}
+
+/// Dua versi modpack yang bisa masuk server yang sama.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Variant {
+    Minimal,
+    Regular,
+}
+
+impl Variant {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Minimal => "minimal",
+            Self::Regular => "regular",
+        }
+    }
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Minimal => "Minimal",
+            Self::Regular => "Regular",
+        }
+    }
+}
+
+/// PC 8 GB atau kurang disarankan memakai modpack minimal. Batasnya 9 GiB
+/// karena kapasitas yang dilaporkan sistem tidak selalu tepat.
+pub fn recommended(total_bytes: Option<u64>) -> Variant {
+    match total_bytes {
+        Some(bytes) if bytes < 9 << 30 => Variant::Minimal,
+        _ => Variant::Regular,
+    }
+}
+
+/// Varian yang dipasang: pilihan pemain, atau yang tersedia bila belum terbit.
+pub fn offered(wanted: Variant, published: &[&str]) -> Variant {
+    let other = match wanted {
+        Variant::Minimal => Variant::Regular,
+        Variant::Regular => Variant::Minimal,
+    };
+    if !published.contains(&wanted.name()) && published.contains(&other.name()) {
+        other
+    } else {
+        wanted
+    }
 }
 
 /// Berkas yang hilang atau rusak dianggap setelan bawaan.
@@ -69,7 +116,7 @@ pub fn parse_java_args(text: &str) -> Result<Vec<String>> {
                 | "--module"
                 | "-XX:VMOptionsFile"
                 | "-XX:Flags"
-        ) || name.starts_with("-Dkazoku.login");
+        );
         ensure!(!blocked, "Argumen {name} tidak diizinkan");
     }
     Ok(args)
@@ -130,6 +177,7 @@ mod tests {
             ram: Some(6),
             java_args: "-XX:+UseZGC".into(),
             offline_name: Some("lazy".into()),
+            variant: Some(Variant::Minimal),
         };
         save(&path, &prefs).unwrap();
         assert_eq!(load(&path), prefs);
@@ -171,8 +219,6 @@ mod tests {
             "--module-path=x",
             "-m",
             "--module=x",
-            "-Dkazoku.login=https://jahat",
-            r#""-Dkazoku.login=x""#,
             "-XX:VMOptionsFile=x",
             "-XX:Flags=x",
             "@args.txt",
@@ -194,6 +240,28 @@ mod tests {
         assert_eq!(ram_max(Some(gib * 32)), 16);
         assert_eq!(ram_max(Some(gib)), 2);
         assert_eq!(ram_max(None), 16);
+    }
+
+    #[test]
+    fn varian_disarankan_menurut_ram() {
+        let gib = 1u64 << 30;
+        // PC "8 GB" melapor sedikit di bawah atau di atas 8 GiB.
+        for small in [gib * 4, gib * 77 / 10, gib * 8, gib * 83 / 10] {
+            assert_eq!(recommended(Some(small)), Variant::Minimal, "{small}");
+        }
+        for large in [gib * 115 / 10, gib * 154 / 10] {
+            assert_eq!(recommended(Some(large)), Variant::Regular, "{large}");
+        }
+        assert_eq!(recommended(None), Variant::Regular);
+    }
+
+    #[test]
+    fn varian_yang_belum_terbit_diganti() {
+        use Variant::*;
+        assert_eq!(offered(Minimal, &["minimal", "regular"]), Minimal);
+        assert_eq!(offered(Minimal, &["regular"]), Regular);
+        assert_eq!(offered(Regular, &["minimal"]), Minimal);
+        assert_eq!(offered(Minimal, &[]), Minimal);
     }
 
     #[test]

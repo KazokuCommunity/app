@@ -2,7 +2,7 @@
 # Jalankan hanya dengan PostgreSQL pengembangan.
 set -eu
 cd "$(dirname "$0")/../.."
-(cd zoku-service/integrations/neoforge && sh gradlew jar accountsCheck)
+(cd zoku-service/integrations/neoforge && sh gradlew jar loginCheck)
 (cd zoku-launcher && cargo test --locked)
 sh ops/lab/java-probe.sh
 F3_RUST_TEST=$(cd zoku-launcher && cargo test --locked --no-run --message-format=json | python3 -c '

@@ -1,14 +1,15 @@
+/* Palet mengikuti kazoku-website/tokens.css. */
 :root {
-  color-scheme: light;
-  --paper: #faf4e9;
-  --card: #fffdf8;
-  --ink: #282722;
-  --muted: #665f52;
-  --line: #cec2af;
-  --accent: #a9321c;
-  --accent-hover: #84240f;
-  --focus: #20535c;
-  font: 100%/1.5 "Segoe UI", Arial, sans-serif;
+  color-scheme: dark;
+  --paper: #15111a;
+  --card: #211a26;
+  --ink: #f7ecee;
+  --muted: #bfb0be;
+  --line: #43364a;
+  --accent: #ff9a3d;
+  --accent-hover: #ffb469;
+  --focus: #ffb469;
+  font: 100%/1.55 "Segoe UI", Roboto, Arial, sans-serif;
   color: var(--ink);
   background: var(--paper);
 }
@@ -20,24 +21,6 @@ body {
   display: grid;
   grid-template-rows: auto 1fr;
 }
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(ellipse at 22% 19%, #ebc6af 0%, transparent 53%),
-    radial-gradient(ellipse at 78% 72%, #eadbb0 0%, transparent 48%);
-  background-size: 140% 135%;
-  animation: account-background 19s ease-in-out infinite alternate;
-}
-@keyframes account-background {
-  from { background-position: 0 0, 100% 100%; }
-  to { background-position: 100% 85%, 0 10%; }
-}
-@media (prefers-reduced-motion: reduce) {
-  body::before { animation: none; }
-}
 .masthead {
   position: relative;
   display: flex;
@@ -48,7 +31,7 @@ body::before {
   background: var(--card);
 }
 .masthead a {
-  font: bold 1.5rem Georgia, serif;
+  font: 700 1.3rem Bahnschrift, "Roboto Condensed", "Segoe UI", sans-serif;
   color: var(--ink);
   text-decoration: none;
 }
@@ -59,15 +42,12 @@ body::before {
   margin: 1.5rem auto;
   padding: clamp(1.25rem, 4vw, 2rem);
   border: 1px solid var(--line);
-  border-top: 4px solid var(--accent);
   border-radius: .75rem;
   background: var(--card);
-  box-shadow: 0 .85rem 2.75rem #6a443119;
 }
 h1 {
   margin: 0 0 1.25rem;
-  font: bold clamp(1.85rem, 6vw, 2.7rem)/1.12 Georgia, serif;
-  letter-spacing: -.025em;
+  font: 700 clamp(1.7rem, 5vw, 2.2rem)/1.15 Bahnschrift, "Roboto Condensed", "Segoe UI", sans-serif;
   overflow-wrap: anywhere;
 }
 .context, .hint { color: var(--muted); font-size: .875rem; }
@@ -77,12 +57,12 @@ h1 {
   margin: 0 0 1.25rem;
   padding: .75rem .9rem;
   border-left: 3px solid var(--focus);
-  background: #eef3ef;
+  background: #2c2331;
 }
 .notice[role="alert"] {
-  border-color: var(--accent);
-  background: #fbeee7;
-  color: #672418;
+  border-color: #e5533f;
+  background: #4a1f1c;
+  color: #ffe0da;
 }
 label {
   display: block;
@@ -95,9 +75,9 @@ input:not([type="hidden"]) {
   min-height: 2.85rem;
   margin-bottom: 1rem;
   padding: .55rem .75rem;
-  border: 1px solid #a99e8b;
+  border: 1px solid var(--line);
   border-radius: .4rem;
-  background: #fff;
+  background: var(--paper);
   color: inherit;
   font: inherit;
 }
@@ -108,7 +88,7 @@ button {
   border: 1px solid transparent;
   border-radius: .4rem;
   background: var(--accent);
-  color: #fffdf8;
+  color: #241303;
   font: inherit;
   font-weight: 700;
   cursor: pointer;

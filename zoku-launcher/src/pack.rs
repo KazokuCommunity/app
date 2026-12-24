@@ -1,4 +1,7 @@
-use crate::account::Client;
+use crate::{
+    account::Client,
+    prefs::{Variant, offered},
+};
 use anyhow::{Context, Result, bail, ensure};
 use futures_lite::{future::block_on, io::BufReader};
 use serde::Deserialize;
@@ -388,7 +391,24 @@ pub fn install(
     stop: &AtomicBool,
     progress: impl Fn(String),
 ) -> Result<String> {
-    install_profile(root, client, stop, progress, false)
+    install_profile(root, client, stop, progress, false, Variant::Regular)
+}
+/// Rilis aktif untuk varian pilihan pemain, beserta varian yang benar-benar dipakai.
+pub fn active_release(client: &Client, wanted: Variant) -> Result<(Value, Variant)> {
+    let list = client.api("public/modpacks", None)?;
+    let published: Vec<&str> = list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item["variant"].as_str())
+        .collect();
+    let variant = offered(wanted, &published);
+    let path = format!("servers/kazoku/active-release?variant={}", variant.name());
+    Ok((client.api(&path, None)?, variant))
+}
+/// Nama versi yang ditampilkan dan dibandingkan, misalnya "1.2.0 (minimal)".
+pub fn version_label(version: &str, variant: Variant) -> String {
+    format!("{version} ({})", variant.name())
 }
 pub fn install_profile(
     root: &Path,
@@ -396,11 +416,12 @@ pub fn install_profile(
     stop: &AtomicBool,
     progress: impl Fn(String),
     custom: bool,
+    wanted: Variant,
 ) -> Result<String> {
     let game = root.join("game");
     directory(&game)?;
     recover(root)?;
-    let active = client.api("servers/kazoku/active-release", None)?;
+    let (active, variant) = active_release(client, wanted)?;
     let id = active["release_id"].as_str().context("Belum ada rilis")?;
     uuid::Uuid::parse_str(id)?;
     let v = client.api(&format!("releases/{id}/manifest"), None)?;
@@ -474,7 +495,7 @@ pub fn install_profile(
         }
     }
     ensure!(
-        client.api("servers/kazoku/active-release", None)?["release_id"] == id,
+        active_release(client, wanted)?.0["release_id"] == id,
         "Rilis berubah. Coba lagi."
     );
     for f in extras {
@@ -488,7 +509,7 @@ pub fn install_profile(
         ensure!(!stop.load(Ordering::Relaxed), "Unduhan dijeda");
         activate(root, stage.path())?
     }
-    Ok(m.pack_version)
+    Ok(version_label(&m.pack_version, variant))
 }
 
 #[cfg(test)]
@@ -669,7 +690,7 @@ mod tests {
         doc["release_id"] = json!("00000000-0000-0000-0000-000000000000");
         assert!(parse(id, doc).is_err());
         let game = root.join("game");
-        let file = game.join("mods/kazoku-login.jar");
+        let file = game.join("mods/zokuLoginSystem.jar");
         let _lock = lock(&root)?;
         let stop = AtomicBool::new(true);
         let install_now = || install(&root, &client, &stop, |msg| println!("{msg}"));
@@ -688,7 +709,7 @@ mod tests {
             .unwrap();
         let partial = root.join("cache").join(&config.sha256);
         fs::write(&partial, "1.")?;
-        assert_eq!(install_now()?, version);
+        assert_eq!(install_now()?, version_label(&version, Variant::Regular));
         assert_eq!(
             fs::read_to_string(game.join("config/version.txt"))?,
             version
@@ -716,8 +737,8 @@ mod tests {
 #[cfg(debug_assertions)]
 pub fn install_local(root: &Path, stop: &AtomicBool, custom: bool) -> Result<()> {
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../zoku-service/integrations/neoforge/build/libs/kazoku-login-0.0.2.jar");
-    let bytes = fs::read(source).context("Bangun JAR Kazoku Login 0.0.2 terlebih dahulu")?;
+        .join("../zoku-service/integrations/neoforge/build/libs/zokuLoginSystem-1.0.0.jar");
+    let bytes = fs::read(source).context("Bangun JAR zokuLoginSystem 1.0.0 terlebih dahulu")?;
     ensure!(bytes.starts_with(b"PK"), "JAR lokal tidak valid");
     let game = root.join("game");
     directory(&game)?;
@@ -727,7 +748,7 @@ pub fn install_local(root: &Path, stop: &AtomicBool, custom: bool) -> Result<()>
         directory(&game.join("config"))?;
         recover(root)?;
         let core = Entry {
-            path: "mods/kazoku-login.jar".into(),
+            path: "mods/zokuLoginSystem.jar".into(),
             size_bytes: bytes.len() as u64,
             sha256: hex::encode(Sha256::digest(&bytes)),
             required: true,
@@ -756,7 +777,7 @@ pub fn install_local(root: &Path, stop: &AtomicBool, custom: bool) -> Result<()>
         ensure!(!stop.load(Ordering::Relaxed), "Dibatalkan");
         return activate(root, stage.path());
     }
-    let dest = mods.join("kazoku-login.jar");
+    let dest = mods.join("zokuLoginSystem.jar");
     if dest.try_exists()? {
         ensure!(
             fs::symlink_metadata(&dest)?.is_file(),

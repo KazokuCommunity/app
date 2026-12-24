@@ -26,7 +26,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           mkdir out
-          tar czf "$PWD/out/ZokuLauncher-linux-x86_64.tar.gz" -C "$PWD/zoku-launcher/target/release" zoku-launcher -C "$PWD/ops/installer" install.sh
+          tar czf "$PWD/out/ZokuLauncher-linux-x86_64.tar.gz" -C "$PWD/zoku-launcher/target/release" zoku-launcher -C "$PWD/ops/installer" install.sh zoku-launcher.png
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |

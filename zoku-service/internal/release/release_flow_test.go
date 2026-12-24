@@ -13,7 +13,8 @@ import (
 )
 
 // Rilis launcher tanpa tanda tangan: unggah, validasi checksum, lalu muncul di feed updater.
-func exerciseLauncherRelease(t *testing.T, s *Service, token string) {
+// authorize memasang token CLI atau sesi browser Panel pada permintaan.
+func exerciseLauncherRelease(t *testing.T, s *Service, version string, authorize func(*http.Request)) {
 	t.Helper()
 	files, err := os.OpenRoot(t.TempDir())
 	if err != nil {
@@ -25,7 +26,7 @@ func exerciseLauncherRelease(t *testing.T, s *Service, token string) {
 	call := func(method, path string, body []byte, want int) map[string]any {
 		t.Helper()
 		req := httptest.NewRequest(method, path, bytes.NewReader(body))
-		req.Header.Set("Authorization", "Bearer "+token)
+		authorize(req)
 		req.Header.Set("Idempotency-Key", uuid.NewString())
 		out := httptest.NewRecorder()
 		h.ServeHTTP(out, req)
@@ -41,7 +42,7 @@ func exerciseLauncherRelease(t *testing.T, s *Service, token string) {
 		return reply.Data
 	}
 	const staff = "/api/v1/staff/"
-	id := call("POST", staff+"releases", []byte(`{"target":"windows-x86_64","version":"9.0.0"}`), 201)["id"].(string)
+	id := call("POST", staff+"releases", []byte(`{"target":"windows-x86_64","version":"`+version+`"}`), 201)["id"].(string)
 	uploaded := call("POST", staff+"releases/"+id+"/artifacts", []byte("installer"), 201)
 	call("POST", staff+"releases/"+id+"/validate", nil, 202)
 	if err := s.Work(context.Background()); err != nil {
@@ -51,8 +52,10 @@ func exerciseLauncherRelease(t *testing.T, s *Service, token string) {
 		t.Fatal(err)
 	}
 	item := call("GET", "/updates/windows/x86_64/0.0.1", nil, 200)
-	if item["version"] != "9.0.0" || item["artifact_id"] != uploaded["artifact_id"] || item["sha256"] != uploaded["sha256"] {
+	if item["version"] != version || item["artifact_id"] != uploaded["artifact_id"] || item["sha256"] != uploaded["sha256"] {
 		t.Fatalf("feed updater: %v", item)
 	}
-	call("GET", "/updates/windows/x86_64/9.0.0", nil, 204)
+	call("GET", "/updates/windows/x86_64/"+version, nil, 204)
+	call("POST", staff+"releases/"+id+"/withdraw", []byte(`{"reason":"uji"}`), 200)
+	call("GET", "/updates/windows/x86_64/0.0.1", nil, 204)
 }

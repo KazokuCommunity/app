@@ -2,14 +2,25 @@
 
 ## ZokuPanel dan ZokuService
 
-Masuk sebagai staf dengan peran release atau admin. Pilih **Modpack**, isi versi seperti `1.2.0`, lalu unggah satu ZIP. Versi yang gagal boleh diunggah ulang. Undangan, peran, sesi dan Support ada di **Manajemen User** untuk admin.
+Masuk sebagai admin. Halaman **Ringkasan** menampilkan apa yang masih perlu disiapkan.
+
+| Halaman | Kegunaan |
+|---|---|
+| Modpack | mengunggah ZIP Minimal atau Regular, dan kembali ke versi lama |
+| Pemain | daftar pemain server, siapa yang sedang bermain, dan ganti password |
+| Rilis launcher | mengunggah, menerbitkan, dan menarik installer |
+| Server | alamat server, undangan Discord, pengumuman pemeliharaan |
+| Akun admin | mengundang pengelola dan mengatur perannya |
+| Catatan audit | siapa mengubah apa |
+
+Untuk modpack, pilih **Minimal** (hanya mod yang diperlukan, untuk RAM 8 GB atau kurang) atau **Regular** (ditambah mod opsional), isi versi seperti `1.2.0`, lalu unggah satu ZIP. Keduanya harus bisa masuk server yang sama, jadi mod tambahan di Regular harus mod sisi pemain. Versi yang gagal boleh diunggah ulang.
 
 Contoh isi arsip:
 
 ~~~text
 kazoku-1.2.0.zip
   mods/
-    kazoku-login.jar
+    zokuLoginSystem.jar
   config/
     contoh.toml
 ~~~
@@ -20,13 +31,13 @@ Terapkan migrasi terbaru lalu jalankan API dan worker. Tidak ada kunci tanda tan
 
 ## ZokuWebsite
 
-Tanpa login, buka bagian unduhan. Pemain bisa mengunduh installer ZokuLauncher untuk Windows atau Linux, atau **Unduh Modpack (ZIP)** jika tidak mau memakai launcher. Installer muncul setelah rilis launcher diterbitkan, dan ZIP muncul setelah modpack diunggah dari Panel. Gunakan launcher **0.0.3 atau lebih baru**.
+Tanpa login, buka bagian unduhan. Pemain bisa mengunduh installer ZokuLauncher untuk Windows atau Linux, atau ZIP modpack Minimal/Regular jika tidak mau memakai launcher. Installer muncul setelah rilis launcher diterbitkan, dan ZIP muncul setelah modpack diunggah dari Panel. Gunakan launcher **0.0.3 atau lebih baru**.
 
 Modpack bersifat publik: siapa pun yang tahu alamatnya bisa mengunduh. Unggah hanya mod yang boleh disebarkan.
 
 ## ZokuLauncher
 
-Pilih **Masuk Microsoft** atau isi nama offline, klik **Unduh Instance**, lalu **Main Sekarang**. ZokuAccount tidak diperlukan. Launcher mencocokkan ukuran dan SHA-256 ZIP dengan manifest sebelum mengekstrak ke folder sementara. Berkas hasil ekstrak diverifikasi sebelum instance diperbarui. Folder save pemain tetap berada di direktori yang sama.
+Launcher menyarankan modpack Minimal untuk komputer dengan RAM 8 GB atau kurang; pilihannya bisa diganti di **Pengaturan**. Pilih **Masuk Microsoft** atau isi nama offline, klik **Unduh Instance**, lalu **Main Sekarang**. ZokuAccount tidak diperlukan. Launcher mencocokkan ukuran dan SHA-256 ZIP dengan manifest sebelum mengekstrak ke folder sementara. Berkas hasil ekstrak diverifikasi sebelum instance diperbarui. Folder save pemain tetap berada di direktori yang sama.
 
 ### Log dan crash
 
@@ -44,4 +55,4 @@ Login Microsoft memerlukan `MICROSOFT_CLIENT_ID`, ditanam saat membangun install
 
 Pemain tidak perlu memasang apa pun sendiri. Saat **Unduh Instance**, launcher mengambil Java 21 (bila belum ada di komputer), Minecraft 1.21.1 dan asetnya dari Mojang, lalu menjalankan installer resmi NeoForge 21.1.268. Unduhan pertama sekitar 1 GB dan disimpan di `%LOCALAPPDATA%\Kazoku\minecraft` (Linux: `~/.local/share/Kazoku/minecraft`), terpisah dari `.minecraft` milik pemain. Menjalankannya lagi memeriksa berkas dan hanya mengunduh yang hilang atau rusak. ZIP modpack berisi mod dan konfigurasi saja. Jika `ZOKU_MINECRAFT_HOME` diisi, launcher memakai instalasi itu dan tidak memasang apa pun.
 
-Mode lokal debug masih tersedia untuk uji tanpa akun. Pengelolaan installer serta server dapat dibuka dari **Rilis launcher & server** di panel.
+Mode lokal debug masih tersedia untuk uji tanpa akun. Installer dikelola di halaman **Rilis launcher**.

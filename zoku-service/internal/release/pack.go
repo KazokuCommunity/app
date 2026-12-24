@@ -1,6 +1,7 @@
 package release
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 type packFile struct {
@@ -143,7 +145,7 @@ func (s *Service) PublishPack(ctx context.Context, dir, version string) error {
 	defer tx.Rollback(ctx)
 	stable := os.Getenv("ZOKU_ENV") == "local" && os.Getenv("PACK_CANDIDATE") != "1"
 	if stable {
-		if _, e = tx.Exec(ctx, "UPDATE packs SET stable=false WHERE stable"); e != nil {
+		if _, e = tx.Exec(ctx, "UPDATE packs SET stable=false WHERE stable AND variant='regular'"); e != nil {
 			return e
 		}
 	}
@@ -166,10 +168,36 @@ func (s *Service) launcher(ctx context.Context, auth string) (principal, int) {
 	return p, status
 }
 
-// stablePack memuat modpack aktif dan menulis galatnya sendiri bila gagal.
-func (s *Service) stablePack(w http.ResponseWriter, r *http.Request) (m pack, payload []byte, ok bool) {
+// packVariant membaca ?variant=; kosong berarti regular.
+func packVariant(r *http.Request) (string, bool) {
+	variant := cmp.Or(r.URL.Query().Get("variant"), "regular")
+	return variant, variant == "minimal" || variant == "regular"
+}
+
+// stablePack memuat modpack aktif, menurut ID bila ada di jalur atau menurut
+// varian, dan menulis galatnya sendiri bila gagal.
+func (s *Service) stablePack(w http.ResponseWriter, r *http.Request) (m pack, variant string, payload []byte, ok bool) {
+	variant, valid := packVariant(r)
+	if !valid {
+		fail(w, 400)
+		return
+	}
 	var id string
-	if e := s.DB.QueryRow(r.Context(), "SELECT id,payload FROM packs WHERE stable").Scan(&id, &payload); e != nil {
+	var e error
+	if wanted := r.PathValue("id"); wanted != "" {
+		if !validID(wanted) {
+			fail(w, 410)
+			return
+		}
+		e = s.DB.QueryRow(r.Context(), "SELECT id,variant,payload FROM packs WHERE stable AND id=$1", wanted).Scan(&id, &variant, &payload)
+		if errors.Is(e, pgx.ErrNoRows) {
+			fail(w, 410)
+			return
+		}
+	} else {
+		e = s.DB.QueryRow(r.Context(), "SELECT id,payload FROM packs WHERE stable AND variant=$1", variant).Scan(&id, &payload)
+	}
+	if e != nil {
 		dbFail(w, e)
 		return
 	}
@@ -181,9 +209,41 @@ func (s *Service) stablePack(w http.ResponseWriter, r *http.Request) (m pack, pa
 	return
 }
 
+func packInfo(m pack, variant string) data {
+	return data{"variant": variant, "version": m.Version, "size_bytes": m.Archive.Size, "sha256": m.Archive.SHA, "minecraft": m.Minecraft, "neoforge": m.NeoForge}
+}
+
+// publicModpacks mendaftar varian yang bisa diunduh, minimal lebih dulu.
+func (s *Service) publicModpacks(w http.ResponseWriter, r *http.Request) {
+	rows, e := s.DB.Query(r.Context(), "SELECT variant,payload FROM packs WHERE stable ORDER BY variant")
+	if e != nil {
+		dbFail(w, e)
+		return
+	}
+	defer rows.Close()
+	list := []data{}
+	for rows.Next() {
+		var variant string
+		var payload []byte
+		var m pack
+		if rows.Scan(&variant, &payload) != nil || json.Unmarshal(payload, &m) != nil {
+			fail(w, 503)
+			return
+		}
+		if m.Archive != nil {
+			list = append(list, packInfo(m, variant))
+		}
+	}
+	if rows.Err() != nil {
+		fail(w, 503)
+		return
+	}
+	reply(w, 200, data{"data": list})
+}
+
 // publicModpack melayani ZIP yang diunggah dari Panel untuk pemain tanpa launcher.
 func (s *Service) publicModpack(w http.ResponseWriter, r *http.Request) {
-	m, _, ok := s.stablePack(w, r)
+	m, variant, _, ok := s.stablePack(w, r)
 	if !ok {
 		return
 	}
@@ -192,27 +252,26 @@ func (s *Service) publicModpack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !strings.HasSuffix(r.URL.Path, "/download") {
-		reply(w, 200, data{"data": data{"version": m.Version, "size_bytes": m.Archive.Size, "sha256": m.Archive.SHA, "minecraft": m.Minecraft, "neoforge": m.NeoForge}})
+		reply(w, 200, data{"data": packInfo(m, variant)})
 		return
 	}
 	name := "Zoku-Modpack-" + m.Version + ".zip"
+	if variant != "regular" {
+		name = "Zoku-Modpack-" + variant + "-" + m.Version + ".zip"
+	}
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
 	s.serveDiskObject(w, r, m.Archive.Source, name, m.Archive.SHA)
 }
 
 // gamePack terbuka tanpa akun; launcher mencocokkan ukuran dan SHA-256 dari manifest.
 func (s *Service) gamePack(w http.ResponseWriter, r *http.Request) {
-	m, payload, ok := s.stablePack(w, r)
+	m, variant, payload, ok := s.stablePack(w, r)
 	if !ok {
 		return
 	}
 	id := m.ID
 	if r.PathValue("id") == "" {
-		reply(w, 200, data{"data": data{"release_id": id, "pack_version": m.Version, "min_launcher": m.Min}})
-		return
-	}
-	if r.PathValue("id") != id {
-		fail(w, 410)
+		reply(w, 200, data{"data": data{"release_id": id, "variant": variant, "pack_version": m.Version, "min_launcher": m.Min}})
 		return
 	}
 	hash := r.PathValue("hash")

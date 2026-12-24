@@ -1,0 +1,15 @@
+# Akses database dari jaringan rumah, dinyalakan lewat zokuManage. Database sendiri
+# tetap di loopback; penerus ini hanya menerima jaringan yang tercatat di lan.env.
+services:
+  db-lan:
+    image: debian:bookworm-slim
+    network_mode: host
+    user: "${SERVICE_UID:?}:${SERVICE_GID:?}"
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    volumes:
+      - ../build/bin:/bin-kazoku:ro
+    env_file: ${ZOKU_LAN_ENV:?}
+    command: [/bin-kazoku/zokumanage, forward]
+    restart: unless-stopped

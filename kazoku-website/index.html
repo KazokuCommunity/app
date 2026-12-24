@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Kenali komunitas Minecraft Java Kazoku, temukan ZokuLauncher, dan ikuti panduan memasang modpack resmi.">
-  <meta name="theme-color" content="#faf4e9">
-  <title>Dunia Minecraft Kazoku | Kazoku Community</title>
+  <meta name="description" content="Server Minecraft Java Kazoku. Unduh ZokuLauncher atau modpack resmi, lalu masuk ke server.">
+  <meta name="theme-color" content="#15111a">
+  <title>Kazoku, server Minecraft Java</title>
   <link rel="icon" href="assets/torii.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="./main.ts"></script>
@@ -14,91 +14,71 @@
   <a href="#utama" class="skip">Lewati navigasi</a>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="torii" viewBox="0 0 40 40"><path d="M2 5q18 4.8 36 0l-2.5 5q-15.5 3.6-31 0zM6 16h28v3.6H6zM10.2 10.5l4.5.4-1.8 24H8.3zm15.2.4 4.5-.4 1.8 24.4h-4.6zM18 11h4v6h-4z"/></symbol>
-    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
-    <symbol id="book" viewBox="0 0 24 24"><path d="M3 4.5q5-1.3 9 1.7 4-3 9-1.7v14q-5-1-9 1.7-4-2.7-9-1.7zM12 6.2v14"/></symbol>
-    <symbol id="member" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="3.5"/><path d="M4.5 20v-2a7.5 7.5 0 0 1 15 0v2z"/></symbol>
-    <symbol id="block" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zm0 10 9-5m-9 5L3 7m9 5v10"/></symbol>
   </svg>
-  <header class="topbar">
-    <div class="mast container">
-      <a class="brand" href="#awal"><svg class="brand-mark" aria-hidden="true"><use href="#torii"/></svg>Kazoku Community</a>
-      <nav class="nav-links" aria-label="Navigasi utama">
-        <a href="#komunitas">Komunitas</a><a href="#panduan">Panduan</a><a href="#faq">FAQ</a>
-        <button type="button" class="nav-account" popovertarget="akses-akun" hidden><svg class="icon" aria-hidden="true"><use href="#member"/></svg>Akun</button>
+  <div class="hero">
+    <div class="scene"><img src="assets/desa-kazoku.webp" srcset="assets/desa-kazoku-kecil.webp 960w, assets/desa-kazoku.webp 1983w" sizes="(max-width: 768px) 240vw, 100vw" width="1983" height="793" alt="" fetchpriority="high"></div>
+    <header class="wrap mast">
+      <a class="brand" href="#awal"><svg aria-hidden="true"><use href="#torii"/></svg>Kazoku Community</a>
+      <nav class="links" aria-label="Navigasi utama">
+        <a href="#mulai">Cara main</a><a href="#modpack">Modpack</a><a href="#unduhan">Unduhan</a><a href="#faq">Tanya jawab</a>
+        <a id="discord" hidden rel="noopener">Discord</a>
+        <button type="button" popovertarget="akses-akun" hidden>Akun</button>
       </nav>
+    </header>
+    <div class="wrap welcome">
+      <p id="server" class="sign" role="status"><span class="lamp" aria-hidden="true"></span><span>Memeriksa server…</span></p>
+      <h1>Main di Kazoku</h1>
+      <p>Server Minecraft Java dengan modpack sendiri. Launcher menyiapkan semuanya, Anda tinggal masuk.</p>
+      <div class="actions">
+        <a id="utama-unduh" class="button" href="#unduhan">Unduh ZokuLauncher</a>
+        <a class="button second" href="#modpack">Lihat modpack</a>
+      </div>
+      <p id="utama-info" class="quiet">Untuk Windows dan Linux 64-bit</p>
     </div>
-  </header>
-  <section id="akses-akun" class="account-panel" popover aria-labelledby="account-title">
-    <div class="account-heading">
-      <h2 id="account-title">ZokuAccount</h2>
-      <button type="button" class="account-close" popovertarget="akses-akun" popovertargetaction="hide" aria-label="Tutup">&times;</button>
-    </div>
-    <div id="account" aria-live="polite">
-      <p>ZokuAccount saat ini hanya dipakai pengelola.</p>
-      <p>Layanan akun belum tersedia.</p>
-    </div>
-  </section>
+  </div>
   <main id="utama">
-    <section class="hero" aria-labelledby="judul">
-      <div class="hero-scene"><img src="assets/desa-kazoku.webp" srcset="assets/desa-kazoku-kecil.webp 960w, assets/desa-kazoku.webp 1983w" sizes="(max-width: 768px) 140vw, (min-width: 1540px) 1540px, 100vw" width="1983" height="793" alt="Desa blok dengan jembatan merah dan gerbang torii di tepi sungai." fetchpriority="high"></div>
-      <div class="hero-copy container">
-        <h1 id="judul">Dunia Minecraft<br>Kazoku</h1>
-        <p class="lead">Jelajahi dunia Create bersama komunitas Kazoku.</p>
-        <div class="actions">
-          <a class="button" href="#unduhan"><svg class="icon" aria-hidden="true"><use href="#download"/></svg>Unduh ZokuLauncher</a>
-          <a class="button" href="#modpack"><svg class="icon" aria-hidden="true"><use href="#block"/></svg>Unduh Modpack</a>
-        </div>
-      </div>
-    </section>
-    <section id="panduan" class="guide container" aria-labelledby="guide-title">
-      <h2 id="guide-title">Cara bergabung</h2>
+    <section id="mulai" class="section" aria-labelledby="mulai-judul"><div class="wrap">
+      <h2 id="mulai-judul">Dari unduh sampai masuk server</h2>
       <ol class="steps">
-        <li><svg class="icon" aria-hidden="true"><use href="#download"/></svg><div><h3><a href="#unduhan">Unduh dan pasang launcher</a></h3><p>Pilih installer Windows atau Linux, lalu jalankan installer.</p></div></li>
-        <li><svg class="icon" aria-hidden="true"><use href="#block"/></svg><div><h3>Buka ZokuLauncher</h3><p>Masuk dengan akun Microsoft atau isi nama offline, unduh instance, lalu main. Java, Minecraft, dan NeoForge dipasang otomatis (unduhan pertama sekitar 1 GB).</p></div></li>
+        <li><h3>Pasang launcher</h3><p>Jalankan installer dan pilih foldernya. Java dan Minecraft tidak perlu dipasang sendiri.</p></li>
+        <li><h3>Pilih nama</h3><p>Isi nama pemain, atau masuk dengan akun Microsoft. Tidak perlu mendaftar di website ini.</p></li>
+        <li><h3>Unduh, lalu main</h3><p>Unduhan pertama sekitar 1 GB. Saat pertama masuk server, buat password untuk menjaga nama Anda.</p></li>
       </ol>
-    </section>
-    <section id="komunitas" class="community" aria-labelledby="community-title">
-      <div class="container community-inner">
-        <div>
-          <h2 id="community-title">Komunitas Kazoku</h2>
-          <p id="server" role="status">Status server belum tersedia.</p>
-        </div>
-        <p class="lead">Kita bermain di server Minecraft Java Edition dengan satu modpack resmi. Tim Kazoku menyiapkan mod dan versi NeoForge untuk setiap rilis agar semua pemain bisa memulai dari dunia yang sama.</p>
+    </div></section>
+    <section id="modpack" class="section raised" aria-labelledby="modpack-judul"><div class="wrap">
+      <h2 id="modpack-judul">Pilih modpack sesuai komputer</h2>
+      <p class="quiet">Keduanya masuk ke server yang sama. Launcher menyarankan salah satunya dari RAM komputer Anda, dan pilihannya bisa diganti kapan saja.</p>
+      <div class="packs">
+        <article class="pack" data-variant="minimal"><h3>Minimal</h3><p class="fit">RAM 8 GB atau kurang</p><p>Hanya mod yang diperlukan untuk masuk server.</p><div class="slot"></div></article>
+        <article class="pack" data-variant="regular"><h3>Regular</h3><p class="fit">RAM lebih dari 8 GB</p><p>Semua mod minimal, ditambah mod opsional untuk tampilan dan kenyamanan.</p><div class="slot"></div></article>
       </div>
-    </section>
-    <section id="unduhan" class="container release" aria-labelledby="release-title">
-      <figure class="launcher-preview">
-        <img src="assets/pratinjau-launcher.webp" width="1080" height="675" loading="lazy" alt="Rancangan beranda ZokuLauncher dengan pilihan profil resmi, profil kustom, dan tombol Main.">
-        <figcaption>Pratinjau desain ZokuLauncher</figcaption>
-      </figure>
-      <div class="release-copy">
-        <h2 id="release-title">ZokuLauncher</h2>
-        <p class="lead">Pasang dan perbarui modpack Kazoku dari satu tempat.</p>
-        <div id="rilis" class="release-state" aria-live="polite">
-          <h3>Menunggu rilis perdana</h3>
-          <p>Installer Windows dan Linux 64-bit akan tersedia di sini.</p>
-        </div>
-        <div id="modpack" class="release-state" aria-live="polite">
-          <p>Modpack belum diterbitkan.</p>
-        </div>
+      <p id="manual" class="quiet" hidden></p>
+    </div></section>
+    <section id="unduhan" class="section" aria-labelledby="unduhan-judul"><div class="wrap get">
+      <img src="assets/pratinjau-launcher.webp" width="1160" height="748" loading="lazy" alt="Pengaturan ZokuLauncher: pilihan modpack Minimal atau Regular dan memori game.">
+      <div>
+        <h2 id="unduhan-judul">ZokuLauncher</h2>
+        <p>Memasang modpack, memperbaruinya, dan membuka game dari satu tempat.</p>
+        <div id="rilis" class="files" aria-live="polite"><p>Memeriksa installer…</p></div>
       </div>
-    </section>
-    <section id="faq" class="help container" aria-labelledby="help-title">
-      <h2 id="help-title">Sebelum bermain</h2>
-      <div class="questions">
-        <details><summary>Akun apa yang perlu saya siapkan?</summary><p>Tidak perlu akun tambahan. Di launcher, masuk dengan akun Minecraft Microsoft atau isi nama pengguna untuk bermain offline.</p></details>
-        <details><summary>Bagaimana cara masuk ke server?</summary><p>Jika memakai nama offline, daftarkan kata sandi khusus server saat pertama bergabung. Gunakan kata sandi itu setiap kali masuk kembali.</p></details>
-        <details><summary>Versi NeoForge mana yang saya perlukan?</summary><p>Versi Minecraft dan NeoForge mengikuti rilis modpack. Pilih profil resmi agar launcher memasang versi yang sesuai.</p></details>
-        <details><summary>Bisakah saya menambahkan mod sendiri?</summary><p>Belum bisa lewat launcher. Profil kustom direncanakan untuk pembaruan berikutnya.</p></details>
+    </div></section>
+    <section id="faq" class="section raised" aria-labelledby="faq-judul"><div class="wrap">
+      <h2 id="faq-judul">Tanya jawab</h2>
+      <div class="faq">
+        <details><summary>Saya tidak punya akun Microsoft. Bisa main?</summary><p>Bisa. Isi nama pemain 3 sampai 16 huruf, angka, atau garis bawah di launcher.</p></details>
+        <details><summary>Password server itu untuk apa?</summary><p>Supaya orang lain tidak bisa masuk memakai nama Anda. Password dibuat saat pertama masuk server dan hanya ditanyakan lagi kalau Anda pindah komputer. Kalau lupa, minta admin menggantinya.</p></details>
+        <details><summary>Bolehkah menambah mod sendiri?</summary><p>Boleh. Buka halaman Mod di launcher lalu cari di Modrinth. Mod bawaan modpack tetap terkunci.</p></details>
+        <details><summary>Saya memakai launcher lain. Bagaimana caranya?</summary><p>Unduh ZIP modpack di atas, pasang versi Minecraft dan NeoForge yang tertulis di sana, lalu ekstrak folder mods dan config ke folder game.</p></details>
       </div>
-    </section>
+    </div></section>
   </main>
-  <footer class="site-footer">
-    <div class="foot container">
-      <a class="brand" href="#awal"><svg class="brand-mark" aria-hidden="true"><use href="#torii"/></svg>Kazoku Community</a>
-      <a href="#awal">Kembali ke atas</a>
-    </div>
-    <p class="container disclaimer">Kazoku Community adalah komunitas independen yang tidak berafiliasi dengan Mojang atau Microsoft.</p>
+  <footer class="wrap">
+    <a class="brand" href="#awal"><svg aria-hidden="true"><use href="#torii"/></svg>Kazoku Community</a>
+    <p class="quiet">Komunitas independen, tidak berafiliasi dengan Mojang atau Microsoft.</p>
   </footer>
+  <section id="akses-akun" class="account" popover aria-labelledby="akun-judul">
+    <header><h2 id="akun-judul">ZokuAccount</h2><button type="button" popovertarget="akses-akun" popovertargetaction="hide" aria-label="Tutup">&times;</button></header>
+    <div id="account" aria-live="polite"></div>
+  </section>
 </body>
 </html>

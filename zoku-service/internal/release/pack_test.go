@@ -46,9 +46,9 @@ func exercisePack(t *testing.T, s *Service) {
 	dir, profile := t.TempDir(), t.TempDir()
 	must(os.Mkdir(dir+"/mods", 0700))
 	must(os.Mkdir(dir+"/config", 0700))
-	jar, e := os.ReadFile("../../integrations/neoforge/build/libs/kazoku-login-0.0.2.jar")
+	jar, e := os.ReadFile("../../integrations/neoforge/build/libs/zokuLoginSystem-1.0.0.jar")
 	must(e)
-	must(os.WriteFile(dir+"/mods/kazoku-login.jar", jar, 0600))
+	must(os.WriteFile(dir+"/mods/zokuLoginSystem.jar", jar, 0600))
 	for _, version := range []string{"1.0.0", "1.0.1"} {
 		must(os.WriteFile(dir+"/config/version.txt", []byte(version), 0600))
 		must(s.PublishPack(t.Context(), dir, version))

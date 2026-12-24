@@ -74,7 +74,7 @@ function Build-KazokuService {
 function Build-KazokuMod {
     & "$mod/gradlew.bat" --project-dir "$mod" jar
     if ($LASTEXITCODE -ne 0) { throw 'Build Gradle gagal.' }
-    if (-not (Test-Path -LiteralPath "$mod/build/libs/kazoku-login-0.0.2.jar")) {
+    if (-not (Test-Path -LiteralPath "$mod/build/libs/zokuLoginSystem-1.0.0.jar")) {
         throw 'JAR yang dipakai launcher debug tidak ditemukan.'
     }
 }

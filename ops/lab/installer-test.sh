@@ -51,17 +51,18 @@ fi
 cat /tmp/download.log
 grep -F 'Terminal interaktif diperlukan.' /tmp/download.log
 test -x "/opt/zoku/$SERVER_TAG/ops/build/bin/zokuservice"
-printf '%s\n' y y y example.net '' '' n \
-  'postgres://zoku:fixture@127.0.0.1:55432/zoku' n n y |
+printf '%s\n' y y y example.net '' '' n db.example.net 'Nama Salah' kazoku_app kazoku_data 'p@ss/w ord' n n y |
   bash "/opt/zoku/$SERVER_TAG/install.sh" --configure-only
 grep -F "API_HOST='api.example.net'" "$HOME/.config/zoku-install/compose.env"
 grep -F "ZOKU_STORAGE_DIR='/storage'" "$HOME/.config/zoku-install/api.env"
 grep -F "ZOKU_STORAGE_DIR='/storage'" "$HOME/.config/zoku-install/worker.env"
 ! grep -q '^S3_' "$HOME/.config/zoku-install/api.env"
+grep -Fx "DATABASE_URL='postgres://kazoku_app:p%40ss%2Fw%20ord@db.example.net:5432/kazoku_data?sslmode=verify-full'" \
+  "$HOME/.config/zoku-install/migrator.env"
 test "$(stat -c '%a:%u:%g' "$HOME/.config/zoku-install/storage")" = 700:65534:65534
 test "$(stat -c '%a' "$HOME/.config/zoku-install/migrator.env")" = 600
 local_db="$HOME/db-bawaan"
-printf '%s\n' y y y example.net '' '' '' '' smtp@example.net 'abcd efgh' n y |
+printf '%s\n' y y y example.net '' '' '' kazoku_user kazoku_db '' '' smtp@example.net 'abcd efgh' n y |
   ZOKU_INSTALL_CONFIG_DIR="$local_db" bash "/opt/zoku/$SERVER_TAG/install.sh" --configure-only > /tmp/db.log 2>&1
 ! grep -q 'abcd' /tmp/db.log
 grep -Fx "SMTP_USERNAME='smtp@example.net'" "$local_db/api.env"
@@ -71,11 +72,12 @@ grep -Fx "SMTP_APP_PASSWORD='abcdefgh'" "$local_db/api.env"
 ! grep -q '^SMTP_' "$HOME/.config/zoku-install/api.env"
 secret=$(sed -n "s/^POSTGRES_PASSWORD='\(.*\)'$/\1/p" "$local_db/postgres.env")
 test "${#secret}" -eq 48
-dsn="DATABASE_URL='postgres://zoku:$secret@127.0.0.1:55432/zoku?sslmode=disable'"
+dsn="DATABASE_URL='postgres://kazoku_user:$secret@127.0.0.1:55432/kazoku_db?sslmode=disable'"
 grep -Fx "$dsn" "$local_db/api.env"
 grep -Fx "$dsn" "$local_db/worker.env"
 grep -Fx "$dsn" "$local_db/migrator.env"
-grep -Fx "POSTGRES_USER='zoku'" "$local_db/postgres.env"
+grep -Fx "POSTGRES_USER='kazoku_user'" "$local_db/postgres.env"
+grep -Fx "POSTGRES_DB='kazoku_db'" "$local_db/postgres.env"
 grep -Fx "ZOKU_DB_ENV='$local_db/postgres.env'" "$local_db/compose.env"
 test "$(stat -c '%a' "$local_db/postgres.env")" = 600
 test -x "$local_db/zoku-compose"
@@ -83,6 +85,12 @@ test -x "$local_db/zoku-compose"
 "$local_db/zoku-compose" echo-args > /tmp/args.log 2>&1 || true
 grep -F 'ops/staging/postgres.yaml' /tmp/args.log
 test ! -e "$HOME/.config/zoku-install/postgres.env"
+grep -Fx "ZOKU_LAN_ENV='$local_db/lan.env'" "$local_db/compose.env"
+! grep -F 'lan.yaml' /tmp/args.log
+printf "LAN_PORT='5432'\nLAN_ROLE='heidisql'\nLAN_NETWORKS='192.168.1.0/24'\n" > "$local_db/lan.env"
+"$local_db/zoku-compose" echo-args > /tmp/args.log 2>&1 || true
+grep -F 'ops/staging/lan.yaml' /tmp/args.log
+rm "$local_db/lan.env"
 # Server Alpine tanpa Docker: installer memasangnya lewat apk (tiruan).
 mkdir /tmp/apk-mock
 cat > /tmp/apk-mock/apk <<'MOCK'
@@ -98,6 +106,10 @@ grep -Fx 'add --no-cache docker docker-cli-compose curl ca-certificates' /tmp/ap
 grep -F 'https://example.net/auth/register' /tmp/apk-install.log
 grep -F 'zoku-compose exec api /bin-kazoku/zokuservice bootstrap' /tmp/apk-install.log
 ! grep -F 'SMTP belum diatur' /tmp/apk-install.log
+# Perintah zokuManage terpasang dan membaca paket yang aktif.
+grep -Fx "ZOKU_INSTALL_CONFIG_DIR='$local_db'" /usr/local/bin/zokuManage
+zokuManage --help | grep -F 'Pengelola server Zoku'
+rm /usr/local/bin/zokuManage /usr/local/bin/zokumanage
 c="$HOME/.config/zoku-install"
 old=/opt/zoku/server-v0.0.0
 target="/opt/zoku/$SERVER_TAG"
@@ -113,6 +125,7 @@ bash /assets/update.sh
 test ! -e "$old"
 test "$(cat "$c/install-root")" = "$target"
 grep -F '# Fixture Cloudflare Tunnel' "$c/Caddyfile"
+test -x /usr/local/bin/zokuManage
 test "$(cat "$c/storage/fixture")" = fixture
 cp "$c/api.env" "$c/api-custom.env"
 printf "\nexport SMTP_USERNAME='old@example.net'\nSMTP_APP_PASSWORD='old-fixture'\n" >> "$c/api-custom.env"
@@ -132,6 +145,7 @@ test "$(grep -c 'SMTP_USERNAME=' "$c/api-custom.env")" = 1
 ! grep -q '^SMTP_' "$c/api.env"
 test "$(stat -c '%a' "$c/api-custom.env")" = 600
 bash /assets/uninstall.sh --yes
+test ! -e /usr/local/bin/zokuManage
 test ! -e "$target"
 test "$(cat "$c/storage/fixture")" = fixture
 test -s "$c/api.env"
