@@ -1,5 +1,4 @@
 """Latihan F1 pada katalog lokal kosong. Jalankan dari root setelah login CLI."""
-import base64
 import hashlib
 import json
 import os
@@ -66,9 +65,6 @@ with tempfile.TemporaryDirectory() as directory:
     else:
         file.write_text("Kazoku F1 " + version)
     upload = ["release", "upload", release, *flags, "--file", str(file)]
-    cli(*upload, "--signature", base64.b64encode(bytes(64)).decode())
-    validate("failed")
-    assert catalog() == []
     artifact = cli(*upload)["artifact_id"]
     validate("done")
     cli("release", "promote", release, "--target", target)

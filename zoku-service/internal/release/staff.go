@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
@@ -43,16 +42,6 @@ func (s *Service) manage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "GET" || r.Method == "HEAD" {
-		if resource == "servers" {
-			version, list, e := snapshot(ctx, s.DB)
-			if e != nil {
-				dbFail(w, e)
-				return
-			}
-			w.Header().Set("ETag", etag(version))
-			reply(w, 200, data{"data": data{"revision": version, "players": list}})
-			return
-		}
 		s.readStaff(w, r, resource, id, p)
 		return
 	}
@@ -76,12 +65,11 @@ func (s *Service) manage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Name, Reference, Status, Reason string
-		Username, Email, Action         string
-		Confirm                         string
-		Active                          *bool
-		UUID                            string `json:"game_uuid"`
-		Roles                           []string
+		Name, Reason            string
+		Username, Email, Action string
+		Confirm                 string
+		Active                  *bool
+		Roles                   []string
 	}
 	dec := json.NewDecoder(strings.NewReader(string(body)))
 	dec.DisallowUnknownFields()
@@ -139,12 +127,12 @@ func (s *Service) manage(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503)
 		return
 	}
-	action := "member.created"
+	action := ""
 	e = nil
 	var version int64 = 1
 	code = 200
 	emailPurpose, emailAddress := "", ""
-	if resource == "accounts" && r.Method != "PUT" {
+	if r.Method != "PUT" {
 		change, err := changeAccount(ctx, tx, p, id, rev, in.Action, in.Name, in.Username, in.Email, in.Active, s.accountMail != nil)
 		if err != nil {
 			dbFail(w, err)
@@ -156,66 +144,8 @@ func (s *Service) manage(w http.ResponseWriter, r *http.Request) {
 		}
 		id, version, code, action = change.id, change.revision, change.status, change.action
 		emailPurpose, emailAddress = change.emailPurpose, change.emailAddress
-	} else if resource == "servers" {
-		var status string
-		if e = tx.QueryRow(ctx, "SELECT status FROM members WHERE id=$1 FOR UPDATE", id).Scan(&status); e != nil {
-			dbFail(w, e)
-			return
-		}
-		if e = tx.QueryRow(ctx, "SELECT revision FROM server_access WHERE server_id='kazoku' FOR UPDATE").Scan(&version); e != nil {
-			dbFail(w, e)
-			return
-		}
-		if etag(version) != rev {
-			fail(w, 412)
-			return
-		}
-		if r.Method == "PUT" {
-			if status != "active" {
-				fail(w, 409)
-				return
-			}
-			action = "whitelist.granted"
-			_, e = tx.Exec(ctx, "INSERT INTO whitelist VALUES($1)", id)
-		} else {
-			action = "whitelist.revoked"
-			e = tx.QueryRow(ctx, "DELETE FROM whitelist WHERE member_id=$1 RETURNING member_id", id).Scan(&id)
-		}
-		if e == nil {
-			e = tx.QueryRow(ctx, "UPDATE server_access SET revision=revision+1 RETURNING revision").Scan(&version)
-		}
 	} else {
 		switch r.Method {
-		case "POST":
-			in.Reference = strings.TrimSpace(in.Reference)
-			if !regexp.MustCompile("^[a-zA-Z0-9_]{3,16}$").MatchString(in.Name) || in.Reference == "" || in.UUID != "" && !validID(in.UUID) {
-				fail(w, 422)
-				return
-			}
-			code = 201
-			in.Reason = in.Reference
-			e = tx.QueryRow(ctx, "INSERT INTO members(name,game_uuid,reference) VALUES($1,NULLIF($2,'')::uuid,$3) RETURNING id", in.Name, in.UUID, in.Reference).Scan(&id)
-		case "PATCH":
-			var before string
-			e = tx.QueryRow(ctx, "SELECT revision,status FROM members WHERE id=$1 FOR UPDATE", id).Scan(&version, &before)
-			if e != nil {
-				dbFail(w, e)
-				return
-			}
-			if rev != etag(version) {
-				fail(w, 412)
-				return
-			}
-			if !(in.Status == "active" && before != "active" || in.Status == "suspended" && before == "active") {
-				fail(w, 409)
-				return
-			}
-			action = "member." + before + "." + in.Status
-			version++
-			_, e = tx.Exec(ctx, "UPDATE members SET revision=$2,status=$3,updated_at=now() WHERE id=$1", id, version, in.Status)
-			if e == nil && in.Status == "suspended" {
-				_, e = tx.Exec(ctx, "WITH removed AS (DELETE FROM whitelist WHERE member_id=$1 RETURNING member_id) UPDATE server_access SET revision=revision+1 WHERE EXISTS(SELECT FROM removed)", id)
-			}
 		case "PUT":
 			if in.Roles == nil || len(in.Roles) > 1 || len(in.Roles) == 1 && in.Roles[0] != "admin" {
 				fail(w, 422)
@@ -307,35 +237,16 @@ func (s *Service) readStaff(w http.ResponseWriter, r *http.Request, resource, id
 		return
 	}
 	ctx := r.Context()
-	if id != "" {
-		var result json.RawMessage
-		var rev int64
-		var e error
-		e = s.DB.QueryRow(ctx, "SELECT row_to_json(m),revision FROM members m WHERE id=$1", id).Scan(&result, &rev)
-		if e != nil {
-			dbFail(w, e)
-			return
-		}
-		w.Header().Set("ETag", etag(rev))
-		reply(w, 200, data{"data": result})
-		return
-	}
 	q := r.URL.Query()
-	var rows pgx.Rows
-	var e error
-	if resource == "audit" {
-		for _, field := range []string{"from", "until"} {
-			if value := q.Get(field); value != "" {
-				if _, err := time.Parse(time.RFC3339, value); err != nil {
-					fail(w, 400)
-					return
-				}
+	for _, field := range []string{"from", "until"} {
+		if value := q.Get(field); value != "" {
+			if _, err := time.Parse(time.RFC3339, value); err != nil {
+				fail(w, 400)
+				return
 			}
 		}
-		rows, e = s.DB.Query(ctx, `SELECT row_to_json(a) FROM audit_events a WHERE ($1='' OR target=$1) AND ($2='' OR actor=$2) AND ($3='' OR action=$3) AND created_at>=COALESCE(NULLIF($4,'')::timestamptz,'-infinity') AND created_at<COALESCE(NULLIF($5,'')::timestamptz,'infinity') ORDER BY id DESC LIMIT 100`, q.Get("target"), q.Get("actor"), q.Get("action"), q.Get("from"), q.Get("until"))
-	} else {
-		rows, e = s.DB.Query(ctx, `SELECT row_to_json(m) FROM members m WHERE strpos(lower(name),lower($1))>0 OR id::text=$1 OR game_uuid::text=$1 ORDER BY updated_at DESC,id LIMIT 100`, strings.TrimSpace(q.Get("q")))
 	}
+	rows, e := s.DB.Query(ctx, `SELECT row_to_json(a) FROM audit_events a WHERE ($1='' OR target=$1) AND ($2='' OR actor=$2) AND ($3='' OR action=$3) AND created_at>=COALESCE(NULLIF($4,'')::timestamptz,'-infinity') AND created_at<COALESCE(NULLIF($5,'')::timestamptz,'infinity') ORDER BY id DESC LIMIT 100`, q.Get("target"), q.Get("actor"), q.Get("action"), q.Get("from"), q.Get("until"))
 	if e != nil {
 		dbFail(w, e)
 		return

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/minio/minio-go/v7"
 )
 
 func validHash(value string) bool {
@@ -39,15 +38,6 @@ func objectKeyValid(key string) bool {
 func (s *Service) putObject(ctx context.Context, key string, body io.Reader, size int64) error {
 	if !objectKeyValid(key) || size <= 0 {
 		return errors.New("objek tidak valid")
-	}
-	if s.files == nil {
-		info, err := s.store.PutObject(ctx, s.bucket, key, body, size, minio.PutObjectOptions{
-			ContentType: "application/octet-stream", DisableMultipart: true, DisableContentSha256: true,
-		})
-		if err == nil && info.Size != size {
-			return errors.New("ukuran objek tidak cocok")
-		}
-		return err
 	}
 	parent := path.Dir(key)
 	if err := s.files.MkdirAll(parent, 0700); err != nil {
@@ -99,21 +89,15 @@ func (s *Service) openObject(ctx context.Context, key string) (io.ReadCloser, er
 	if !objectKeyValid(key) {
 		return nil, os.ErrNotExist
 	}
-	if s.files != nil {
-		file, _, err := s.openDiskObject(key)
-		return file, err
-	}
-	return s.store.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	file, _, err := s.openDiskObject(key)
+	return file, err
 }
 
 func (s *Service) removeObject(ctx context.Context, key string) error {
 	if !objectKeyValid(key) {
 		return os.ErrNotExist
 	}
-	if s.files != nil {
-		return s.files.Remove(key)
-	}
-	return s.store.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{})
+	return s.files.Remove(key)
 }
 
 func (s *Service) serveDiskObject(w http.ResponseWriter, r *http.Request, key, filename, digest string) {

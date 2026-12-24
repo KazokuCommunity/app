@@ -1,16 +1,11 @@
 package release
 
 import (
-	"crypto/ed25519"
-	"encoding/base64"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"testing"
-
-	"github.com/minio/minio-go/v7"
-	"github.com/minio/minio-go/v7/pkg/credentials"
 )
 
 func TestPackPaths(t *testing.T) {
@@ -22,13 +17,10 @@ func TestPackPaths(t *testing.T) {
 	if !validPackPath("config/sample/config.json") {
 		t.Fatal("config")
 	}
-	if offlineID("Steve") != "5627dd98-e6be-3c21-b8a8-e92344183641" {
-		t.Fatal("uuid offline")
-	}
 }
 
-// Opt-in, using the disposable local S3rver lab only.
-func exercisePack(t *testing.T, s *Service, token string) {
+// Opt-in: membutuhkan probe Rust (F3_RUST_TEST) dan port 8080 bebas.
+func exercisePack(t *testing.T, s *Service) {
 	t.Helper()
 	must := func(e error) {
 		t.Helper()
@@ -36,16 +28,17 @@ func exercisePack(t *testing.T, s *Service, token string) {
 			t.Fatal(e)
 		}
 	}
-	key, priv, e := ed25519.GenerateKey(nil)
+	files, e := os.OpenRoot(t.TempDir())
 	must(e)
-	s.key = key
-	t.Setenv("RELEASE_PRIVATE_SEED", base64.StdEncoding.EncodeToString(priv.Seed()))
-	store, e := minio.New("127.0.0.1:19000", &minio.Options{Creds: credentials.NewStaticV4("S3RVER", "S3RVER", ""), Region: "us-east-1", BucketLookup: minio.BucketLookupPath})
-	must(e)
-	s.store = store
-	s.bucket = Bucket
+	s.files = files
+	defer func() { s.files = nil; files.Close() }()
 	t.Setenv("ZOKU_ENV", "local")
-	listener, e := net.Listen("tcp", "127.0.0.1:8080")
+	// Bila diganti, bangun biner uji launcher dengan ZOKU_API_ORIGIN yang sama.
+	addr := os.Getenv("F3_API_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1:8080"
+	}
+	listener, e := net.Listen("tcp", addr)
 	must(e)
 	server := http.Server{Handler: s.Handler()}
 	go server.Serve(listener)
@@ -63,7 +56,7 @@ func exercisePack(t *testing.T, s *Service, token string) {
 			t.Fatal("duplicate")
 		}
 		cmd := exec.Command(os.Getenv("F3_RUST_TEST"), "--ignored", "--exact", "pack::tests::from_service", "--nocapture")
-		cmd.Env = []string{"RELEASE_PUBLIC_KEY=" + base64.StdEncoding.EncodeToString(key), "LAB_PROFILE=" + profile, "LAB_VERSION=" + version, "LAB_LAUNCHER_TOKEN=" + token}
+		cmd.Env = []string{"LAB_PROFILE=" + profile, "LAB_VERSION=" + version}
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		must(cmd.Run())

@@ -1,4 +1,5 @@
 const releases = document.querySelector<HTMLElement>('#rilis')!
+const modpack = document.querySelector<HTMLElement>('#modpack')!
 const account = document.querySelector<HTMLElement>('#account')!
 const server = document.querySelector<HTMLElement>('#server')!
 
@@ -38,16 +39,8 @@ type Installer = {
 }
 
 async function loadReleases() {
-  releases.replaceChildren(element('p', 'Memeriksa akun dan installer…'))
+  releases.replaceChildren(element('p', 'Memeriksa installer…'))
   try {
-    const session = await read<{authenticated: boolean}>('/auth/session')
-    if (!session?.authenticated) {
-      const login = element('a', 'Masuk untuk mengunduh')
-      login.href = '/auth/login'
-      login.className = 'button'
-      releases.replaceChildren(login, element('p', 'Setelah masuk, pilih installer dan jalankan hasil unduhan.'))
-      return
-    }
     const result = await read<{data: Installer[]}>('/api/v1/public/launcher-releases?channel=stable')
     if (!result || result.data.length === 0) {
       releases.replaceChildren(element('h3', 'Menunggu rilis perdana'),
@@ -76,8 +69,33 @@ async function loadReleases() {
   }
 }
 
+type Modpack = { version: string, size_bytes: number, sha256: string, minecraft: string, neoforge: string }
+
+async function loadModpack() {
+  modpack.replaceChildren(element('p', 'Memeriksa modpack…'))
+  try {
+    const result = await read<{data: Modpack}>('/api/v1/public/modpack')
+    if (!result) {
+      modpack.replaceChildren(element('p', 'Modpack belum diterbitkan.'))
+      return
+    }
+    const pack = result.data
+    const link = element('a', 'Unduh Modpack (ZIP)')
+    link.className = 'button'
+    link.href = '/api/v1/public/modpack/download'
+    const hash = element('details', '')
+    hash.append(element('summary', 'Periksa SHA-256'), element('code', pack.sha256))
+    modpack.replaceChildren(link,
+      element('p', 'Versi ' + pack.version + ' · ' + (pack.size_bytes / 1e6).toFixed(1) + ' MB'),
+      element('p', 'Tanpa launcher: pasang Minecraft ' + pack.minecraft + ' dan NeoForge ' + pack.neoforge + ', lalu ekstrak folder mods dan config ke folder game.'),
+      hash)
+  } catch {
+    modpack.replaceChildren(element('p', 'Modpack belum bisa dimuat.'), action('Coba lagi', loadModpack))
+  }
+}
+
 async function loadAccount() {
-  const intro = element('p', 'Gunakan ZokuAccount untuk masuk ke launcher. Pilih akun Minecraft di Pengaturan setelah masuk.')
+  const intro = element('p', 'ZokuAccount saat ini hanya dipakai pengelola.')
   account.replaceChildren(intro, element('p', 'Memeriksa layanan akun…'))
   try {
     type Session = { authenticated: boolean, configured?: boolean, email_enabled?: boolean, csrf_token: string }
@@ -152,6 +170,7 @@ document.querySelector('#akses-akun')!.addEventListener('toggle', event => {
   if ((event as ToggleEvent).newState === 'open') loadAccount()
 })
 loadReleases()
+loadModpack()
 loadServer()
 
 if (authIssue) document.querySelector<HTMLElement>('#akses-akun')!.showPopover()

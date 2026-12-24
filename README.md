@@ -1,12 +1,30 @@
 # Kazoku
 
+[Rencana dan keputusan terbaru](docs/RENCANA.md)
+
 ## Alur utama
 
-1. Staf masuk **ZokuPanel**, buka **Modpack**, lalu unggah satu ZIP. Setelah worker selesai memeriksa dan menandatangani arsip, versi langsung aktif. Kelola akun di **Manajemen User**.
-2. Pemain masuk **ZokuWebsite**, pilih installer ZokuLauncher untuk sistem operasinya, lalu jalankan installer.
-3. Pemain masuk **ZokuLauncher** dengan ZokuAccount, pilih akun Minecraft atau nama offline, klik **Unduh Instance**, lalu **Main Sekarang**.
+1. Staf masuk **ZokuPanel**, buka **Modpack**, lalu unggah satu ZIP. Setelah worker selesai memeriksa arsip, versi langsung aktif. Kelola akun di **Manajemen User**.
+2. Pemain membuka **ZokuWebsite** tanpa login, lalu mengunduh installer ZokuLauncher atau ZIP modpack.
+3. Pemain membuka **ZokuLauncher**, masuk dengan Microsoft atau mengisi nama offline, klik **Unduh Instance**, lalu **Main Sekarang**.
 
 Lihat [format ZIP dan cara menyiapkan alur](docs/ALUR-UTAMA.md).
+
+## Pasang di server
+
+Untuk server Linux AMD64 (dicoba di Alpine). Satu installer memasang website, panel, API, worker, PostgreSQL, dan HTTPS di Docker.
+
+Siapkan tiga domain yang mengarah ke server (misalnya `example.net`, `panel.example.net`, `api.example.net`), port 80 dan 443 yang terbuka, serta App Password Gmail untuk email pendaftaran. Lalu jalankan sebagai root:
+
+~~~sh
+apk add bash curl
+~~~
+
+~~~sh
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.2.0/install.sh | bash
+~~~
+
+Setelah selesai, installer mencetak perintah untuk membuat admin pertama. Ikuti [panduan server](docs/SETUP-SERVER-LOKAL.md) untuk pertanyaan installer, admin, cadangan, update, dan penerbitan launcher.
 
 ## Mulai di Windows
 
@@ -34,26 +52,16 @@ Aset yang dipakai saat build launcher ada di `zoku-launcher/assets`. Hasil build
 
 ## Pengembangan lokal
 
-### Instal cepat di server Linux AMD64
-
-Jalankan di server yang akan memakai Zoku. Installer dari GitHub akan mengunduh paket, memeriksa checksum, lalu meminta pilihan komponen dan domain.
-
-~~~bash
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.1.0/install.sh | bash
-~~~
-
-Jalankan dari terminal dengan akun yang memiliki akses Docker. Siapkan PostgreSQL jika memasang ZokuService. Modpack dan installer Windows disimpan di disk server. Ikuti [panduan setup server](docs/SETUP-SERVER-LOKAL.md) untuk DNS, pendaftaran akun, dan penerbitan launcher.
-
 ZokuAccount memakai PostgreSQL dan autentikasi dari ZokuService. Gunakan [panduan ZokuAccount](docs/ZOKUACCOUNT.md) untuk migrasi, pendaftaran, login perangkat, penyiapan staf, dan konfigurasi SMTP.
 
-Di Linux, jalankan `sh ops/local.sh launcher-local` setelah [persiapan F3](docs/F3.md) untuk mencoba profil tanpa Logto. Lihat [daftar pekerjaan tersisa](docs/BELUM-TERSEDIA.md) sebelum merilis.
+Di Linux, jalankan `sh ops/local.sh launcher-local` setelah [persiapan F3](docs/F3.md) untuk mencoba profil tanpa akun. Lihat [daftar pekerjaan tersisa](docs/BELUM-TERSEDIA.md) sebelum merilis.
 
 Mulai dari [panduan F1](docs/F1.md) untuk menjalankan website, API, worker dan latihan rilis lokal.
 
 - [Rencana implementasi](docs/PLAN.md)
 - [Hasil dan prasyarat F0](docs/F0.md)
-- [ZokuAccount, ZokuPanel dan pengelolaan anggota F2](docs/F2.md)
-- [ZokuLauncher, modpack dan whitelist F3](docs/F3.md)
+- [ZokuAccount dan ZokuPanel F2](docs/F2.md)
+- [ZokuLauncher dan modpack F3](docs/F3.md)
 - [Profil kustom, Support, changelog dan operasi F4](docs/F4.md)
 - [Installer, staging dan pemulihan F5–F7](docs/OPERASI.md)
 - [Kontrak HTTP](contracts/openapi.yaml)

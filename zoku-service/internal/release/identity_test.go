@@ -37,7 +37,7 @@ func TestIdentity(t *testing.T) {
 	exec := func(query string, args ...any) { t.Helper(); _, e := db.Exec(ctx, query, args...); must(e) }
 	exec("CREATE SCHEMA " + schema)
 	defer exec("DROP SCHEMA " + schema + " CASCADE")
-	for _, f := range []string{"001_foundation", "002_identity", "003_game", "004_community", "005_native_accounts", "006_account_email", "007_account_management", "008_zip_pack_uploads", "009_account_login_email"} {
+	for _, f := range []string{"001_foundation", "002_identity", "003_game", "004_community", "005_native_accounts", "006_account_email", "007_account_management", "008_zip_pack_uploads", "009_account_login_email", "010_drop_signatures", "011_launcher_settings"} {
 		sql, e := os.ReadFile("../../db/migrations/" + f + ".sql")
 		must(e)
 		exec(strings.Split(string(sql), "-- +goose Down")[0])
@@ -166,7 +166,7 @@ func TestIdentity(t *testing.T) {
 	panelAdmin := admin
 	login(panel, "first", code, 403)
 	const staff = "/api/v1/staff/"
-	call(user, "GET", staff+"members", "", "", 403)
+	call(user, "GET", staff+"audit", "", "", 403)
 	call(user, "GET", "/auth/check-staff", "", "", 403)
 	call(admin, "GET", "/auth/check-staff", "", "", 204)
 	call(admin, "GET", staff+"audit?from=invalid", "", "", 400)
@@ -179,8 +179,8 @@ func TestIdentity(t *testing.T) {
 	if response.Code != 403 {
 		t.Fatal("origin lintas host diterima")
 	}
-	call(session{origin: panel, token: user.token}, "GET", staff+"members", "", "", 401)
-	call(session{origin: panel, token: admin.token}, "POST", staff+"members", "{}", "", 403)
+	call(session{origin: panel, token: user.token}, "GET", staff+"audit", "", "", 401)
+	call(session{origin: panel, token: admin.token}, "POST", staff+"accounts", "{}", "", 403)
 	var playerID, adminID string
 	must(db.QueryRow(ctx, "SELECT id FROM accounts WHERE subject='player'").Scan(&playerID))
 	must(db.QueryRow(ctx, "SELECT id FROM accounts WHERE subject='first'").Scan(&adminID))
@@ -202,46 +202,6 @@ func TestIdentity(t *testing.T) {
 	call(legacy, "GET", staff+"accounts", "", "", 403)
 	call(legacy, "GET", staff+"accounts/"+adminID, "", "", 403)
 	call(admin, "PUT", staff+"accounts/"+playerID+"/roles", `{"roles":[],"reason":"test"}`, etag(1), 412)
-	call(admin, "GET", staff+"members", "", "", 200)
-	w := call(admin, "POST", staff+"members", `{"name":"Sakura","reference":"req1"}`, "", 201)
-	var created struct{ Data struct{ ID string } }
-	must(json.Unmarshal(w.Body.Bytes(), &created))
-	path := staff + "members/" + created.Data.ID
-	call(admin, "GET", path, "", "", 200)
-	call(admin, "POST", staff+"members", `{"name":"sakura","reference":"req2"}`, "", 409)
-	call(admin, "PATCH", path, `{"status":"active","reason":"uji"}`, "", 428)
-	call(admin, "PATCH", path, `{"status":"active","reason":" "}`, etag(1), 422)
-	call(admin, "PATCH", path, `{"status":"active","reason":"ok"}`, etag(1), 200)
-	acl := staff + "servers/kazoku/whitelist"
-	grant := acl + "/" + created.Data.ID
-	call(admin, "PUT", grant, `{"reason":"izin lab"}`, etag(0), 200)
-	call(admin, "DELETE", grant, `{"reason":"revisi usang"}`, etag(0), 412)
-	call(admin, "DELETE", grant, `{"reason":"dicabut"}`, etag(1), 200)
-	call(admin, "PUT", grant, `{"reason":"izin kembali"}`, etag(2), 200)
-	rev, entries, err := snapshot(ctx, db)
-	must(err)
-	if rev != 3 || len(entries) != 1 || entries[0].Name != "Sakura" {
-		t.Fatal("snapshot salah")
-	}
-	dir := t.TempDir()
-	if writeAccess(dir, entries) == nil {
-		t.Fatal("direktori tak dikelola")
-	}
-	must(os.WriteFile(dir+"/.kazoku-managed", []byte("kazoku-offline-v1\n"), 0600))
-	must(writeAccess(dir, entries))
-	w = call(admin, "GET", acl, "", "", 200)
-	if !strings.Contains(w.Body.String(), entries[0].UUID) {
-		t.Fatal(w.Body.String())
-	}
-	call(admin, "PATCH", path, `{"status":"suspended","reason":"test"}`, etag(1), 412)
-	call(admin, "PATCH", path, `{"status":"suspended","reason":"test"}`, etag(2), 200)
-	call(admin, "PATCH", path, `{"status":"active","reason":"test"}`, etag(3), 200)
-	rev, entries, err = snapshot(ctx, db)
-	must(err)
-	if rev != 4 || len(entries) != 0 {
-		t.Fatal("pemulihan memberikan akses otomatis")
-	}
-	must(writeAccess(dir, entries))
 	device := call(session{origin: web}, "POST", "/api/v1/auth/device", "client_id=launcher", "", 200)
 	var pair struct {
 		Device string `json:"device_code"`
@@ -260,10 +220,10 @@ func TestIdentity(t *testing.T) {
 	call(session{origin: web}, "POST", "/api/v1/auth/token", poll, "", 400)
 	native := session{origin: web, bearer: token.Access}
 	call(native, "GET", "/api/v1/me", "", "", 200)
-	call(native, "GET", staff+"members", "", "", 401)
+	call(native, "GET", staff+"audit", "", "", 401)
 	call(native, "GET", "/api/v1/servers/kazoku/active-release", "", "", 404)
 	if os.Getenv("F3_RUST_TEST") != "" {
-		exercisePack(t, s, token.Access)
+		exercisePack(t, s)
 	}
 	call(native, "POST", "/api/v1/auth/logout", "", "", 204)
 	call(native, "GET", "/api/v1/me", "", "", 401)
@@ -285,16 +245,53 @@ func TestIdentity(t *testing.T) {
 	grantToken = call(session{origin: web}, "POST", "/api/v1/auth/token", cliPoll.Encode(), "", 200)
 	must(json.Unmarshal(grantToken.Body.Bytes(), &token))
 	cli := session{origin: web, bearer: token.Access}
-	call(cli, "GET", "/api/v1/servers/kazoku/active-release", "", "", 401)
-	audit := call(cli, "GET", staff+"audit?target="+created.Data.ID, "", "", 200)
-	if strings.Count(audit.Body.String(), "member.") != 4 {
-		t.Fatal(audit.Body.String())
-	}
+	call(cli, "GET", staff+"audit", "", "", 200)
 	call(cli, "POST", "/api/v1/auth/logout", "", "", 204)
 	call(cli, "GET", staff+"session", "", "", 401)
 	setRoles(playerID, "[]", etag(2), 200)
-	call(legacy, "GET", staff+"members", "", "", 401)
-	call(bearer(playerID), "GET", staff+"members", "", "", 403)
+	call(admin, "POST", staff+"operations", `{"action":"grant","id":"`+playerID+`","plan":"monthly","reason":"uji"}`, etag(1), 403)
+
+	// Alamat server Minecraft dan undangan Discord diisi dari Panel.
+	t.Setenv("GAME_STATUS_ADDR", "")
+	t.Setenv("DISCORD_INVITE", "https://discord.gg/cadangan")
+	publicStatus := func() string {
+		return call(session{origin: web}, "GET", "/api/v1/public/servers/kazoku", "", "", 200).Body.String()
+	}
+	connections := func(address, invite string, revision int64, want int) {
+		body, _ := json.Marshal(map[string]string{"action": "connections", "address": address, "discord": invite, "reason": "uji"})
+		call(admin, "POST", staff+"operations", string(body), etag(revision), want)
+	}
+	if got := publicStatus(); !strings.Contains(got, "discord.gg/cadangan") || !strings.Contains(got, `"status":"unknown"`) {
+		t.Fatal("tanpa isian Panel harus memakai variabel lingkungan: " + got)
+	}
+	connections("mc.example.test", "https://jahat.example/x", 1, 422)
+	connections("bukan alamat", "", 1, 422)
+	connections("mc.example.test:99999", "", 1, 422)
+	connections("127.0.0.1:1", "https://discord.gg/panel", 1, 204)
+	if got := publicStatus(); !strings.Contains(got, "discord.gg/panel") || !strings.Contains(got, `"status":"offline"`) {
+		t.Fatal("isian Panel harus langsung berlaku: " + got)
+	}
+	saved := call(admin, "GET", staff+"operations", "", "", 200).Body.String()
+	for _, want := range []string{`127.0.0.1:1`, `https://discord.gg/panel`} {
+		if !strings.Contains(saved, want) {
+			t.Fatal(saved)
+		}
+	}
+	connections("mc.example.test", "", 2, 204)
+	if saved = call(admin, "GET", staff+"operations", "", "", 200).Body.String(); !strings.Contains(saved, "mc.example.test:25565") {
+		t.Fatal("port bawaan tidak ditambahkan: " + saved)
+	}
+	connections("", "", 3, 204)
+	if got := publicStatus(); !strings.Contains(got, "discord.gg/cadangan") || !strings.Contains(got, `"status":"unknown"`) {
+		t.Fatal("isian kosong harus kembali ke variabel lingkungan: " + got)
+	}
+	if audit := call(admin, "GET", staff+"audit?target="+playerID, "", "", 200); !strings.Contains(audit.Body.String(), "roles.changed") {
+		t.Fatal(audit.Body.String())
+	}
+	call(admin, "GET", staff+"members", "", "", 404)
+	call(admin, "GET", staff+"servers/kazoku/whitelist", "", "", 404)
+	call(legacy, "GET", staff+"audit", "", "", 401)
+	call(bearer(playerID), "GET", staff+"audit", "", "", 403)
 	exec("UPDATE web_sessions SET expires_at=now() WHERE digest=$1", digest(user.token))
 	call(user, "GET", "/api/v1/me", "", "", 401)
 	user = login(web, "player", "", 303)
@@ -424,6 +421,7 @@ func TestIdentity(t *testing.T) {
 	call(next, "POST", "/auth/login-email", nextCode, "", 303)
 
 	admin = bearer(adminID)
+	exerciseLauncherRelease(t, s, admin.bearer)
 	accounts := staff + "accounts"
 	result := call(admin, "GET", accounts+"?q="+email, "", "", 200)
 	if !strings.Contains(result.Body.String(), emailID) || strings.Contains(result.Body.String(), "password_hash") {
@@ -492,8 +490,5 @@ FROM accounts a WHERE a.id=$1`, emailID).Scan(&removed))
 	}
 	_, err = s.registerLocal(ctx, username, password, email)
 	must(err)
-	if endpoint := os.Getenv("ZOKU_ZIP_LAB_S3"); endpoint != "" {
-		exerciseZipPublication(t, s, endpoint, panel, panelAdmin.token, panelAdmin.csrf, playerID)
-	}
-	exerciseZipPublication(t, s, "", panel, panelAdmin.token, panelAdmin.csrf, playerID)
+	exerciseZipPublication(t, s, panel, panelAdmin.token, panelAdmin.csrf)
 }

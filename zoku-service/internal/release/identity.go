@@ -194,7 +194,7 @@ func (s *Service) identityRoutes(m *http.ServeMux) {
 		}
 		s.me(w, r, p)
 	})
-	for _, route := range []string{"GET /servers/kazoku/whitelist", "PUT /servers/kazoku/whitelist/{id}", "DELETE /servers/kazoku/whitelist/{id}", "GET /members", "POST /members", "GET /members/{id}", "PATCH /members/{id}", "GET /accounts/{id}", "PUT /accounts/{id}/roles", "GET /audit"} {
+	for _, route := range []string{"GET /accounts/{id}", "PUT /accounts/{id}/roles", "GET /audit"} {
 		m.HandleFunc(strings.Replace(route, " /", " /api/v1/staff/", 1), s.manage)
 	}
 }

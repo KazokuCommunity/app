@@ -42,7 +42,7 @@ Beberapa dokumen masih menyebut Logto, S3 atau TOTP sebagai kondisi lama, sement
 
 ## Posisi checkout saat handoff
 
-Checkout yang diperiksa: `D:\Project\Zoku\app-git`, branch `main`, upstream `origin/main`. Working tree sudah memiliki perubahan lokal pada `.gitignore` yang menambah `smtp.env.example`; pertahankan dan jangan reset/revert perubahan itu. Jangan menganggap folder saudara `app/` atau `Kazoku-Pindah-Windows/` sebagai checkout aktif tanpa memeriksa.
+Checkout yang diperiksa: `D:\Project\Zoku\app-git`, branch `main`, upstream `origin/main`. Baris `smtp.env.example` di `.gitignore` sudah di-commit. Periksa `git status` untuk perubahan lokal terbaru dan jangan reset/revert yang ada. Jangan menganggap folder saudara `app/` atau `Kazoku-Pindah-Windows/` sebagai checkout aktif tanpa memeriksa.
 
 Cache dependency/build yang diabaikan Git dibersihkan saat handoff: workspace dan package `node_modules`, website/panel `dist`, launcher `target`, serta Gradle `.gradle` dan `build` NeoForge. Semuanya regenerable. `ops/build/`, `out/`, `.env.smtp`, dan data privat tidak disentuh karena dapat berisi toolchain, backup, konfigurasi atau artefak staging yang masih bernilai.
 

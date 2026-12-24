@@ -16,12 +16,10 @@ ZOKU_ENV=local
 POSTGRES_PASSWORD=$(secret)
 KAZOKU_PASSWORD=$app_password
 DATABASE_URL=postgres://kazoku:$app_password@127.0.0.1:55432/kazoku?sslmode=disable
-S3_ENDPOINT=127.0.0.1:19000
-S3_ACCESS_KEY=kazoku
-S3_SECRET_KEY=$(secret)
+ZOKU_STORAGE_DIR=$PWD/build/storage
 WEB_ORIGIN=http://localhost:5173
 PANEL_ORIGIN=http://127.0.0.1:5174
 VARS
-(cd ../zoku-service && go run ./cmd/zoku keygen) >> "$tmp"
 if [ "${1:-}" = --lab ]; then echo "ZOKU_LAB_TOKEN=$(secret)" >> "$tmp"; fi
+mkdir -p build/storage
 mv "$tmp" .env

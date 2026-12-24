@@ -111,6 +111,8 @@
     })
   }
 
+  // Support ditunda bersama profil kustom (docs/RENCANA.md).
+  const supportEnabled = false
   function updateSupport(action: 'grant' | 'revoke') {
     if (!selected || !reason.trim()) return
     const id = selected.id
@@ -251,6 +253,7 @@
         <button disabled={busy || !reason.trim() || !account.active || (assigned === 'admin') === account.roles.includes('admin')} onclick={() => update('PUT', '/roles', {roles: assigned === 'admin' ? ['admin'] : []}, 'Peran diperbarui.', true)}>Simpan peran</button>
       </div>
       </div>
+      {#if supportEnabled}
       <div class="block">
         <h3>Support</h3>
         <p>{account.support_active ? account.support_until ? 'Aktif hingga ' + date(account.support_until) : 'Aktif seumur hidup' : 'Tidak aktif'}</p>
@@ -260,6 +263,7 @@
           <button class="plain" disabled={busy || !reason.trim() || !account.support_active} onclick={() => updateSupport('revoke')}>Cabut Support</button>
         </div>
       </div>
+      {/if}
       <div class="block">
         <h3>Pemulihan dan sesi</h3>
         <div class="actions">

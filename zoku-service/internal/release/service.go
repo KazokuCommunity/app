@@ -2,16 +2,12 @@ package release
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
 
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/minio/minio-go/v7"
-	"github.com/minio/minio-go/v7/pkg/credentials"
 	"io"
 	"net/url"
 	"os"
@@ -20,14 +16,9 @@ import (
 	"time"
 )
 
-const Bucket = "kazoku-dev"
-
 type Service struct {
 	DB                *pgxpool.Pool
-	store             *minio.Client
 	files             *os.Root
-	bucket            string
-	key               ed25519.PublicKey
 	localToken        string
 	accountMail       sendAccountMail
 	requireLoginEmail bool
@@ -42,7 +33,6 @@ func Required(name string) string {
 }
 func Open(ctx context.Context) (*Service, error) {
 	mode := Required("ZOKU_ENV")
-	bucket := Bucket
 	if mode != "local" {
 		if mode != "staging" || os.Getenv("ZOKU_LAB_TOKEN") != "" {
 			return nil, errors.New("mode lingkungan ditolak")
@@ -57,18 +47,12 @@ func Open(ctx context.Context) (*Service, error) {
 			return nil, errors.New("host panel harus terpisah")
 		}
 	}
-	storageDir := os.Getenv("ZOKU_STORAGE_DIR")
-	if storageDir == "" && mode != "local" {
-		bucket = Required("ZOKU_BUCKET")
-		if bucket == Bucket {
-			return nil, errors.New("gunakan bucket staging")
-		}
-	}
+	storageDir := Required("ZOKU_STORAGE_DIR")
 	db, err := pgxpool.New(ctx, Required("DATABASE_URL"))
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{bucket: bucket, DB: db}
+	s := &Service{DB: db}
 	ready := false
 	defer func() {
 		if !ready {
@@ -78,41 +62,18 @@ func Open(ctx context.Context) (*Service, error) {
 	if err = db.Ping(ctx); err != nil {
 		return nil, err
 	}
-	if storageDir != "" {
-		if !filepath.IsAbs(storageDir) {
-			return nil, errors.New("ZOKU_STORAGE_DIR harus berupa path absolut")
-		}
-		s.files, err = os.OpenRoot(storageDir)
-		if err != nil {
-			return nil, fmt.Errorf("buka penyimpanan disk: %w", err)
-		}
-	} else {
-		s.store, err = minio.New(Required("S3_ENDPOINT"), &minio.Options{Secure: mode != "local", Creds: credentials.NewStaticV4(Required("S3_ACCESS_KEY"), Required("S3_SECRET_KEY"), ""), Region: "us-east-1", BucketLookup: minio.BucketLookupPath})
-		if err != nil {
-			return nil, err
-		}
-		present, err := s.store.BucketExists(ctx, bucket)
-		if err != nil {
-			return nil, err
-		}
-		if !present {
-			if mode != "local" {
-				return nil, errors.New("bucket belum tersedia")
-			}
-			if err = s.store.MakeBucket(ctx, bucket, minio.MakeBucketOptions{}); err != nil {
-				return nil, err
-			}
-		}
+	if !filepath.IsAbs(storageDir) {
+		return nil, errors.New("ZOKU_STORAGE_DIR harus berupa path absolut")
 	}
-	key, err := base64.StdEncoding.DecodeString(Required("RELEASE_PUBLIC_KEY"))
-	if err != nil || len(key) != 32 {
-		return nil, errors.New("kunci publik tidak valid")
+	s.files, err = os.OpenRoot(storageDir)
+	if err != nil {
+		return nil, fmt.Errorf("buka penyimpanan disk: %w", err)
 	}
 	accountMail, err := loadAccountMail()
 	if err != nil {
 		return nil, err
 	}
-	s.key, s.accountMail = key, accountMail
+	s.accountMail = accountMail
 	s.requireLoginEmail = mode != "local"
 	if os.Getenv("ZOKU_LAB_TOKEN") != "" {
 		s.localToken = os.Getenv("ZOKU_LAB_TOKEN")
@@ -175,33 +136,25 @@ func (s *Service) Bootstrap(ctx context.Context, sub string) error {
 	}
 	return tx.Commit(ctx)
 }
-func Message(target, version, digest string) []byte {
-	return []byte("kazoku-local-v1\n" + target + "\n" + version + "\n" + digest)
-}
 func (s *Service) Work(ctx context.Context) error {
-	var job, id, file, target, version, digest string
-	var signature []byte
+	var job, id, file, digest string
 	var size int64
 	var attempt int
 	err := s.DB.QueryRow(ctx, `UPDATE jobs j SET state='running',attempts=attempts+1,lease_until=now()+interval '2 minutes'
  FROM releases r JOIN artifacts a ON r.id=a.release_id WHERE j.release_id=r.id AND j.id=(
  SELECT id FROM jobs WHERE state='pending' OR (state='running' AND lease_until<now()) ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1)
- RETURNING j.id,j.attempts,r.id,a.id,r.target,r.version,a.sha256,a.signature,a.size_bytes`).Scan(&job, &attempt, &id, &file, &target, &version, &digest, &signature, &size)
+ RETURNING j.id,j.attempts,r.id,a.id,a.sha256,a.size_bytes`).Scan(&job, &attempt, &id, &file, &digest, &size)
 	if err != nil {
 		return err
 	}
 	check, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	valid := ed25519.Verify(s.key, Message(target, version, digest), signature)
-	if valid {
-		obj, e := s.openObject(check, file)
-		valid = false
-		if e == nil {
-			defer obj.Close()
-			h := sha256.New()
-			n, e := io.Copy(h, io.LimitReader(obj, size+1))
-			valid = e == nil && n == size && hex.EncodeToString(h.Sum(nil)) == digest
-		}
+	valid := false
+	if obj, e := s.openObject(check, file); e == nil {
+		defer obj.Close()
+		h := sha256.New()
+		n, e := io.Copy(h, io.LimitReader(obj, size+1))
+		valid = e == nil && n == size && hex.EncodeToString(h.Sum(nil)) == digest
 	}
 	result, state := "failed", "draft"
 	if valid {

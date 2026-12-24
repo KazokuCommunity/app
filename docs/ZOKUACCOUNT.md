@@ -1,10 +1,12 @@
 # ZokuAccount dengan PostgreSQL
 
+> **Sementara ini** pemain tidak memerlukan ZokuAccount: Support dimatikan, unduhan dan launcher terbuka tanpa login. Akun dipakai untuk admin Panel. Bagian tentang login pemain dan launcher di bawah berlaku lagi jika Support diaktifkan.
+
 ZokuService menyimpan akun, hash kata sandi, sesi, peran, dan konfigurasi autentikator di PostgreSQL. **User** bisa masuk ke ZokuAccount, memakai Website untuk mengunduh installer, dan masuk ke Launcher. **Admin** juga bisa mengelola layanan lewat Panel dan CLI. Panel dan CLI publik memakai kata sandi serta TOTP untuk login.
 
 ## Siapkan lab lokal
 
-Bangun ulang service dan web, lalu terapkan migrasi. Untuk lab baru, gunakan konfigurasi dari `ops/setup-local.sh` sesuai [panduan Windows](WINDOWS.md). Compose pengembangan menjalankan PostgreSQL, penyimpanan objek, serta Mailpit sebagai alat uji opsional. ZokuService memerlukan PostgreSQL dan penyimpanan objek agar bisa mulai.
+Bangun ulang service dan web, lalu terapkan migrasi. Untuk lab baru, gunakan konfigurasi dari `ops/setup-local.sh` sesuai [panduan Windows](WINDOWS.md). Compose pengembangan menjalankan PostgreSQL serta Mailpit sebagai alat uji opsional. ZokuService memerlukan PostgreSQL dan `ZOKU_STORAGE_DIR` (path absolut) agar bisa mulai.
 
 ~~~sh
 sh ops/local.sh migrate
@@ -40,7 +42,14 @@ Pemain dapat mendaftar, memverifikasi email, dan meminta reset dari Website. Unt
 
 ## SMTP Gmail
 
-Salin [contoh konfigurasi SMTP](../ops/smtp.env.example) ke `ops/.env.smtp` jika file privat itu belum ada. Isi `SMTP_USERNAME` dengan alamat Gmail atau Google Workspace pengirim dan `SMTP_APP_PASSWORD` dengan App Password baru. Alamat yang sama dipakai sebagai pengirim. File `ops/.env.smtp` diabaikan Git.
+Buat file privat `ops/.env.smtp` jika belum ada, dengan dua baris berikut. Isi `SMTP_USERNAME` dengan alamat Gmail atau Google Workspace pengirim dan `SMTP_APP_PASSWORD` dengan App Password. Alamat yang sama dipakai sebagai pengirim.
+
+~~~sh
+SMTP_USERNAME=''
+SMTP_APP_PASSWORD=''
+~~~
+
+File `ops/.env.smtp` diabaikan Git. Jangan menaruh App Password di file contoh atau file lain yang di-commit.
 
 ZokuService memakai `smtp.gmail.com:587` dan mewajibkan STARTTLS serta sertifikat server yang valid. Lihat [pengaturan SMTP Gmail](https://support.google.com/mail/answer/7104828?hl=en).
 
@@ -58,4 +67,4 @@ Migrasi 005 menambah tabel tanpa menghapus baris atau peran lama. Akun baru mend
 
 Tanpa konfigurasi SMTP, alur lama dengan nama pengguna tetap bisa dipakai di lab. Cadangan dan prosedur pemulihan Logto lama tetap berlaku untuk data historis. Dokumentasi fase lama masih memuat catatan pengujian pada saat Logto digunakan.
 
-Skrip cadangan staging lama masih mengharuskan koneksi ke cadangan Logto. Pengujian deployment dan prosedur cadangan khusus instalasi baru tetap terbuka.
+`ops/staging/backup.sh` hanya mencadangkan database Logto jika dijalankan dengan `BACKUP_LOGTO=1`. Pengujian deployment dan prosedur cadangan khusus instalasi baru tetap terbuka.

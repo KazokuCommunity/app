@@ -3,7 +3,6 @@ package release
 import (
 	"bytes"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,7 +16,6 @@ import (
 	"os"
 	"regexp"
 	"strings"
-	"time"
 )
 
 type data = map[string]any
@@ -58,6 +56,8 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/staff/operations", s.operations)
 	mux.HandleFunc("GET /api/v1/public/launcher-releases", s.list)
 	mux.HandleFunc("GET /api/v1/public/downloads/{id}", s.download)
+	mux.HandleFunc("GET /api/v1/public/modpack", s.publicModpack)
+	mux.HandleFunc("GET /api/v1/public/modpack/download", s.publicModpack)
 	mux.HandleFunc("GET /api/v1/staff/channels/{id}", s.staff)
 	mux.HandleFunc("GET /api/v1/staff/jobs/{id}", s.staff)
 	for _, path := range []string{"releases", "releases/{id}/artifacts", "releases/{id}/validate", "releases/{id}/withdraw", "channels/{id}/promotions"} {
@@ -117,21 +117,12 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request) {
 		fail(w, 410)
 		return
 	}
-	if s.files != nil {
-		filename := "ZokuLauncher-linux-x86_64.tar.gz"
-		if target == "windows-x86_64" {
-			filename = "ZokuLauncher-windows-x86_64.exe"
-		}
-		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
-		s.serveDiskObject(w, r, id, filename, digest)
-		return
+	filename := "ZokuLauncher-linux-x86_64.tar.gz"
+	if target == "windows-x86_64" {
+		filename = "ZokuLauncher-windows-x86_64.exe"
 	}
-	u, e := s.store.PresignedGetObject(r.Context(), s.bucket, id, time.Minute, nil)
-	if e != nil {
-		fail(w, 503)
-		return
-	}
-	http.Redirect(w, r, u.String(), 302)
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+	s.serveDiskObject(w, r, id, filename, digest)
 }
 func validID(s string) bool { u, e := uuid.Parse(s); return e == nil && u.String() == s }
 func (s *Service) staff(w http.ResponseWriter, r *http.Request) {
@@ -191,8 +182,7 @@ func (s *Service) staff(w http.ResponseWriter, r *http.Request) {
 	}
 	h := sha256.Sum256(body)
 	hash := hex.EncodeToString(h[:])
-	signature := r.Header.Get("X-Signature")
-	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(hash+"/"+signature+"/"+r.Header.Get("If-Match"))))
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(hash+"/"+r.Header.Get("If-Match"))))
 	tx, e := s.DB.Begin(ctx)
 	if e != nil {
 		fail(w, 503)
@@ -238,8 +228,7 @@ func (s *Service) staff(w http.ResponseWriter, r *http.Request) {
 		e = tx.QueryRow(ctx, "INSERT INTO releases(target,version,notes) VALUES($1,$2,$3) RETURNING id", in.Target, in.Version, in.Notes).Scan(&id)
 		out["id"] = id
 	case upload:
-		sig, err := base64.StdEncoding.DecodeString(signature)
-		if err != nil || len(sig) != 64 || len(body) == 0 {
+		if len(body) == 0 {
 			fail(w, 422)
 			return
 		}
@@ -251,7 +240,7 @@ func (s *Service) staff(w http.ResponseWriter, r *http.Request) {
 		file := uuid.NewString()
 		e = s.putObject(ctx, file, bytes.NewReader(body), int64(len(body)))
 		if e == nil {
-			_, e = tx.Exec(ctx, `INSERT INTO artifacts(id,release_id,sha256,size_bytes,signature) VALUES($1,$2,$3,$4,$5) ON CONFLICT(release_id) DO UPDATE SET id=excluded.id,sha256=excluded.sha256,size_bytes=excluded.size_bytes,signature=excluded.signature`, file, id, hash, len(body), sig)
+			_, e = tx.Exec(ctx, `INSERT INTO artifacts(id,release_id,sha256,size_bytes) VALUES($1,$2,$3,$4) ON CONFLICT(release_id) DO UPDATE SET id=excluded.id,sha256=excluded.sha256,size_bytes=excluded.size_bytes`, file, id, hash, len(body))
 		}
 		out["artifact_id"] = file
 		out["sha256"] = hash

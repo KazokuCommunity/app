@@ -6,16 +6,6 @@ groups:
         for: 2m
         annotations:
           summary: Periksa API dan koneksi database
-      - alert: KazokuWhitelistDelayed
-        expr: kazoku_whitelist_revision > kazoku_whitelist_applied
-        for: 1m
-        annotations:
-          summary: Periksa adapter dan konfirmasi mod sebelum mengizinkan masuk
-      - alert: KazokuDiscordBlocked
-        expr: kazoku_discord_stalled > 0
-        for: 5m
-        annotations:
-          summary: Periksa webhook dan ulangi dari panel Operasi
       - alert: KazokuQueueStalled
         expr: kazoku_jobs_pending > 0
         for: 15m

@@ -61,7 +61,7 @@ try {
         Invoke-CheckedNative (Join-Path $pgBin 'createdb.exe') ($pgArgs + @($database))
     }
     Invoke-LabMigration (Join-Path $project 'zoku-service') 'fresh'
-    Assert-LabQuery 'fresh' 'SELECT max(version_id) FROM goose_db_version WHERE is_applied' '9'
+    Assert-LabQuery 'fresh' 'SELECT max(version_id) FROM goose_db_version WHERE is_applied' '10'
     Assert-LabQuery 'fresh' 'SELECT revision FROM operations' '1'
 
     $oldSchema = Join-Path $labRoot 'v003'

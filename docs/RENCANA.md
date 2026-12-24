@@ -1,0 +1,77 @@
+# Rencana Zoku (keputusan pemilik, 23 Desember 2026)
+
+Dokumen ini mengalahkan `PLAN.md`, `BELUM-TERSEDIA.md`, dan dokumen fase jika isinya berbeda.
+
+## Keputusan
+
+### Akun dan akses
+- Anggota dan whitelist tidak dipakai lagi.
+- ZokuAccount hanya untuk fitur Support (bagi yang berlangganan).
+- Unduh launcher tidak perlu login.
+- Memakai launcher tidak perlu ZokuAccount. Cukup login Microsoft, atau isi nama pengguna untuk akun crack (offline).
+
+### ZokuPanel dan ZokuWebsite
+- Semua fitur CLI dipindahkan ke ZokuPanel.
+- Panel diperbaiki (masih minim fitur dan banyak bug) dan memakai tata letak panel admin pada umumnya.
+- Seluruh antarmuka website diperbaiki.
+- Palet warna diganti ke tema gelap.
+- "Manajemen User" diganti daftar pemain yang ada di server Minecraft. Datanya dari mod `kazoku-login`, yang akan berganti nama menjadi `zokuLoginSystem`.
+
+### zokuLoginSystem
+- Fungsinya hanya mengambil info pemain dan mengamankan nama pengguna dari pemakaian di perangkat lain tanpa sepengetahuan pemiliknya.
+- Pertama kali masuk server, pemain diminta membuat password. Password disimpan di server Minecraft.
+- Password diminta lagi jika pemain pindah perangkat.
+- Admin bisa mengganti password pemain dari Panel jika pemain lupa.
+
+### Modpack dan launcher
+- Modpack punya dua versi: **minimal** (hanya mod yang diperlukan) dan **regular** (lengkap dengan mod opsional). Pemain memilih sesuai kemampuan PC.
+- Jika RAM PC 8 GB atau kurang, launcher merekomendasikan versi minimal.
+- Profil mod kustom dinonaktifkan dulu, disimpan untuk pembaruan berikutnya.
+
+### Lain-lain
+- Notifikasi Discord tidak dipakai.
+- S3 digantikan penyimpanan disk di server tempat ZokuService dipasang.
+- ZokuService, ZokuPanel, dan ZokuWebsite di-host di satu server Alpine dengan domain `zokuy.net` (misalnya `api.zokuy.net` dan `panel.zokuy.net`).
+
+## Urutan kerja
+
+| Tahap | Isi | Status |
+|---|---|---|
+| 1 | Pangkas: Discord, Anggota + whitelist, S3, profil kustom | Selesai di kode; backend diuji di instalasi lokal Alpine (WSL), belum di server sungguhan |
+| 2 | Launcher dan unduhan modpack tanpa login, tombol unduh modpack di website, Support dimatikan | Selesai di kode; backend diuji di instalasi lokal Alpine (WSL), belum di server sungguhan |
+| 3 | Pemasangan otomatis Minecraft, NeoForge, dan Java | Selesai di kode; pemasangan asli lulus di Windows, game belum dijalankan, belum dikompilasi untuk Linux |
+| 4 | Dua versi modpack dan rekomendasi RAM | Belum |
+| 5 | zokuLoginSystem, daftar pemain dan reset password di Panel | Belum |
+| 6 | Fitur CLI ke Panel, tata letak Panel, perbaikan bug, tema gelap website dan panel | Belum |
+| 7 | Staging di `zokuy.net` dan uji sampai masuk server Minecraft nyata | Belum |
+| 8 | Installer bertanda tangan, cadangan, monitoring, CI, rilis | Belum |
+
+Migrasi database yang sudah ada tidak diedit. Tabel yang tidak dipakai dibiarkan dulu; penghapusannya lewat migrasi baru jika diputuskan.
+
+## Diputuskan setelah tahap 1
+
+- Modpack boleh diunduh publik. Tujuan launcher: pemain bisa main tanpa mengatur launcher pihak lain. Website juga menyediakan unduhan ZIP modpack untuk yang tidak memakai launcher.
+- Server Minecraft berada di mesin terpisah dari server Alpine. Jadi mod harus menghubungi ZokuService lewat HTTPS untuk daftar pemain dan reset password; tidak bisa lewat berkas bersama.
+- Support dimatikan sementara bersama profil kustom. Saklarnya `SUPPORT` di `zoku-launcher/src/main.rs`, `supportEnabled` di `zoku-panel/Accounts.svelte`, dan penolakan aksi `grant` di API. Tombol **Akun** di website disembunyikan.
+
+## Tanda tangan digital dibuang
+
+Diputuskan pemilik setelah tahap 2. Keamanan server (Panel dengan autentikator, API di server Linux) dianggap cukup. Kunci rilis dan kunci updater tidak dipakai lagi; launcher hanya mencocokkan ukuran dan SHA-256 dari data yang dikirim server lewat HTTPS.
+
+Yang diterima dengan keputusan ini: checksum mendeteksi unduhan rusak, tetapi tidak membedakan berkas asli dari berkas yang diganti oleh orang yang menguasai server.
+
+## Belum diputuskan
+
+1. **Pengelolaan ZokuAccount di Panel.** Admin tetap butuh halaman untuk mengelola admin lain (dan Support kalau nanti diaktifkan), di samping daftar pemain server.
+2. **Reservasi nama.** Mod sekarang meminta kode reservasi dari staf sebelum pendaftaran pertama. Tanpa kode itu, siapa yang pertama masuk dengan suatu nama menjadi pemiliknya.
+
+## Catatan teknis
+
+- Tahap 3: launcher memasang game ke folder sendiri (`Kazoku/minecraft`), bukan `.minecraft`. Versi dikunci di `zoku-launcher/src/setup.rs`, termasuk SHA-1 installer NeoForge; mengganti versi NeoForge berarti mengganti keduanya.
+- Tahap 3: Java sistem dipakai bila sudah Java 21 x64; kalau tidak, launcher mengambil runtime Java dari Mojang.
+- Tahap 1: tabel `members`, `whitelist`, `server_access`, dan `notifications` masih ada di database. Trigger publikasi dari migrasi 004 tetap menulis ke `notifications`; tidak ada yang membacanya.
+- Tahap 1: kolom S3 tidak ada lagi. API dan worker wajib punya `ZOKU_STORAGE_DIR`, termasuk di lab lokal.
+- Perintah `zoku member`, `zoku whitelist`, dan `zokuservice sync-whitelist` sudah dihapus. Mod tidak lagi memeriksa whitelist.
+- Panel tidak bisa membuat admin pertama. `zokuservice bootstrap` dan `enroll-staff` tetap dijalankan di terminal server.
+- Versi minimal dan regular harus bisa masuk server yang sama, jadi mod opsional harus mod sisi klien.
+- PC "8 GB" sering melaporkan sedikit di bawah atau di atas angka itu; ambang deteksi perlu toleransi.

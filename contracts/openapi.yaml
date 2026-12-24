@@ -32,9 +32,6 @@ paths:
       responses:
         '200': {description: Installer aktif dari penyimpanan lokal}
         '206': {description: Rentang byte installer dari penyimpanan lokal}
-        '302':
-          description: Tautan installer aktif pada penyimpanan S3 lama
-          headers: {Location: {required: true, schema: {type: string, format: uri}}}
         '410': {$ref: '#/components/responses/Error'}
   /api/v1/public/servers/{id}:
     get:
@@ -54,6 +51,16 @@ paths:
                     properties:
                       status: {enum: [online, offline, maintenance, unknown]}
                       maintenance_message: {type: string}
+                      players:
+                        description: Jumlah pemain dari server Minecraft; null bila tidak bisa ditanyakan
+                        type: [object, 'null']
+                        required: [online, max]
+                        properties:
+                          online: {type: integer, minimum: 0}
+                          max: {type: integer, minimum: 0}
+                      discord_invite:
+                        description: Kosong bila DISCORD_INVITE tidak diisi atau bukan undangan Discord
+                        type: string
   /api/v1/public/changelogs:
     get:
       parameters:
@@ -99,12 +106,12 @@ paths:
                 properties:
                   data:
                     type: object
-                    required: [revision, maintenance, pending, notifications]
+                    required: [revision, maintenance]
                     properties:
                       revision: {type: integer}
                       maintenance: {type: string}
-                      pending: {type: integer}
-                      notifications: {type: array, items: {type: object}}
+                      gameAddress: {type: string}
+                      discordInvite: {type: string}
                       jobs: {type: [array, 'null'], items: {type: object}}
                       releases: {type: [array, 'null'], items: {type: object}}
                       grants: {type: [array, 'null'], items: {type: object}}
@@ -122,10 +129,11 @@ paths:
               type: object
               required: [action, reason]
               properties:
-                action: {enum: [grant, revoke, notes, promote, rollback, maintenance, sync, retry]}
+                action: {enum: [revoke, notes, promote, rollback, maintenance, connections]}
+                address: {type: string, description: 'connections: alamat server Minecraft host[:port]; kosong memakai GAME_STATUS_ADDR'}
+                discord: {type: string, description: 'connections: undangan https://discord.gg/… atau discord.com/invite/…; kosong memakai DISCORD_INVITE'}
                 reason: {type: string, minLength: 1}
                 id: {type: string, format: uuid, description: ID akun untuk Support atau ID rilis untuk publikasi}
-                plan: {enum: [monthly, lifetime]}
                 summary: {type: string}
                 body: {type: string}
                 evidence: {type: string, description: Referensi cadangan dunia untuk perubahan kanal modpack}
@@ -318,12 +326,25 @@ paths:
                       roles: {type: array, items: {type: string}}
                       support_active: {type: boolean}
         default: {$ref: '#/components/responses/Error'}
+  /api/v1/public/modpack:
+    get:
+      security: []
+      responses:
+        '200': {description: 'data.version, size_bytes, sha256, minecraft, neoforge dari ZIP aktif'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/public/modpack/download:
+    get:
+      security: []
+      responses:
+        '200': {description: ZIP modpack aktif sebagai lampiran}
+        '206': {description: Rentang byte ZIP}
+        '404': {$ref: '#/components/responses/Error'}
   /api/v1/servers/kazoku/active-release:
     get:
-      security: [{bearer: []}]
+      security: []
       responses:
         '200':
-          description: Modpack stabil untuk aplikasi Native launcher
+          description: Modpack stabil; terbuka tanpa akun
           content:
             application/json:
               schema:
@@ -340,7 +361,7 @@ paths:
         default: {$ref: '#/components/responses/Error'}
   /api/v1/releases/{id}/download-links:
     post:
-      security: [{bearer: []}]
+      security: []
       parameters: [{$ref: '#/components/parameters/Id'}]
       requestBody:
         required: true
@@ -365,7 +386,7 @@ paths:
         default: {$ref: '#/components/responses/Error'}
   /api/v1/releases/{id}/files/{hash}:
     get:
-      security: [{bearer: []}]
+      security: []
       parameters:
         - {$ref: '#/components/parameters/Id'}
         - {in: path, name: hash, required: true, schema: {type: string, pattern: '^[a-f0-9]{64}$'}}
@@ -374,45 +395,20 @@ paths:
         '200': {description: Berkas dari manifest aktif pada penyimpanan lokal}
         '206': {description: Rentang byte berkas}
         default: {$ref: '#/components/responses/Error'}
-  /api/v1/staff/servers/kazoku/whitelist:
-    get:
-      security: [{cookie: []}, {bearer: []}]
-      responses:
-        '200':
-          description: Revisi yang diinginkan dan daftar pemain dengan nama dan UUID offline
-          headers: {ETag: {schema: {type: string}}}
-        default: {$ref: '#/components/responses/Error'}
-  /api/v1/staff/servers/kazoku/whitelist/{id}:
-    parameters:
-      - {name: id, in: path, required: true, description: ID anggota, schema: {type: string, format: uuid}}
-      - {$ref: '#/components/parameters/Key'}
-      - {$ref: '#/components/parameters/Match'}
-    put:
-      security: [{cookie: [], csrf: []}, {bearer: []}]
-      requestBody: {$ref: '#/components/requestBodies/AccessReason'}
-      responses:
-        '200': {$ref: '#/components/responses/Revision'}
-        default: {$ref: '#/components/responses/Error'}
-    delete:
-      security: [{cookie: [], csrf: []}, {bearer: []}]
-      requestBody: {$ref: '#/components/requestBodies/AccessReason'}
-      responses:
-        '200': {$ref: '#/components/responses/Revision'}
-        default: {$ref: '#/components/responses/Error'}
   /api/v1/releases/{id}/manifest:
     get:
-      security: [{bearer: []}]
+      security: []
       parameters: [{$ref: '#/components/parameters/Id'}]
       responses:
         '200':
-          description: Verifikasi Ed25519 atas byte asli sebelum membaca manifest.schema.json
+          description: Manifest modpack aktif mengikuti manifest.schema.json
           content:
             application/json:
               schema:
                 type: object
                 required: [data]
                 properties:
-                  data: {$ref: '#/components/schemas/Signed'}
+                  data: {type: object}
         default: {$ref: '#/components/responses/Error'}
   /updates/{target}/{arch}/{version}:
     get:
@@ -423,74 +419,20 @@ paths:
       responses:
         '204': {description: Versi sudah sesuai}
         '200':
-          description: Metadata installer bertanda tangan dengan kunci updater terpisah. Payload UTF-8 mengikuti Installer.
+          description: Metadata installer aktif; launcher mencocokkan size_bytes dan sha256
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Signed'}
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/Installer'}
         default: {$ref: '#/components/responses/Error'}
   /api/v1/staff/session:
     get:
       security: [{bearer: []}]
       responses:
         '200': {description: Profil staf CLI terautentikasi}
-        default: {$ref: '#/components/responses/Error'}
-  /api/v1/staff/members:
-    get:
-      security: [{cookie: []}, {bearer: []}]
-      parameters:
-        - {name: q, in: query, schema: {type: string}}
-      responses:
-        '200':
-          description: Maksimum 100 anggota terbaru
-          content:
-            application/json:
-              schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/Member'}}}}
-        default: {$ref: '#/components/responses/Error'}
-    post:
-      security: [{cookie: [], csrf: []}, {bearer: []}]
-      parameters: [{$ref: '#/components/parameters/Key'}]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [name, reference]
-              properties:
-                name: {type: string, pattern: '^[A-Za-z0-9_]{3,16}$'}
-                game_uuid: {type: string, description: UUID atau string kosong untuk pemain offline}
-                reference: {type: string, minLength: 1}
-      responses:
-        '201': {$ref: '#/components/responses/Revision'}
-        default: {$ref: '#/components/responses/Error'}
-  /api/v1/staff/members/{id}:
-    parameters: [{$ref: '#/components/parameters/Id'}]
-    get:
-      security: [{cookie: []}, {bearer: []}]
-      responses:
-        '200':
-          description: Detail anggota
-          headers: {ETag: {schema: {type: string}}}
-          content:
-            application/json:
-              schema: {type: object, properties: {data: {$ref: '#/components/schemas/Member'}}}
-        default: {$ref: '#/components/responses/Error'}
-    patch:
-      security: [{cookie: [], csrf: []}, {bearer: []}]
-      parameters: [{$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/Match'}]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [status, reason]
-              properties:
-                status: {enum: [active, suspended]}
-                reason: {type: string, minLength: 1}
-      responses:
-        '200': {$ref: '#/components/responses/Revision'}
-        '412': {$ref: '#/components/responses/Error'}
         default: {$ref: '#/components/responses/Error'}
   /api/v1/staff/modpack-zips:
     get:
@@ -640,7 +582,6 @@ paths:
       parameters:
         - {$ref: '#/components/parameters/Key'}
         - {$ref: '#/components/parameters/Id'}
-        - {name: X-Signature, in: header, required: true, schema: {type: string, contentEncoding: base64}}
       requestBody:
         required: true
         content:
@@ -709,14 +650,6 @@ paths:
         default: {$ref: '#/components/responses/Error'}
 components:
   requestBodies:
-    AccessReason:
-      required: true
-      content:
-        application/json:
-          schema:
-            type: object
-            required: [reason]
-            properties: {reason: {type: string, minLength: 1}}
   securitySchemes:
     csrf: {type: apiKey, in: header, name: X-CSRF-Token}
     cookie: {type: apiKey, in: cookie, name: __Host-zoku}
@@ -726,24 +659,6 @@ components:
     Key: {in: header, name: Idempotency-Key, required: true, schema: {type: string, format: uuid}}
     Id: {in: path, name: id, required: true, schema: {type: string}}
   schemas:
-    Member:
-      type: object
-      required: [id, name, status, revision, reference]
-      properties:
-        id: {type: string, format: uuid}
-        name: {type: string}
-        game_uuid: {type: [string, 'null'], format: uuid}
-        reference: {type: string}
-        status: {enum: [pending, active, suspended]}
-        revision: {type: integer}
-        updated_at: {type: string, format: date-time}
-    Signed:
-      type: object
-      required: [payload_base64, signature_base64, key_id]
-      properties:
-        payload_base64: {type: string, contentEncoding: base64}
-        signature_base64: {type: string, contentEncoding: base64}
-        key_id: {type: string}
     Installer:
       type: object
       required: [target, artifact_id, version, size_bytes, sha256]

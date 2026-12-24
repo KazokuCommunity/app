@@ -19,10 +19,8 @@ bin=$PWD/ops/build/bin
 export XDG_CONFIG_HOME=$PWD/ops/build/config
 case "${1:-}" in
   launcher)
-    export RELEASE_PUBLIC_KEY
     export MICROSOFT_CLIENT_ID ZOKU_MINECRAFT_HOME ZOKU_GAME_LOGIN
     exec ./zoku-launcher/target/debug/zoku-launcher ;;
-  sync-whitelist) export DATABASE_URL; exec "$bin/zokuservice" "$@" ;;
   migrate)
     export DATABASE_URL
     cd zoku-service
@@ -32,11 +30,8 @@ case "${1:-}" in
       . ./ops/.env.smtp
       export SMTP_USERNAME SMTP_APP_PASSWORD
     fi
-    export GAME_STATUS_ADDR
-    export UPDATE_DIR UPDATE_PUBLIC_KEY
-    if [ "$1" = worker ]; then export DISCORD_WEBHOOK RELEASE_PRIVATE_SEED; fi
-    if [ "$1" = publish-pack ]; then export RELEASE_PRIVATE_SEED; fi
-    export DATABASE_URL S3_ENDPOINT S3_ACCESS_KEY S3_SECRET_KEY RELEASE_PUBLIC_KEY
+    export GAME_STATUS_ADDR DISCORD_INVITE
+    export DATABASE_URL ZOKU_STORAGE_DIR
     export WEB_ORIGIN PANEL_ORIGIN
     export ZOKU_LAB_TOKEN
     exec "$bin/zokuservice" "$@" ;;
@@ -44,13 +39,12 @@ case "${1:-}" in
     shift
     case "$*" in
       'auth login --lab') export ZOKU_LAB_TOKEN ;;
-      'release upload '*) export RELEASE_PRIVATE_SEED ;;
     esac
     exec "$bin/zoku" "$@" ;;
   test-release)
-    export RELEASE_PRIVATE_SEED ZOKU_CLI=$bin/zoku
+    export ZOKU_CLI=$bin/zoku
     exec python3 ops/lab/release.py ;;
   *)
-    echo "local.sh migrate | serve | worker | bootstrap USERNAME | enroll-staff USERNAME | cli ... | test-release | launcher | publish-pack DIR VERSION | sync-whitelist DIR" >&2
+    echo "local.sh migrate | serve | worker | bootstrap USERNAME | enroll-staff USERNAME | cli ... | test-release | launcher | publish-pack DIR VERSION" >&2
     exit 1 ;;
 esac

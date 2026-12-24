@@ -19,6 +19,7 @@ a:focus-visible, summary:focus-visible { outline: 3px solid var(--color-focus); 
 .nav-links a:hover, .foot a:hover { color: var(--color-accent); text-decoration: underline; text-underline-offset: .3em; }
 .nav-account, .account-close { background: transparent; border: 0; color: var(--color-accent); cursor: pointer; }
 .nav-account { display: inline-flex; align-items: center; gap: .45rem; min-height: 44px; white-space: nowrap; border-left: 1px solid var(--color-rule); padding: 0 0 0 clamp(1rem, 2.5vw, 2.5rem); font-size: .95rem; font-weight: 600; }
+.nav-account[hidden] { display: none; }
 .nav-account:hover { text-decoration: underline; text-underline-offset: .3em; }
 .account-panel { width: min(25rem, calc(100% - 2rem)); padding: 1.5rem; color: var(--color-ink); background: var(--color-paper); border: 1px solid var(--color-rule); border-radius: 5px; }
 .account-panel::backdrop { background: color-mix(in srgb, var(--color-ink) 35%, transparent); }
@@ -62,7 +63,7 @@ a:focus-visible, summary:focus-visible { outline: 3px solid var(--color-focus); 
 
 .guide { display: grid; grid-template-columns: minmax(0,.85fr) minmax(0,3fr); align-items: start; gap: var(--gap-columns); padding-block: clamp(2.1rem, 3.3vw, 3.5rem); }
 .guide h2 { font-size: clamp(1.8rem, 2.6vw, 2.9rem); line-height: 1.1; }
-.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
 .steps li { display: flex; align-items: start; gap: .85rem; padding-inline: clamp(.8rem, 1.5vw, 1.6rem); border-left: 1px solid var(--color-rule); }
 .steps li:last-child { padding-right: 0; }
 .steps .icon { width: 1.6rem; height: 1.6rem; color: var(--color-accent); }

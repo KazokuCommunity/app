@@ -1,5 +1,7 @@
 # Kazoku — Lanjutkan pengembangan di Windows
 
+> **Catatan serah terima 21 Desember 2026.** Untuk kondisi sekarang, mulai dari [handoff](HANDOFF-UNTUK-AGENT.md). Akun sudah tidak memakai Logto, dan checkout aktif adalah clone Git `app-git`.
+
 **Posisi saat pindah dari Linux, 21 Desember 2026.** Prioritas pertama adalah membuka ZokuLauncher di Windows tanpa Logto dan memeriksa profil kustom. Kode untuk F4 serta persiapan F5–F7 sudah ada. Rilis publik masih ditahan. Build berhasil di Linux belum membuktikan aplikasi berjalan di Windows.
 
 ## Mulai dari sini
@@ -32,8 +34,8 @@ pwsh -File .\ops\windows.ps1 launcher-local
 | Area | Keputusan yang berlaku |
 |---|---|
 | Sasaran | Satu komunitas dan satu server Minecraft Java Edition dengan NeoForge. Versi mengikuti modpack. Kombinasi saat ini masih kandidat sampai diuji di dunia staging. Bedrock, pilihan loader bebas dan katalog publik di luar cakupan. |
-| ZokuAccount | Login untuk membuka launcher dan menentukan Support. Email terverifikasi dan pemulihan melalui Logto. Konfigurasi Logto asli ditunda atas permintaan pemilik. Website dapat menyediakan pendaftaran. Staf memakai sesi dan izin terpisah dengan MFA. |
-| Identitas game | Pilih satu identitas aktif di Pengaturan, melalui Microsoft atau nama offline. ZokuAccount berdiri sendiri. Tidak ada penautan ke akun Microsoft, nama offline, login game maupun whitelist. Mode tanpa Logto khusus build debug. |
+| ZokuAccount | Login untuk membuka launcher dan menentukan Support. Akun dikelola ZokuService dan PostgreSQL dengan role `admin` atau `user`; verifikasi email, kode login, dan pemulihan lewat SMTP. Password minimal 8 karakter. Website dapat menyediakan pendaftaran. Staf memakai sesi dan izin terpisah dengan MFA. |
+| Identitas game | Pilih satu identitas aktif di Pengaturan, melalui Microsoft atau nama offline. ZokuAccount berdiri sendiri. Tidak ada penautan ke akun Microsoft, nama offline, login game maupun whitelist. Mode tanpa akun khusus build debug. |
 | Server offline | Server harus menerima akun offline. Nama direservasi staf sebelum pendaftaran pertama. Mod meminta kata sandi game khusus saat registrasi dan login berikutnya, termasuk untuk pemain Microsoft pada server offline. Hindari input melalui chat. Simpan salt dan hash Argon2id di berkas server. Tahan pemain dari bergerak, berinteraksi, menggunakan inventaris, chat dan perintah lain sebelum autentikasi. Uji pembatasan, reset, peniruan nama dan keamanan transport sebelum rilis. |
 | Support | Admin mengonfirmasi donasi secara manual untuk ZokuAccount. Dua pilihan awal dari pemilik adalah Lifetime US$20 dan bulanan US$2. Pembayaran otomatis ditunda. Tinjau kebijakan monetisasi dan konfirmasi harga sebelum menawarkan ke publik. Bulanan diperpanjang manual. |
 | Profil | Support aktif boleh membuat sebanyak mungkin profil kustom, masing-masing memiliki tambahan sendiri. Profil resmi dan mod inti dilindungi. Profil kustom boleh masuk server selama kompatibel. Jika ditolak, sarankan profil resmi. Hak habis atau dicabut tetap menyimpan berkas. Pengarsipan mengeluarkan profil kustom dari daftar. |

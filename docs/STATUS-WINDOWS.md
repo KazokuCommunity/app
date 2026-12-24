@@ -1,13 +1,13 @@
 # Kazoku di Windows x64
 
-Salinan kerja berada di `D:\Project\Zoku\app`. Buka folder ini di editor. Simpan folder transfer di luar repositori. Gunakan [rencana](PLAN.md), [daftar pekerjaan](BELUM-TERSEDIA.md) dan [ringkasan Linux](RINGKASAN-KAZOKU.md) untuk melanjutkan pengembangan.
+Salinan kerja berada di `D:\Project\Zoku\app-git`. Buka folder ini di editor. Folder `app` di sebelahnya salinan lama tanpa Git. Alat portabel (Bun, PostgreSQL 17) dan hasil verifikasi di bawah berasal dari folder lama itu; pasang ulang alat di `app-git\ops\build\tools` sesuai [panduan Windows](WINDOWS.md) sebelum memakai perintah yang menunjuk ke sana. Simpan folder transfer di luar repositori. Gunakan [rencana](PLAN.md), [daftar pekerjaan](BELUM-TERSEDIA.md) dan [ringkasan Linux](RINGKASAN-KAZOKU.md) untuk melanjutkan pengembangan.
 
-## Jalankan launcher tanpa Logto
+## Jalankan launcher tanpa akun
 
 Buka Windows PowerShell 5.1 x64 atau PowerShell 7.3+.
 
 ~~~powershell
-Set-Location D:\Project\Zoku\app
+Set-Location D:\Project\Zoku\app-git
 .\ops\windows.ps1 doctor
 .\ops\windows.ps1 launcher-local
 ~~~

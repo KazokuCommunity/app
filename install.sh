@@ -98,7 +98,7 @@ check_selection() {
   fi
   if (( service )); then
     [[ -x $root/ops/build/bin/zoku && -x $root/ops/build/bin/zokuservice &&
-       -x $root/ops/build/bin/migrator && -f $root/zoku-service/db/migrations/009_account_login_email.sql ]] ||
+       -x $root/ops/build/bin/migrator && -f $root/zoku-service/db/migrations/011_launcher_settings.sql ]] ||
       die 'Biner layanan atau migrasi belum tersedia. Jalankan dari paket staging.'
   fi
 }
@@ -133,12 +133,40 @@ else
   [[ $web_host != "$panel_host" && $web_host != "$api_host" && $panel_host != "$api_host" ]] ||
     die 'Gunakan domain berbeda untuk Website, Panel, dan API.'
 
+  local_db=0
   if (( service )); then
-    printf '\nSiapkan PostgreSQL. Modpack dan installer Windows disimpan di disk server.\n'
-    ask 'DATABASE_URL PostgreSQL'; database=$answer
-    [[ $database == postgres://* || $database == postgresql://* ]] || die 'Gunakan DSN PostgreSQL yang valid.'
+    printf '\nZokuService memakai PostgreSQL. Modpack dan installer Windows disimpan di disk server.\n'
+    ask_yes 'Pasang PostgreSQL di server ini' y; local_db=$answer
+    if (( local_db )); then
+      [[ -f $root/ops/staging/postgres.yaml ]] || die 'Konfigurasi PostgreSQL tidak ada di paket.'
+      db_password=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+      (( ${#db_password} == 48 )) || die 'Gagal membuat kata sandi database.'
+      database="postgres://zoku:$db_password@127.0.0.1:55432/zoku?sslmode=disable"
+    else
+      ask 'DATABASE_URL PostgreSQL'; database=$answer
+      [[ $database == postgres://* || $database == postgresql://* ]] || die 'Gunakan DSN PostgreSQL yang valid.'
+    fi
   else
     printf 'Website dan Panel memakai ZokuService yang sudah berjalan pada 127.0.0.1:8080.\n'
+  fi
+
+  sender=''
+  if (( service )); then
+    printf '\nPendaftaran akun dan login pemain memerlukan email pengirim (Gmail).\n'
+    ask_yes 'Atur email pengirim sekarang' y
+    if (( answer )); then
+      while true; do
+        ask 'Email Gmail atau Google Workspace pengirim'; sender=$answer
+        [[ $sender =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] && break
+        printf 'Alamat email tidak valid.\n' >&2
+      done
+      printf 'Gmail App Password (tidak ditampilkan): ' >&2
+      IFS= read -rs app_password || die 'Input dihentikan.'
+      printf '\n' >&2
+      app_password=${app_password%$'\r'}
+      app_password=${app_password// /}
+      [[ -n $app_password ]] || die 'App Password wajib diisi.'
+    fi
   fi
 
   tls_dir=''
@@ -160,8 +188,6 @@ else
   mkdir -p -- "$parent"
   draft=$(mktemp -d "$parent/.zoku-install.XXXXXXXX")
   trap 'if [[ -d $draft ]]; then rm -r -- "$draft"; fi' EXIT
-  # The mount contains only detached public signatures. The parent stays private.
-  mkdir -m 0755 -- "$draft/signatures"
   uid=$(id -u); gid=$(id -g)
   if (( uid == 0 )); then uid=65534; gid=65534; fi
   {
@@ -170,14 +196,22 @@ else
     env_line WEB_HOST "$web_host"
     env_line PANEL_HOST "$panel_host"
     env_line API_HOST "$api_host"
-    env_line SIGNATURE_DIR "$config/signatures"
     env_line ZOKU_STORAGE_HOST_DIR "$config/storage"
     env_line MIGRATOR_ENV "$config/migrator.env"
     env_line API_ENV "$config/api.env"
     env_line WORKER_ENV "$config/worker.env"
     env_line CADDY_CONFIG "$config/Caddyfile"
     env_line ZOKU_TLS_DIR "$tls_dir"
+    if (( local_db )); then env_line ZOKU_DB_ENV "$config/postgres.env"; fi
   } > "$draft/compose.env"
+  if (( local_db )); then
+    {
+      env_line POSTGRES_USER zoku
+      env_line POSTGRES_PASSWORD "$db_password"
+      env_line POSTGRES_DB zoku
+    } > "$draft/postgres.env"
+    unset db_password
+  fi
 
   : > "$draft/migrator.env"
   : > "$draft/api.env"
@@ -185,23 +219,22 @@ else
   if (( service )); then
     mkdir -m 0700 -- "$draft/storage"
     if (( $(id -u) == 0 )); then chown "$uid:$gid" "$draft/storage"; fi
-    "$root/ops/build/bin/zoku" keygen > "$draft/release-sign.env"
-    "$root/ops/build/bin/zoku" keygen | sed 's/^RELEASE_/UPDATE_/' > "$draft/update-sign.env"
-    release_key=$(sed -n 's/^RELEASE_PUBLIC_KEY=//p' "$draft/release-sign.env")
-    release_seed=$(sed -n 's/^RELEASE_PRIVATE_SEED=//p' "$draft/release-sign.env")
-    update_key=$(sed -n 's/^UPDATE_PUBLIC_KEY=//p' "$draft/update-sign.env")
     env_line DATABASE_URL "$database" > "$draft/migrator.env"
     {
       env_line DATABASE_URL "$database"
       env_line WEB_ORIGIN "https://$web_host"
       env_line PANEL_ORIGIN "https://$panel_host"
       env_line ZOKU_STORAGE_DIR /storage
-      env_line RELEASE_PUBLIC_KEY "$release_key"
     } > "$draft/api.env"
     cp -- "$draft/api.env" "$draft/worker.env"
-    env_line RELEASE_PRIVATE_SEED "$release_seed" >> "$draft/worker.env"
-    env_line UPDATE_PUBLIC_KEY "$update_key" >> "$draft/api.env"
-    unset database release_seed
+    if [[ -n $sender ]]; then
+      {
+        env_line SMTP_USERNAME "$sender"
+        env_line SMTP_APP_PASSWORD "$app_password"
+      } >> "$draft/api.env"
+      unset app_password
+    fi
+    unset database
   fi
 
   awk -v web="$website" -v panel="$panel" -v api="$service" -v tls="${tls_dir:+1}" '
@@ -226,6 +259,21 @@ services:
         read_only: true
 EOF
   fi
+  # Perintah operator tanpa harus mengingat daftar berkas compose.
+  {
+    printf '#!/bin/sh\n# Contoh: %s ps | logs api | exec db pg_dump -U zoku -Fc zoku\n' "$config/zoku-compose"
+    printf 'c=%q\n' "$config"
+    cat <<'EOF'
+root=$(cat "$c/install-root")
+extra=
+if [ -f "$c/postgres.env" ]; then extra="-f $root/ops/staging/postgres.yaml"; fi
+if [ -f "$c/tls.override.yaml" ]; then extra="$extra -f $c/tls.override.yaml"; fi
+unset SERVICE_UID SERVICE_GID WEB_HOST PANEL_HOST API_HOST ZOKU_STORAGE_HOST_DIR MIGRATOR_ENV API_ENV WORKER_ENV CADDY_CONFIG ZOKU_TLS_DIR ZOKU_DB_ENV
+# shellcheck disable=SC2086
+exec docker compose --project-name zoku-install --env-file "$c/compose.env" -f "$root/ops/staging/compose.yaml" $extra "$@"
+EOF
+  } > "$draft/zoku-compose"
+  chmod 700 "$draft/zoku-compose"
   printf '%s\n' "$root" > "$draft/install-root"
   printf '%s %s %s\n' "$website" "$panel" "$service" > "$draft/components"
   mv -Tn -- "$draft" "$config"
@@ -236,13 +284,30 @@ fi
 
 if (( configure_only )); then exit 0; fi
 
+# Server Alpine baru belum punya Docker; pasang dengan persetujuan operator.
+if [[ -f /etc/alpine-release ]] && (( $(id -u) == 0 )) &&
+   ! { command -v docker && command -v curl && docker compose version; } >/dev/null 2>&1; then
+  ask_yes 'Pasang Docker, Docker Compose, dan curl dengan apk' y
+  (( answer )) || die 'Docker diperlukan untuk menjalankan layanan.'
+  apk add --no-cache docker docker-cli-compose curl ca-certificates ||
+    die 'apk gagal. Pastikan repositori community aktif di /etc/apk/repositories.'
+  if command -v rc-update >/dev/null; then
+    rc-update add docker default >/dev/null 2>&1 || true
+    rc-service docker start >/dev/null 2>&1 || true
+  fi
+  for (( attempt=1; attempt<=30; attempt++ )); do
+    if docker info >/dev/null 2>&1; then break; fi
+    sleep 2
+  done
+fi
 command -v docker >/dev/null || die 'Docker belum terpasang.'
 command -v curl >/dev/null || die 'curl belum terpasang.'
 docker compose version >/dev/null || die 'Plugin Docker Compose v2 diperlukan.'
 compose_args=(--project-name zoku-install --env-file "$config/compose.env" -f "$root/ops/staging/compose.yaml")
+if [[ -f $config/postgres.env ]]; then compose_args+=(-f "$root/ops/staging/postgres.yaml"); fi
 if [[ -f $config/tls.override.yaml ]]; then compose_args+=(-f "$config/tls.override.yaml"); fi
 compose() (
-  unset SERVICE_UID SERVICE_GID WEB_HOST PANEL_HOST API_HOST SIGNATURE_DIR ZOKU_STORAGE_HOST_DIR MIGRATOR_ENV API_ENV WORKER_ENV CADDY_CONFIG ZOKU_TLS_DIR
+  unset SERVICE_UID SERVICE_GID WEB_HOST PANEL_HOST API_HOST ZOKU_STORAGE_HOST_DIR MIGRATOR_ENV API_ENV WORKER_ENV CADDY_CONFIG ZOKU_TLS_DIR ZOKU_DB_ENV
   docker compose "${compose_args[@]}" "$@"
 )
 compose config --quiet
@@ -264,3 +329,18 @@ done
 compose up -d edge
 compose ps
 printf 'Layanan yang dipilih sudah dijalankan. Periksa DNS dan HTTPS dari komputer pemain.\n'
+if (( service )) && [[ -x $config/zoku-compose ]]; then
+  web=$(sed -n "s/^WEB_HOST='\(.*\)'$/\1/p" "$config/compose.env")
+  cat <<EOF
+
+Langkah berikutnya, admin pertama:
+  1. Buka https://$web/auth/register dan buat akun.
+  2. $config/zoku-compose exec api /bin-kazoku/zokuservice bootstrap NAMA_AKUN
+  3. $config/zoku-compose exec api /bin-kazoku/zokuservice enroll-staff NAMA_AKUN
+EOF
+  api_env=$(sed -n "s/^API_ENV='\(.*\)'$/\1/p" "$config/compose.env")
+  if ! grep -q '^[[:space:]]*SMTP_USERNAME=' "$api_env"; then
+    printf '\nSMTP belum diatur, jadi pendaftaran akun masih ditolak. Isi SMTP_USERNAME dan\n'
+    printf 'SMTP_APP_PASSWORD di %s, lalu jalankan:\n  %s/zoku-compose up -d --force-recreate api\n' "$api_env" "$config"
+  fi
+fi

@@ -21,15 +21,6 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if os.Args[1] == "sync-whitelist" {
-		if len(os.Args) != 3 {
-			log.Fatal("sync-whitelist DIR")
-		}
-		if e := release.Sync(ctx, os.Args[2]); e != nil {
-			log.Fatal(e)
-		}
-		return
-	}
 	if os.Args[1] == "bootstrap" || os.Args[1] == "enroll-staff" {
 		if len(os.Args) != 3 {
 			log.Fatal("bootstrap|enroll-staff USERNAME")
@@ -80,7 +71,6 @@ func main() {
 	case "worker":
 		for ctx.Err() == nil {
 			err = s.Work(ctx)
-			s.Notify(ctx)
 			s.WorkZipPack(ctx)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				log.Printf("worker: %T", err)

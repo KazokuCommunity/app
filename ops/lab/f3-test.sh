@@ -1,5 +1,5 @@
 #!/bin/sh
-# Jalankan hanya dengan PostgreSQL pengembangan dan S3rver kosong di loopback.
+# Jalankan hanya dengan PostgreSQL pengembangan.
 set -eu
 cd "$(dirname "$0")/../.."
 (cd zoku-service/integrations/neoforge && sh gradlew jar accountsCheck)

@@ -3,8 +3,7 @@
   import IconButton from './IconButton.svelte'
   type Release = {id:string;version:string;target:string;kind:string;stable:boolean;last_published:string|null;state:string;summary?:string;body?:string}
   type Snapshot = {
-    revision:number; maintenance:string; pending:number
-    notifications:{id:number;message:string;attempts:number;sent_at:string|null;due:string}[]
+    revision:number; maintenance:string; gameAddress:string; discordInvite:string
     releases:Release[] | null
     jobs:{id:string;release_id:string;state:string}[] | null
   }
@@ -17,11 +16,13 @@
   let snapshot=$state<Snapshot>()
   let selected=$state<Release>()
   let summary=$state(''), body=$state(''), reason=$state(''), evidence=$state('')
-  let maintenance=$state(''), result=$state('')
+  let maintenance=$state(''), address=$state(''), discord=$state(''), result=$state('')
   async function load(){
     const next:Snapshot=await api(path)
     snapshot=next
     maintenance=next.maintenance
+    address=next.gameAddress
+    discord=next.discordInvite
     selected=undefined
     evidence=reason=''
   }
@@ -85,13 +86,14 @@
       <label>Pengumuman pemeliharaan<input maxlength="240" placeholder="Kosongkan untuk mengakhiri" bind:value={maintenance}></label>
       <fieldset disabled={busy||!reason.trim()}>
         <button onclick={()=>save('maintenance',{body:maintenance})}>Simpan pengumuman</button>
-        <button class="plain" onclick={()=>save('sync')}>Sinkronkan whitelist</button>
-        <p>{snapshot.pending} notifikasi Discord belum terkirim</p>
-        <button class="plain" onclick={()=>save('retry')}>Ulangi pengiriman yang gagal</button>
       </fieldset>
-      {#each snapshot.notifications as n}
-        <article>{n.message} · {n.sent_at?'Terkirim':n.attempts>=6?'Gagal':'Menunggu'} · {n.attempts} percobaan</article>
-      {/each}
+      <h3>Sambungan launcher</h3>
+      <label>Alamat server Minecraft<input maxlength="253" placeholder="mc.example.net:25565" bind:value={address}></label>
+      <label>Link undangan Discord<input maxlength="200" inputmode="url" placeholder="https://discord.gg/kode" bind:value={discord}></label>
+      <p><small>Dipakai untuk status, jumlah pemain, dan tombol Discord di launcher. Kolom kosong memakai nilai dari api.env.</small></p>
+      <fieldset disabled={busy||!reason.trim()}>
+        <button onclick={()=>save('connections',{address,discord})}>Simpan sambungan</button>
+      </fieldset>
     </section>
   </div>
 {/if}

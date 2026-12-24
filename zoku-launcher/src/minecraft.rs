@@ -1,4 +1,4 @@
-use crate::account::Game;
+use crate::{account::Game, setup};
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::{
@@ -18,7 +18,8 @@ fn java_ok(settings: &str) -> bool {
         && has("sun.arch.data.model", "64")
         && (has("os.arch", "amd64") || has("os.arch", "x86_64"))
 }
-pub fn java() -> Result<PathBuf> {
+/// Java 21 x64 milik sistem (JAVA_HOME atau PATH), bila ada.
+pub fn system_java() -> Option<PathBuf> {
     let java = env::var_os("JAVA_HOME")
         .map(|dir| {
             PathBuf::from(dir).join(if cfg!(windows) {
@@ -28,17 +29,42 @@ pub fn java() -> Result<PathBuf> {
             })
         })
         .unwrap_or_else(|| "java".into());
-    let check = Command::new(&java)
+    check_java(&java).ok().map(|()| java)
+}
+pub fn check_java(java: &Path) -> Result<()> {
+    let check = Command::new(java)
         .args(["-XshowSettings:properties", "-version"])
         .output()
-        .context("Pasang Java 21 x64 atau periksa JAVA_HOME")?;
+        .context("Java 21 tidak bisa dijalankan")?;
     ensure!(
         check.status.success() && java_ok(&String::from_utf8_lossy(&check.stderr)),
         "Diperlukan Java 21 x64"
     );
-    Ok(java)
+    Ok(())
 }
-fn allowed(item: &Value) -> bool {
+/// Java sistem, atau yang sudah dipasang launcher.
+pub fn java() -> Result<PathBuf> {
+    if let Some(java) = system_java() {
+        return Ok(java);
+    }
+    let managed = setup::java_path_in(&setup::home()?);
+    check_java(&managed).context("Java 21 belum ada. Pilih Unduh Instance.")?;
+    Ok(managed)
+}
+pub fn scrub(command: &mut Command) {
+    for (key, _) in env::vars_os() {
+        if key.to_str().is_some_and(|s| {
+            s.contains("TOKEN")
+                || s.contains("SECRET")
+                || s.contains("PASSWORD")
+                || s.contains("PRIVATE")
+                || s == "DATABASE_URL"
+        }) {
+            command.env_remove(key);
+        }
+    }
+}
+pub fn allowed(item: &Value) -> bool {
     let Some(rules) = item["rules"].as_array() else {
         return true;
     };
@@ -111,21 +137,11 @@ fn java_path(path: &Path) -> Result<PathBuf> {
     Ok(canonical)
 }
 
-pub fn play(root: &Path, player: &Game, ram: u8) -> Result<()> {
+pub fn play(root: &Path, player: &Game, ram: u8, extra: &[String]) -> Result<()> {
     ensure!((2..=16).contains(&ram), "Batas memori tidak valid");
     let java = java()?;
-    let installation = env::var_os("ZOKU_MINECRAFT_HOME")
-        .map(PathBuf::from)
-        .or_else(|| {
-            #[cfg(windows)]
-            let base = dirs::config_dir();
-            #[cfg(not(windows))]
-            let base = dirs::home_dir();
-            base.map(|path| path.join(".minecraft"))
-        })
-        .context("Atur ZOKU_MINECRAFT_HOME ke instalasi NeoForge 21.1.268")?;
-    let home = java_path(&installation)
-        .context("Instal Minecraft 1.21.1 dan NeoForge 21.1.268 atau atur ZOKU_MINECRAFT_HOME")?;
+    let home =
+        java_path(&setup::home()?).context("Minecraft belum dipasang. Pilih Unduh Instance.")?;
     let game = java_path(&root.join("game"))?;
     let read = |id: &str| -> Result<Value> {
         Ok(serde_json::from_slice(
@@ -202,17 +218,7 @@ pub fn play(root: &Path, player: &Game, ram: u8) -> Result<()> {
         .stderr(Stdio::null());
     #[cfg(test)]
     command.stderr(Stdio::inherit());
-    for (key, _) in env::vars_os() {
-        if key.to_str().is_some_and(|s| {
-            s.contains("TOKEN")
-                || s.contains("SECRET")
-                || s.contains("PASSWORD")
-                || s.contains("PRIVATE")
-                || s == "DATABASE_URL"
-        }) {
-            command.env_remove(key);
-        }
-    }
+    scrub(&mut command);
     let login =
         env::var("ZOKU_GAME_LOGIN").unwrap_or_else(|_| "https://localhost:18443/login".to_owned());
     ensure!(
@@ -222,16 +228,25 @@ pub fn play(root: &Path, player: &Game, ram: u8) -> Result<()> {
     command
         .arg(format!("-Xmx{ram}G"))
         .arg(format!("-Dkazoku.login={login}"));
-    let options = args(&vanilla, "jvm")
+    let jvm = args(&vanilla, "jvm")
         .into_iter()
         .chain(args(&loader, "jvm"))
-        .chain([loader["mainClass"]
-            .as_str()
-            .context("Main class tidak ada")?
-            .to_string()])
-        .chain(args(&vanilla, "game"))
-        .chain(args(&loader, "game"));
-    for mut arg in options {
+        .map(|arg| (arg, true));
+    // Argumen pemain diteruskan apa adanya, setelah argumen bawaan.
+    let extra = extra.iter().map(|arg| (arg.clone(), false));
+    let rest = [loader["mainClass"]
+        .as_str()
+        .context("Main class tidak ada")?
+        .to_string()]
+    .into_iter()
+    .chain(args(&vanilla, "game"))
+    .chain(args(&loader, "game"))
+    .map(|arg| (arg, true));
+    for (mut arg, template) in jvm.chain(extra).chain(rest) {
+        if !template {
+            command.arg(arg);
+            continue;
+        }
         for (key, value) in [
             ("library_directory", path_str(&libs)?),
             ("classpath_separator", if cfg!(windows) { ";" } else { ":" }),
@@ -290,7 +305,12 @@ fn process_probe() -> Result<()> {
     let root = tempfile::tempdir()?;
     let game = root.path().join("game");
     fs::create_dir(&game)?;
-    play(root.path(), &Game::offline("Steve")?, 4)?;
+    play(
+        root.path(),
+        &Game::offline("Steve")?,
+        4,
+        &["-Dzoku.uji=${apa adanya}".into()],
+    )?;
     assert_eq!(fs::read_to_string(game.join("result"))?, "Steve");
     Ok(())
 }

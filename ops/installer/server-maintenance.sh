@@ -41,8 +41,9 @@ compose() (
   local root=$1
   shift
   local -a args=(--project-name zoku-install --env-file "$config/compose.env" -f "$root/ops/staging/compose.yaml")
+  if [[ -f $config/postgres.env ]]; then args+=(-f "$root/ops/staging/postgres.yaml"); fi
   if [[ -f $config/tls.override.yaml ]]; then args+=(-f "$config/tls.override.yaml"); fi
-  unset SERVICE_UID SERVICE_GID WEB_HOST PANEL_HOST API_HOST SIGNATURE_DIR ZOKU_STORAGE_HOST_DIR MIGRATOR_ENV API_ENV WORKER_ENV CADDY_CONFIG ZOKU_TLS_DIR
+  unset SERVICE_UID SERVICE_GID WEB_HOST PANEL_HOST API_HOST ZOKU_STORAGE_HOST_DIR MIGRATOR_ENV API_ENV WORKER_ENV CADDY_CONFIG ZOKU_TLS_DIR ZOKU_DB_ENV
   docker compose "${args[@]}" "$@"
 )
 

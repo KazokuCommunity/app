@@ -1,5 +1,9 @@
 # Rencana implementasi Kazoku
 
+> **Keputusan terbaru ada di [RENCANA.md](RENCANA.md).**
+
+> **Catatan sejarah.** Dokumen ini ditulis saat akun masih memakai Logto. Sekarang akun dikelola ZokuService dengan PostgreSQL; ikuti [panduan ZokuAccount](ZOKUACCOUNT.md) untuk konfigurasi dan login. Bagian di bawah yang menyebut Logto, OIDC, atau bucket S3 wajib tidak berlaku lagi untuk instalasi baru. Berkas rilis bisa disimpan di disk server ([setup server](SETUP-SERVER-LOKAL.md)).
+
 **Status terbaru** — Implementasi [F4](F4.md) dan perangkat [distribusi, staging dan operasi F5–F7](OPERASI.md) tersedia di repo. Penerimaan dan rilis publik masih tertunda. Lihat [daftar pekerjaan tersisa per tahap](BELUM-TERSEDIA.md).
 
 **F3 sudah diuji di lab Linux.** [Hasil F3 dan syarat uji pemain pertama](F3.md). [Verifikasi Logto asli masih terbuka](F2.md). Lihat [hasil F0 dan prasyarat yang masih terbuka](F0.md) serta [panduan dan hasil uji F1](F1.md). Keputusan terbaru pemilik proyek: ZokuAccount khusus akses ZokuLauncher, identitas Minecraft berdiri sendiri, akun game offline memakai kata sandi terpisah tanpa tautan ZokuAccount, Support boleh membuat banyak profil kustom, launcher menampilkan changelog, dan desktop memakai GPUI. Sumber spesifikasi: `KazokuCommunity/Devlopment` pada commit `dbda0890f0d303ec4aa665010bfe178c55561793`. Repo `app` masih kosong pada pemeriksaan awal sebelum implementasi. Semua jalur di bawah relatif terhadap akar repo `app`.

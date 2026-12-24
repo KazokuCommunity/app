@@ -10,10 +10,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       ZOKU_API_ORIGIN: ${{ vars.ZOKU_API_ORIGIN }}
-      ZOKU_OBJECT_ORIGIN: ${{ vars.ZOKU_OBJECT_ORIGIN }}
-      ZOKU_BUCKET: ${{ vars.ZOKU_BUCKET }}
-      UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
-      RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
+      MICROSOFT_CLIENT_ID: ${{ vars.MICROSOFT_CLIENT_ID }}
     steps:
       - uses: actions/checkout@v4
       - name: Periksa konfigurasi publik
@@ -21,13 +18,6 @@ jobs:
         run: |
           set -eu
           [[ "$ZOKU_API_ORIGIN" == https://* ]]
-          if [[ -n "$ZOKU_OBJECT_ORIGIN" || -n "$ZOKU_BUCKET" ]]; then
-            [[ "$ZOKU_OBJECT_ORIGIN" == https://* && -n "$ZOKU_BUCKET" ]]
-          fi
-          [[ "$UPDATE_PUBLIC_KEY" != "$RELEASE_PUBLIC_KEY" ]]
-          for key in "$UPDATE_PUBLIC_KEY" "$RELEASE_PUBLIC_KEY"; do
-            test "$(printf %s "$key" | base64 -d | wc -c)" -eq 32
-          done
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -47,30 +37,24 @@ jobs:
           name: package-${{ runner.os }}
           path: out/*
           if-no-files-found: error
-  sign:
+  checksum:
     needs: package
     runs-on: ubuntu-24.04
-    environment: signing
     steps:
       - uses: actions/download-artifact@v4
         with:
           pattern: package-*
           merge-multiple: true
           path: out
-      - name: Tanda tangan paket Ed25519
-        env:
-          INSTALLER_KEY_PEM: ${{ secrets.INSTALLER_KEY_PEM }}
+      - name: Checksum SHA-256
         run: |
           set -eu
-          umask 077
-          key=$(mktemp)
-          trap 'rm -f "$key"' EXIT
-          printf '%s\n' "$INSTALLER_KEY_PEM" > "$key"
-          for file in out/ZokuLauncher-linux-x86_64.tar.gz out/ZokuLauncher-windows-x86_64.exe; do
+          cd out
+          for file in ZokuLauncher-linux-x86_64.tar.gz ZokuLauncher-windows-x86_64.exe; do
             test "$(stat -c%s "$file")" -le 134217728
-            openssl pkeyutl -sign -inkey "$key" -rawin -in "$file" -out "$file.sig"
           done
+          sha256sum ZokuLauncher-* > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: installers-signed
+          name: installers
           path: out/*

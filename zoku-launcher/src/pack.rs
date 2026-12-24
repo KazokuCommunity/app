@@ -1,8 +1,6 @@
-use crate::account::{Client, agent};
+use crate::account::Client;
 use anyhow::{Context, Result, bail, ensure};
-use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_lite::{future::block_on, io::BufReader};
-use ring::signature;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -67,17 +65,9 @@ fn safe_path(path: &str) -> bool {
                 && stem.as_bytes()[3].is_ascii_digit())
     })
 }
-fn verify(id: &str, v: &Value, key: &[u8]) -> Result<Pack> {
-    ensure!(
-        v["key_id"] == "kazoku-local-v1",
-        "Kunci rilis tidak dikenal"
-    );
-    let payload = STANDARD.decode(v["payload_base64"].as_str().unwrap_or(""))?;
-    let sig = STANDARD.decode(v["signature_base64"].as_str().unwrap_or(""))?;
-    signature::UnparsedPublicKey::new(&signature::ED25519, key)
-        .verify(&payload, &sig)
-        .map_err(|_| anyhow::anyhow!("Tanda tangan modpack salah"))?;
-    let m: Pack = serde_json::from_slice(&payload)?;
+// Keutuhan dijaga HTTPS dan SHA-256 di dalam manifest; isinya tetap diperiksa di sini.
+fn parse(id: &str, v: Value) -> Result<Pack> {
+    let m: Pack = serde_json::from_value(v)?;
     ensure!(
         ((m.schema_version == 1 && m.archive.is_none())
             || (m.schema_version == 2 && m.archive.is_some()))
@@ -203,14 +193,8 @@ fn fetch(client: &Client, id: &str, entry: &Entry, path: &Path, stop: &AtomicBoo
         .as_str()
         .context("Tautan tidak tersedia")?;
     let local_path = format!("/api/v1/releases/{id}/files/{}", entry.sha256);
-    let mut req = if link == local_path {
-        client.get(&local_path)?
-    } else {
-        let url = url::Url::parse(link)?;
-        check_link(&url, &entry.source_id)?;
-        agent().get(url.as_str())
-    }
-    .set("Accept-Encoding", "identity");
+    ensure!(link == local_path, "Tautan unduhan ditolak");
+    let mut req = client.get(&local_path)?.set("Accept-Encoding", "identity");
     if start > 0 {
         req = req.set("Range", &format!("bytes={start}-"))
     }
@@ -420,13 +404,7 @@ pub fn install_profile(
     let id = active["release_id"].as_str().context("Belum ada rilis")?;
     uuid::Uuid::parse_str(id)?;
     let v = client.api(&format!("releases/{id}/manifest"), None)?;
-    let key = STANDARD.decode(
-        option_env!("RELEASE_PUBLIC_KEY")
-            .map(str::to_owned)
-            .or_else(|| std::env::var("RELEASE_PUBLIC_KEY").ok())
-            .context("Kunci publik belum diatur")?,
-    )?;
-    let m = verify(id, &v, &key)?;
+    let m = parse(id, v)?;
     let cache = root.join("cache");
     directory(&cache)?;
     for part in ["mods", "config"] {
@@ -625,18 +603,35 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn manifest_tanpa_tanda_tangan_tetap_diperiksa() -> Result<()> {
+        let id = "11111111-1111-1111-1111-111111111111";
+        let hash = "a".repeat(64);
+        let manifest = json!({
+            "schema_version": 1, "release_id": id, "pack_version": "1.0.0",
+            "minecraft": "1.21.1", "neoforge": "21.1.268", "java_major": 21,
+            "min_launcher": "0.0.3", "server_id": "kazoku",
+            "files": [{"path": "mods/core.jar", "side": "both", "required": true,
+                "size_bytes": 1, "sha256": hash.clone(), "source_id": format!("packs/{id}/{hash}")}],
+        });
+        assert_eq!(parse(id, manifest.clone())?.pack_version, "1.0.0");
+        let mut escaped = manifest;
+        escaped["files"][0]["path"] = json!("mods/../core.jar");
+        assert!(parse(id, escaped).is_err());
+        Ok(())
+    }
+
+    #[test]
     #[ignore = "requires F3 integration service"]
     fn from_service() -> Result<()> {
-        let client = Client::from_lab_token()?;
+        let client = Client::public();
         let root = std::path::PathBuf::from(std::env::var("LAB_PROFILE")?);
         let version = std::env::var("LAB_VERSION")?;
         let current = client.api("servers/kazoku/active-release", None)?;
         let id = current["release_id"].as_str().unwrap();
         let mut doc = client.api(&format!("releases/{id}/manifest"), None)?;
-        let key = STANDARD.decode(std::env::var("RELEASE_PUBLIC_KEY")?)?;
-        let manifest = verify(id, &doc, &key)?;
-        doc["payload_base64"] = json!("e30=");
-        assert!(verify(id, &doc, &key).is_err());
+        let manifest = parse(id, doc.clone())?;
+        doc["release_id"] = json!("00000000-0000-0000-0000-000000000000");
+        assert!(parse(id, doc).is_err());
         let game = root.join("game");
         let file = game.join("mods/kazoku-login.jar");
         let _lock = lock(&root)?;
@@ -743,18 +738,6 @@ pub fn install_local(root: &Path, stop: &AtomicBool, custom: bool) -> Result<()>
         "Salinan mod lokal tidak cocok"
     );
     temp.persist(dest)?;
-    Ok(())
-}
-
-pub fn check_link(link: &url::Url, id: &str) -> Result<()> {
-    let origin = option_env!("ZOKU_OBJECT_ORIGIN").unwrap_or("http://127.0.0.1:19000");
-    let bucket = option_env!("ZOKU_BUCKET").unwrap_or("kazoku-dev");
-    ensure!(
-        link.origin().ascii_serialization() == origin
-            && (link.scheme() == "https" || origin == "http://127.0.0.1:19000")
-            && link.path() == format!("/{bucket}/{id}"),
-        "Host unduhan ditolak"
-    );
     Ok(())
 }
 

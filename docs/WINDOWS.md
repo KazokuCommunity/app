@@ -2,7 +2,7 @@
 
 Panduan ini memakai **Windows 11 x64**, PowerShell 7.3 atau lebih baru dan folder `C:\dev\app`. Bangun GPUI, Go, web dan mod secara native di Windows. WSL 2 hanya diperlukan bila memilih backend WSL untuk Docker atau menjalankan alat khusus Linux. Produksi tetap memakai Linux.
 
-**Salinan kerja saat ini** ada di `D:\Project\Zoku\app`. Lihat [status dan cara menjalankan](STATUS-WINDOWS.md). Jalur `C:\dev\app` di bawah adalah contoh untuk ekstraksi baru. Lewati ekstraksi jika sudah memiliki salinan kerja. Di Windows PowerShell 5.1 x64, ganti awalan `pwsh -File` dengan `powershell.exe -NoProfile -File` atau jalankan skrip langsung dari terminal.
+**Salinan kerja saat ini** ada di `D:\Project\Zoku\app-git` (clone Git). Folder `app` di sebelahnya adalah salinan lama tanpa Git. Lihat [status dan cara menjalankan](STATUS-WINDOWS.md). Jalur `C:\dev\app` di bawah adalah contoh untuk ekstraksi baru. Lewati ekstraksi jika sudah memiliki salinan kerja. Di Windows PowerShell 5.1 x64, ganti awalan `pwsh -File` dengan `powershell.exe -NoProfile -File` atau jalankan skrip langsung dari terminal.
 
 Jika JAVA_HOME kosong, skrip mencari JDK 21 x64 di `%USERPROFILE%\.jdks`. Pilihan berlaku selama skrip berjalan. Jika JAVA_HOME sudah terisi, pastikan menunjuk JDK 21. Untuk Bun lokal, skrip mendeteksi `ops/build/tools/node_modules/@oven/bun-windows-x64/bin`. Jalankan perintah berikut dari akar proyek bila perlu memasangnya kembali.
 
@@ -10,7 +10,7 @@ Jika JAVA_HOME kosong, skrip mencari JDK 21 x64 di `%USERPROFILE%\.jdks`. Piliha
 npm.cmd install --prefix ops/build/tools --ignore-scripts --no-audit --no-fund --no-save @oven/bun-windows-x64@1.4.5
 ~~~
 
-**Jika hanya ingin mencoba launcher tanpa Logto**, selesaikan bagian 1–3 lalu jalankan `pwsh -File .\ops\windows.ps1 launcher-local`. Docker, Bun, Go, Microsoft dan server Minecraft tidak diperlukan untuk membuka UI atau mencoba profil lokal.
+**Jika hanya ingin mencoba launcher tanpa akun**, selesaikan bagian 1–3 lalu jalankan `pwsh -File .\ops\windows.ps1 launcher-local`. Docker, Bun, Go, Microsoft dan server Minecraft tidak diperlukan untuk membuka UI atau mencoba profil lokal.
 
 ## 1. Sebelum menghapus Linux
 
@@ -22,7 +22,7 @@ Salin arsip sumber dan berkas SHA-256 ke media lain. ZIP berisi direktori **app*
 | `ops/build/f1/data` | Data PostgreSQL lab. Buat dump logis database Kazoku dan Logto dari instans yang benar, simpan konfigurasi role, lalu coba restore di lingkungan terisolasi. Jangan jadikan direktori data Linux sebagai volume Windows. |
 | `ops/build/f1/objects`, `ops/build/f3/objects` | Salin objek lab yang masih dibutuhkan beserta metadata versi, manifest dan kunci publik yang sesuai. Periksa volume Docker terpisah bila pernah memakai Compose. |
 | `~/.local/share/Kazoku` | Tutup game dan launcher. Cadangkan profil, folder tambahan, pengaturan dan saves. Tujuan Windows ada di `%LOCALAPPDATA%\Kazoku`. Pulihkan ke folder kosong setelah memeriksa salinan. |
-| Dunia dan instalasi game di luar repo | Cadangkan world, konfigurasi, data login game dan whitelist secara privat. Pasang ulang runtime, Minecraft serta NeoForge di Windows. |
+| Dunia dan instalasi game di luar repo | Cadangkan world, konfigurasi, dan data login game secara privat. Pasang ulang runtime, Minecraft serta NeoForge di Windows. |
 | Repo spesifikasi dan pekerjaan lain | Simpan perubahan lokal secara terpisah. Repo [Devlopment](https://github.com/KazokuCommunity/Devlopment) tidak disertakan dalam arsip app. |
 
 Jangan menghapus Linux sebelum salinan di media lain dapat dibaca dan data penting berhasil dipulihkan. Folder **ops/build** berisi data lab sekaligus cache. Jangan menghapusnya secara massal. Biner Linux, node_modules, target, dist, build dan .gradle dibuat ulang. Tidak perlu membawa sesi CLI atau token browser.
@@ -54,7 +54,7 @@ Pasang sesuai komponen yang ingin dikerjakan. Buka terminal baru setelah instala
 | Mod dan Java game | [Temurin JDK 21 x64](https://adoptium.net/temurin/releases/?version=21) | Pilih JDK, aktifkan PATH dan JAVA_HOME. Gradle Wrapper 9.2.1 sudah tersedia. |
 | Website dan panel | [Bun](https://bun.com/docs/installation) **1.4.5** dan [Node.js](https://nodejs.org/en/download) 22.12+ lini 22 atau 24 LTS | Ikuti .bun-version dan bun.lock. Gunakan Bun untuk workspace, Node untuk alat Vite/Svelte. |
 | Service dan CLI | [Go untuk Windows amd64](https://go.dev/dl/) | Versi 1.27.5 sesuai go.mod. Jangan menurunkan go.mod untuk memaksa build. |
-| Lab lengkap | [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) | Gunakan Linux containers dan backend WSL 2. Compose menyediakan PostgreSQL, MinIO dan Mailpit. Tidak perlu server database native kedua. |
+| Lab lengkap | [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) | Gunakan Linux containers dan backend WSL 2. Compose menyediakan PostgreSQL dan Mailpit. Tidak perlu server database native kedua. |
 | Distribusi saja | [Inno Setup 6](https://jrsoftware.org/isdl.php) | Digunakan oleh [workflow installer](../.github/workflows/installer.yml). Tidak wajib untuk debug. |
 | Editor opsional | [VS Code](https://code.visualstudio.com/) atau IDE pilihan | Ekstensi rust-analyzer, Go, Svelte for VS Code, Extension Pack for Java dan PowerShell. |
 
@@ -93,7 +93,7 @@ Login game ke server memerlukan endpoint HTTPS tepercaya sesuai [F3](F3.md). Apl
 | `pwsh -File .\ops\windows.ps1 web` | Instal dependensi terkunci dan build website serta panel |
 | `bun run dev` | Website di http://localhost:5173 |
 | `bun run panel` | Panel di http://127.0.0.1:5174 |
-| `pwsh -File .\ops\windows.ps1 service` | migrator.exe, zoku.exe, zokuservice.exe dan sign-update.exe di ops/build/bin |
+| `pwsh -File .\ops\windows.ps1 service` | migrator.exe, zoku.exe dan zokuservice.exe di ops/build/bin |
 | `pwsh -File .\ops\windows.ps1 mod` | JAR di zoku-service/integrations/neoforge/build/libs |
 | `pwsh -File .\ops\windows.ps1 launcher` | Biner debug di zoku-launcher/target/debug |
 | `pwsh -File .\ops\windows.ps1 build` | Seluruh build di atas tanpa menjalankan server atau mengubah database |
@@ -118,7 +118,7 @@ docker compose --env-file ops/.env -f ops/compose.dev.yaml up -d
 docker compose --env-file ops/.env -f ops/compose.dev.yaml ps
 ~~~
 
-Setup membuat rahasia baru dan menolak menimpa ops/.env. Jika memulihkan lab, pertahankan konfigurasi yang cocok dengan data. Jangan jalankan setup baru pada volume lama. Jaga izin akses file privat. Setelah database dan penyimpanan objek siap sesuai [F1](F1.md), jalankan di Git Bash pada lab baru.
+Setup membuat rahasia baru dan menolak menimpa ops/.env. Jika memulihkan lab, pertahankan konfigurasi yang cocok dengan data. Jangan jalankan setup baru pada volume lama. Jaga izin akses file privat. Lab lama yang sudah punya `ops/.env` perlu menambah baris `ZOKU_STORAGE_DIR=` berisi path absolut ke folder penyimpanan. Setelah database siap sesuai [F1](F1.md), jalankan di Git Bash pada lab baru.
 
 ~~~bash
 sh ops/local.sh migrate

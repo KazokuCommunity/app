@@ -3,10 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"github.com/KazokuCommunity/app/zoku-service/internal/release"
@@ -22,7 +18,7 @@ import (
 
 type object = map[string]any
 
-var target, version, reason, notes, file, signature, key string
+var target, version, reason, notes, file, key string
 var lab bool
 
 func session() string {
@@ -52,7 +48,7 @@ func login(cmd *cobra.Command, args []string) error {
 		}
 		token = t.AccessToken
 	}
-	if _, _, e := request(token, "GET", "session", nil, "", ""); e != nil {
+	if _, _, e := request(token, "GET", "session", nil, "", false); e != nil {
 		return e
 	}
 	if e := os.MkdirAll(filepath.Dir(session()), 0700); e != nil {
@@ -60,7 +56,7 @@ func login(cmd *cobra.Command, args []string) error {
 	}
 	return os.WriteFile(session(), []byte(token), 0600)
 }
-func request(token, method, path string, body []byte, tag, sig string) (object, string, error) {
+func request(token, method, path string, body []byte, tag string, binary bool) (object, string, error) {
 	req, e := http.NewRequest(method, "http://127.0.0.1:8080/api/v1/staff/"+path, bytes.NewReader(body))
 	if e != nil {
 		return nil, "", e
@@ -76,8 +72,7 @@ func request(token, method, path string, body []byte, tag, sig string) (object, 
 	if tag != "" {
 		req.Header.Set("If-Match", tag)
 	}
-	if sig != "" {
-		req.Header.Set("X-Signature", sig)
+	if binary {
 		req.Header.Set("Content-Type", "application/octet-stream")
 	}
 	client := http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -111,7 +106,7 @@ func run(cmd *cobra.Command, args []string) error {
 		}
 		id = args[0]
 	}
-	method, path, tag, sig := "POST", "releases/"+id+"/"+cmd.Name(), "", ""
+	method, path, tag := "POST", "releases/"+id+"/"+cmd.Name(), ""
 	payload := object{}
 	var body []byte
 	switch cmd.Name() {
@@ -132,15 +127,6 @@ func run(cmd *cobra.Command, args []string) error {
 		if len(body) == 0 || len(body) > 128<<20 {
 			return fmt.Errorf("ukuran artefak harus 1 byte sampai 128 MiB")
 		}
-		sig = signature
-		if sig == "" {
-			seed, e := base64.StdEncoding.DecodeString(release.Required("RELEASE_PRIVATE_SEED"))
-			if e != nil || len(seed) != 32 {
-				return fmt.Errorf("seed salah")
-			}
-			message := release.Message(target, version, fmt.Sprintf("%x", sha256.Sum256(body)))
-			sig = base64.StdEncoding.EncodeToString(ed25519.Sign(ed25519.NewKeyFromSeed(seed), message))
-		}
 	case "show":
 		method = "GET"
 		path = "jobs/" + id
@@ -149,7 +135,7 @@ func run(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("pilih --target")
 		}
 		path = "channels/" + target + "-stable"
-		_, tag, e = request(string(token), "GET", path, nil, "", "")
+		_, tag, e = request(string(token), "GET", path, nil, "", false)
 		if e != nil {
 			return e
 		}
@@ -161,7 +147,7 @@ func run(cmd *cobra.Command, args []string) error {
 	if body == nil {
 		body, _ = json.Marshal(payload)
 	}
-	out, _, e := request(string(token), method, path, body, tag, sig)
+	out, _, e := request(string(token), method, path, body, tag, cmd.Name() == "upload")
 	if e != nil {
 		return e
 	}
@@ -200,7 +186,6 @@ func main() {
 	flags.StringVar(&reason, "reason", "", "alasan penarikan")
 	flags.StringVar(&file, "file", "", "installer lokal")
 	flags.StringVar(&notes, "notes", "", "catatan rilis")
-	flags.StringVar(&signature, "signature", "", "tanda tangan base64 dari penanda tangan eksternal")
 	flags.StringVar(&key, "key", "", "UUID idempotensi untuk percobaan ulang")
 	rel.AddCommand(&cobra.Command{Use: "create", Args: cobra.NoArgs, RunE: run})
 	for _, action := range []string{"upload", "validate", "promote", "withdraw"} {
@@ -209,14 +194,7 @@ func main() {
 	job := &cobra.Command{Use: "job"}
 	job.AddCommand(&cobra.Command{Use: "show ID", Args: cobra.ExactArgs(1), RunE: run})
 	root.AddCommand(management()...)
-	root.AddCommand(auth, rel, job, &cobra.Command{Use: "keygen", Short: "Buat kunci lokal, arahkan hasil ke berkas privat", RunE: func(*cobra.Command, []string) error {
-		pub, priv, e := ed25519.GenerateKey(rand.Reader)
-		if e != nil {
-			return e
-		}
-		fmt.Printf("RELEASE_PUBLIC_KEY=%s\nRELEASE_PRIVATE_SEED=%s\n", base64.StdEncoding.EncodeToString(pub), base64.StdEncoding.EncodeToString(priv.Seed()))
-		return nil
-	}})
+	root.AddCommand(auth, rel, job)
 	if root.Execute() != nil {
 		os.Exit(1)
 	}

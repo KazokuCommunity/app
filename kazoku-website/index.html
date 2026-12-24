@@ -24,7 +24,7 @@
       <a class="brand" href="#awal"><svg class="brand-mark" aria-hidden="true"><use href="#torii"/></svg>Kazoku Community</a>
       <nav class="nav-links" aria-label="Navigasi utama">
         <a href="#komunitas">Komunitas</a><a href="#panduan">Panduan</a><a href="#faq">FAQ</a>
-        <button type="button" class="nav-account" popovertarget="akses-akun"><svg class="icon" aria-hidden="true"><use href="#member"/></svg>Akun</button>
+        <button type="button" class="nav-account" popovertarget="akses-akun" hidden><svg class="icon" aria-hidden="true"><use href="#member"/></svg>Akun</button>
       </nav>
     </div>
   </header>
@@ -34,7 +34,7 @@
       <button type="button" class="account-close" popovertarget="akses-akun" popovertargetaction="hide" aria-label="Tutup">&times;</button>
     </div>
     <div id="account" aria-live="polite">
-      <p>Gunakan ZokuAccount untuk membuka ZokuLauncher dan mengakses fitur Support.</p>
+      <p>ZokuAccount saat ini hanya dipakai pengelola.</p>
       <p>Layanan akun belum tersedia.</p>
     </div>
   </section>
@@ -46,16 +46,15 @@
         <p class="lead">Jelajahi dunia Create bersama komunitas Kazoku.</p>
         <div class="actions">
           <a class="button" href="#unduhan"><svg class="icon" aria-hidden="true"><use href="#download"/></svg>Unduh ZokuLauncher</a>
-          <a class="text-link" href="#panduan">Panduan bermain</a>
+          <a class="button" href="#modpack"><svg class="icon" aria-hidden="true"><use href="#block"/></svg>Unduh Modpack</a>
         </div>
       </div>
     </section>
     <section id="panduan" class="guide container" aria-labelledby="guide-title">
       <h2 id="guide-title">Cara bergabung</h2>
       <ol class="steps">
-        <li><svg class="icon" aria-hidden="true"><use href="#member"/></svg><div><h3>Masuk ke ZokuAccount</h3><p>Buka bagian unduhan dan masuk dengan akunmu.</p></div></li>
         <li><svg class="icon" aria-hidden="true"><use href="#download"/></svg><div><h3><a href="#unduhan">Unduh dan pasang launcher</a></h3><p>Pilih installer Windows atau Linux, lalu jalankan installer.</p></div></li>
-        <li><svg class="icon" aria-hidden="true"><use href="#block"/></svg><div><h3>Buka ZokuLauncher</h3><p>Masuk, pilih akun Minecraft atau nama offline, unduh instance, lalu main.</p></div></li>
+        <li><svg class="icon" aria-hidden="true"><use href="#block"/></svg><div><h3>Buka ZokuLauncher</h3><p>Masuk dengan akun Microsoft atau isi nama offline, unduh instance, lalu main. Java, Minecraft, dan NeoForge dipasang otomatis (unduhan pertama sekitar 1 GB).</p></div></li>
       </ol>
     </section>
     <section id="komunitas" class="community" aria-labelledby="community-title">
@@ -79,15 +78,18 @@
           <h3>Menunggu rilis perdana</h3>
           <p>Installer Windows dan Linux 64-bit akan tersedia di sini.</p>
         </div>
+        <div id="modpack" class="release-state" aria-live="polite">
+          <p>Modpack belum diterbitkan.</p>
+        </div>
       </div>
     </section>
     <section id="faq" class="help container" aria-labelledby="help-title">
       <h2 id="help-title">Sebelum bermain</h2>
       <div class="questions">
-        <details><summary>Akun apa yang perlu saya siapkan?</summary><p>Gunakan ZokuAccount untuk masuk ke launcher. Di pengaturan, pilih akun Minecraft Microsoft atau profil offline yang akan dipakai untuk bermain.</p></details>
-        <details><summary>Bagaimana cara masuk ke server?</summary><p>Ajukan nama pemain ke staf Kazoku untuk masuk daftar izin (whitelist). Jika memakai nama offline, daftarkan kata sandi khusus server saat pertama bergabung. Gunakan kata sandi itu setiap kali masuk kembali. Pilih kata sandi yang berbeda dari ZokuAccount.</p></details>
+        <details><summary>Akun apa yang perlu saya siapkan?</summary><p>Tidak perlu akun tambahan. Di launcher, masuk dengan akun Minecraft Microsoft atau isi nama pengguna untuk bermain offline.</p></details>
+        <details><summary>Bagaimana cara masuk ke server?</summary><p>Jika memakai nama offline, daftarkan kata sandi khusus server saat pertama bergabung. Gunakan kata sandi itu setiap kali masuk kembali.</p></details>
         <details><summary>Versi NeoForge mana yang saya perlukan?</summary><p>Versi Minecraft dan NeoForge mengikuti rilis modpack. Pilih profil resmi agar launcher memasang versi yang sesuai.</p></details>
-        <details><summary>Bisakah saya menambahkan mod sendiri?</summary><p>Dengan Support aktif, kamu bisa membuat profil kustom sebanyak yang kamu mau. Setiap profil punya mod tambahan sendiri. Profil resmi dan mod inti tidak bisa dihapus. Jika server menolak profil kustom, coba masuk kembali dengan profil resmi.</p></details>
+        <details><summary>Bisakah saya menambahkan mod sendiri?</summary><p>Belum bisa lewat launcher. Profil kustom direncanakan untuk pembaruan berikutnya.</p></details>
       </div>
     </section>
   </main>

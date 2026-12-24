@@ -40,33 +40,36 @@ pub struct Client {
     pub id: String,
 }
 impl Client {
+    /// Pemain tanpa ZokuAccount: unduhan modpack terbuka, jadi tidak ada token.
+    pub fn public() -> Self {
+        Self {
+            token: String::new(),
+            name: String::new(),
+            support: false,
+            id: String::new(),
+        }
+    }
+    fn authorize(&self, req: ureq::Request) -> ureq::Request {
+        if self.token.is_empty() {
+            req
+        } else {
+            req.set("Authorization", &format!("Bearer {}", self.token))
+        }
+    }
     pub fn get(&self, path: &str) -> Result<ureq::Request> {
-        Ok(agent()
-            .get(&format!("{}{path}", origin()?))
-            .set("Authorization", &format!("Bearer {}", self.token)))
+        Ok(self.authorize(agent().get(&format!("{}{path}", origin()?))))
     }
 
     pub fn api(&self, path: &str, body: Option<Value>) -> Result<Value> {
         let url = format!("{}/api/v1/{path}", origin()?);
         let http = agent();
-        let req = http
-            .request(if body.is_some() { "POST" } else { "GET" }, &url)
-            .set("Authorization", &format!("Bearer {}", self.token));
+        let req = self.authorize(http.request(if body.is_some() { "POST" } else { "GET" }, &url));
         let data = response(if let Some(value) = body {
             req.send_json(value)
         } else {
             req.call()
         })?;
         Ok(data["data"].clone())
-    }
-    #[cfg(test)]
-    pub(crate) fn from_lab_token() -> Result<Self> {
-        Ok(Self {
-            token: env::var("LAB_LAUNCHER_TOKEN")?,
-            name: String::new(),
-            support: false,
-            id: String::new(),
-        })
     }
     pub fn revoke(&self) -> Result<()> {
         agent()
@@ -142,6 +145,13 @@ impl Client {
     }
 }
 
+/// ID publik aplikasi Microsoft: dari lingkungan (lab) atau ditanam saat build installer.
+fn microsoft_id(runtime: Option<String>, built: Option<&str>) -> Option<String> {
+    runtime
+        .or_else(|| built.map(str::to_owned))
+        .filter(|id| !id.is_empty())
+}
+
 #[derive(Clone)]
 pub struct Game {
     pub name: String,
@@ -167,9 +177,11 @@ impl Game {
         })
     }
     pub fn microsoft(stop: &AtomicBool) -> Result<Self> {
-        let id = env::var("MICROSOFT_CLIENT_ID")
-            .context("Aplikasi Microsoft Kazoku belum didaftarkan")?;
-        ensure!(!id.is_empty(), "ID Microsoft kosong");
+        let id = microsoft_id(
+            env::var("MICROSOFT_CLIENT_ID").ok(),
+            option_env!("MICROSOFT_CLIENT_ID"),
+        )
+        .context("Aplikasi Microsoft Kazoku belum didaftarkan")?;
         let listener = TcpListener::bind("127.0.0.1:0")?;
         listener.set_nonblocking(true)?;
         let redirect = format!(
@@ -289,6 +301,27 @@ impl Game {
 }
 
 #[test]
+fn pemain_tanpa_akun_tidak_mengirim_token() {
+    let req = Client::public()
+        .get("/api/v1/servers/kazoku/active-release")
+        .unwrap();
+    assert!(req.header("Authorization").is_none());
+}
+
+#[test]
+fn id_microsoft_bisa_ditanam_saat_build() {
+    assert_eq!(
+        microsoft_id(None, Some("bawaan")).as_deref(),
+        Some("bawaan")
+    );
+    assert_eq!(
+        microsoft_id(Some("lab".into()), Some("bawaan")).as_deref(),
+        Some("lab")
+    );
+    assert_eq!(microsoft_id(Some(String::new()), None), None);
+}
+
+#[test]
 fn offline_identity() {
     assert_eq!(
         Game::offline("Steve").unwrap().uuid,
@@ -305,7 +338,9 @@ pub fn origin() -> Result<&'static str> {
     ensure!(
         u.origin().ascii_serialization() == origin
             && (u.scheme() == "https"
-                || (u.scheme() == "http" && u.host_str() == Some("127.0.0.1") && u.port().is_some())),
+                || (u.scheme() == "http"
+                    && u.host_str() == Some("127.0.0.1")
+                    && u.port().is_some())),
         "Alamat API tidak valid"
     );
     Ok(origin)
@@ -324,46 +359,107 @@ fn public_data(path: &str) -> Result<Value> {
     }
 }
 
-pub fn server_status() -> Result<(String, Option<String>)> {
-    let result = public_data("servers/kazoku")?;
-    let message = result["data"]["maintenance_message"]
-        .as_str()
-        .filter(|s| !s.trim().is_empty())
-        .map(str::to_owned);
-    let status = match result["data"]["status"].as_str() {
+pub struct ServerStatus {
+    pub state: String,
+    pub message: Option<String>,
+    pub players: Option<(u32, u32)>,
+    pub discord: Option<String>,
+}
+
+/// Tautan ini dibuka di komputer pemain, jadi hanya undangan Discord yang diterima.
+fn discord_link(value: &str) -> Option<String> {
+    let url = Url::parse(value).ok()?;
+    let code = match url.host_str()? {
+        "discord.gg" => url.path().strip_prefix('/')?,
+        "discord.com" => url.path().strip_prefix("/invite/")?,
+        _ => return None,
+    };
+    let safe = url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none()
+        && !code.is_empty()
+        && !code.contains('/');
+    safe.then(|| value.to_owned())
+}
+
+fn parse_status(result: &Value) -> ServerStatus {
+    let data = &result["data"];
+    let state = match data["status"].as_str() {
         Some("online") => "Online",
         Some("offline") => "Offline",
         Some("maintenance") => "Pemeliharaan",
         _ => "Tidak tersedia",
     };
-    Ok((status.into(), message))
+    let count = |key| {
+        data["players"][key]
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+    };
+    ServerStatus {
+        state: state.into(),
+        message: data["maintenance_message"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned),
+        players: count("online").zip(count("max")),
+        discord: data["discord_invite"].as_str().and_then(discord_link),
+    }
 }
 
-pub fn notes() -> Result<String> {
-    let v = public_data("changelogs")?;
-    let mut out = String::new();
-    for (kind, title) in [("launcher", "ZokuLauncher"), ("modpack", "Modpack")] {
-        out.push_str(title);
-        let mut found = false;
-        for n in v["data"]
-            .as_array()
-            .context("Format catatan salah")?
-            .iter()
-            .filter(|n| n["kind"] == kind)
-        {
-            found = true;
-            out.push_str(&format!(
-                " · {} {}\n{}\n{}\n",
-                text(n, "version")?,
-                n["target"].as_str().unwrap_or(""),
-                text(n, "summary")?,
-                text(n, "body")?
-            ));
-        }
-        if !found {
-            out.push_str(" · Belum ada catatan stabil\n");
-        }
-        out.push('\n');
+pub fn server_status() -> Result<ServerStatus> {
+    Ok(parse_status(&public_data("servers/kazoku")?))
+}
+
+pub fn changelogs() -> Result<Value> {
+    Ok(public_data("changelogs")?["data"].take())
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn status_server_dibaca() {
+        let status = parse_status(&json!({"data": {
+            "status": "online", "maintenance_message": "",
+            "players": {"online": 12, "max": 50},
+            "discord_invite": "https://discord.gg/abc123"
+        }}));
+        assert_eq!(status.state, "Online");
+        assert_eq!(status.message, None);
+        assert_eq!(status.players, Some((12, 50)));
+        assert_eq!(status.discord.as_deref(), Some("https://discord.gg/abc123"));
+
+        // Service lama tidak mengirim pemain maupun undangan.
+        let old = parse_status(
+            &json!({"data": {"status": "offline", "maintenance_message": "Perbaikan"}}),
+        );
+        assert_eq!(old.state, "Offline");
+        assert_eq!(old.message.as_deref(), Some("Perbaikan"));
+        assert_eq!((old.players, old.discord), (None, None));
+        assert_eq!(parse_status(&json!({})).state, "Tidak tersedia");
     }
-    Ok(out)
+
+    #[test]
+    fn hanya_undangan_discord_yang_dibuka() {
+        for ok in ["https://discord.gg/abc", "https://discord.com/invite/abc-1"] {
+            assert_eq!(discord_link(ok).as_deref(), Some(ok));
+        }
+        for bad in [
+            "",
+            "http://discord.gg/abc",
+            "file:///C:/Windows/System32/calc.exe",
+            "https://discord.gg/",
+            "https://discord.com/channels/1",
+            "https://discord.gg.jahat.example/abc",
+            "https://jahat.example/discord.gg/abc",
+            "https://user@discord.gg/abc",
+            "https://discord.gg:8443/abc",
+            r"C:\Windows\System32\calc.exe",
+        ] {
+            assert_eq!(discord_link(bad), None, "{bad}");
+        }
+    }
 }

@@ -2,12 +2,6 @@ package id.kazoku;
 
 import java.io.IOException;
 import java.util.UUID;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.HexFormat;
-import java.security.MessageDigest;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import java.util.function.Consumer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
@@ -29,9 +23,6 @@ public final class KazokuLogin {
     private static final ConfigurationTask.Type TASK = new ConfigurationTask.Type(ID);
     private volatile LoginGate gate;
     private net.minecraft.server.MinecraftServer server;
-    private boolean managed;
-    private boolean loaded;
-    private java.nio.file.attribute.FileTime lastUpdate;
 
     record Challenge(UUID nonce) implements CustomPacketPayload {
         static final Type<Challenge> TYPE = new Type<>(ID);
@@ -48,41 +39,8 @@ public final class KazokuLogin {
         NeoForge.EVENT_BUS.addListener((ServerStartingEvent event) -> {
             if (!event.getServer().isDedicatedServer()) return;
             server = event.getServer();
-            managed = Files.exists(Path.of(".kazoku-managed"));
-            lastUpdate = null;
-            loaded = false;
             try { gate = new LoginGate(); }
             catch (IOException e) { throw new IllegalStateException("Login Kazoku gagal dimulai", e); }
-        });
-        NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> {
-            var server = event.getServer();
-            if (!managed || gate == null || server.getTickCount() % 20 != 0) return;
-            var players = server.getPlayerList();
-            var list = players.getWhiteList();
-            try {
-                var file = Path.of("whitelist.json");
-                var updated = Files.getLastModifiedTime(file);
-                if (Math.abs(System.currentTimeMillis() - updated.toMillis()) > 30_000) {
-                    throw new IOException("Sinkronisasi whitelist terhenti");
-                }
-                if (loaded && updated.equals(lastUpdate)) return;
-                var bytes = Files.readAllBytes(file);
-                list.load();
-                if (!updated.equals(Files.getLastModifiedTime(file))) {
-                    throw new IOException("Whitelist berubah saat dimuat");
-                }
-                var hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-                Files.writeString(Path.of(".kazoku-applied"), hash);
-                lastUpdate = updated;
-                loaded = true;
-            } catch (IOException | RuntimeException | java.security.NoSuchAlgorithmException failure) {
-                loaded = false;
-            }
-            for (var player : List.copyOf(players.getPlayers())) {
-                if (!loaded || !list.isWhiteListed(player.getGameProfile())) {
-                    player.connection.disconnect(Component.literal("Akses server Kazoku tidak aktif."));
-                }
-            }
         });
         NeoForge.EVENT_BUS.addListener((ServerStoppingEvent event) -> {
             if (gate != null) gate.close();
@@ -107,8 +65,7 @@ public final class KazokuLogin {
                 active.begin(nonce, listener.getOwner().getName()).thenAccept(ok ->
                     listener.getMainThreadEventLoop().execute(() -> {
                         if (!listener.getConnection().isConnected()) return;
-                        if (ok && gate == active && (!managed || (loaded &&
-                            server.getPlayerList().getWhiteList().isWhiteListed(listener.getOwner())))) {
+                        if (ok && gate == active) {
                             listener.finishCurrentTask(TASK);
                         }
                         else listener.disconnect(denied);

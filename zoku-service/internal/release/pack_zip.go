@@ -3,9 +3,7 @@ package release
 import (
 	"archive/zip"
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -129,16 +127,6 @@ WHERE state='pending' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(
 			_ = s.removeObject(ctx, "pack-uploads/"+id)
 		}
 	}
-	seed, err := base64.StdEncoding.DecodeString(os.Getenv("RELEASE_PRIVATE_SEED"))
-	if err != nil || len(seed) != ed25519.SeedSize {
-		finishFailed("Kunci penandatanganan worker belum disiapkan.")
-		return
-	}
-	key := ed25519.NewKeyFromSeed(seed)
-	if !key.Public().(ed25519.PublicKey).Equal(s.key) {
-		finishFailed("Kunci penandatanganan worker tidak cocok.")
-		return
-	}
 	payload, err := s.prepareZipPack(ctx, id, version, size)
 	if err != nil {
 		var layout zipLayoutError
@@ -165,7 +153,7 @@ WHERE state='pending' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(
 	if _, err = tx.Exec(ctx, "UPDATE packs SET stable=false WHERE stable"); err != nil {
 		return
 	}
-	if _, err = tx.Exec(ctx, "INSERT INTO packs VALUES($1,$2,$3,$4,true)", id, version, payload, ed25519.Sign(key, payload)); err != nil {
+	if _, err = tx.Exec(ctx, "INSERT INTO packs(id,version,payload,stable) VALUES($1,$2,$3,true)", id, version, payload); err != nil {
 		return
 	}
 	if _, err = tx.Exec(ctx, "INSERT INTO audit_events(actor,action,target,request_id,reason) VALUES($1,'pack.zip.published',$2,$3,$4)", actor, id, uuid.NewString(), version); err != nil {
@@ -184,11 +172,7 @@ type zipLayoutError string
 func (e zipLayoutError) Error() string { return string(e) }
 
 func (s *Service) prepareZipPack(ctx context.Context, id, version string, size int64) ([]byte, error) {
-	tempDir := ""
-	if s.files != nil {
-		tempDir = s.files.Name()
-	}
-	f, err := os.CreateTemp(tempDir, "kazoku-pack-*.zip")
+	f, err := os.CreateTemp(s.files.Name(), "kazoku-pack-*.zip")
 	if err != nil {
 		return nil, err
 	}
@@ -220,10 +204,7 @@ func (s *Service) prepareZipPack(ctx context.Context, id, version string, size i
 	if err = s.putObject(ctx, archive.Source, f, size); err != nil {
 		return nil, err
 	}
-	m := pack{2, id, version, "1.21.1", "21.1.268", 21, "0.0.2", "kazoku", files, archive}
-	if s.files != nil {
-		m.Min = "0.0.3"
-	}
+	m := pack{2, id, version, "1.21.1", "21.1.268", 21, "0.0.3", "kazoku", files, archive}
 	return json.Marshal(m)
 }
 

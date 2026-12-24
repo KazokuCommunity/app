@@ -2,9 +2,7 @@ package release
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +13,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 )
@@ -68,22 +65,11 @@ func (s *Service) PublishPack(ctx context.Context, dir, version string) error {
 	if !packVersion.MatchString(version) {
 		return errors.New("versi modpack harus x.y.z")
 	}
-	seed, e := base64.StdEncoding.DecodeString(Required("RELEASE_PRIVATE_SEED"))
-	if e != nil || len(seed) != 32 {
-		return errors.New("seed tidak valid")
-	}
-	key := ed25519.NewKeyFromSeed(seed)
-	if !key.Public().(ed25519.PublicKey).Equal(s.key) {
-		return errors.New("pasangan kunci salah")
-	}
-	m := pack{1, uuid.NewString(), version, "1.21.1", "21.1.268", 21, "0.0.1", "kazoku", nil, nil}
-	if s.files != nil {
-		m.Min = "0.0.3"
-	}
+	m := pack{1, uuid.NewString(), version, "1.21.1", "21.1.268", 21, "0.0.3", "kazoku", nil, nil}
 	seen := map[string]bool{}
 	hasMod := false
 	var total int64
-	e = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	e := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -161,7 +147,7 @@ func (s *Service) PublishPack(ctx context.Context, dir, version string) error {
 			return e
 		}
 	}
-	if _, e = tx.Exec(ctx, "INSERT INTO packs VALUES($1,$2,$3,$4,$5)", m.ID, version, payload, ed25519.Sign(key, payload), stable); e != nil {
+	if _, e = tx.Exec(ctx, "INSERT INTO packs(id,version,payload,stable) VALUES($1,$2,$3,$4)", m.ID, version, payload, stable); e != nil {
 		return e
 	}
 	if _, e = tx.Exec(ctx, "INSERT INTO audit_events(actor,action,target,request_id,reason) VALUES('local-operator',$4,$1,$2,$3)", m.ID, uuid.NewString(), version, map[bool]string{true: "pack.stable", false: "pack.candidate"}[stable]); e != nil {
@@ -179,24 +165,48 @@ func (s *Service) launcher(ctx context.Context, auth string) (principal, int) {
 	p.Roles = []string{}
 	return p, status
 }
-func (s *Service) gamePack(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	if _, code := s.launcher(ctx, r.Header.Get("Authorization")); code != 0 {
-		fail(w, code)
-		return
-	}
-	var payload, sig []byte
+
+// stablePack memuat modpack aktif dan menulis galatnya sendiri bila gagal.
+func (s *Service) stablePack(w http.ResponseWriter, r *http.Request) (m pack, payload []byte, ok bool) {
 	var id string
-	e := s.DB.QueryRow(ctx, "SELECT id,payload,signature FROM packs WHERE stable").Scan(&id, &payload, &sig)
-	if e != nil {
+	if e := s.DB.QueryRow(r.Context(), "SELECT id,payload FROM packs WHERE stable").Scan(&id, &payload); e != nil {
 		dbFail(w, e)
 		return
 	}
-	var m pack
-	if !ed25519.Verify(s.key, payload, sig) || json.Unmarshal(payload, &m) != nil || m.ID != id {
+	if json.Unmarshal(payload, &m) != nil || m.ID != id {
 		fail(w, 503)
 		return
 	}
+	ok = true
+	return
+}
+
+// publicModpack melayani ZIP yang diunggah dari Panel untuk pemain tanpa launcher.
+func (s *Service) publicModpack(w http.ResponseWriter, r *http.Request) {
+	m, _, ok := s.stablePack(w, r)
+	if !ok {
+		return
+	}
+	if m.Archive == nil {
+		fail(w, 404)
+		return
+	}
+	if !strings.HasSuffix(r.URL.Path, "/download") {
+		reply(w, 200, data{"data": data{"version": m.Version, "size_bytes": m.Archive.Size, "sha256": m.Archive.SHA, "minecraft": m.Minecraft, "neoforge": m.NeoForge}})
+		return
+	}
+	name := "Zoku-Modpack-" + m.Version + ".zip"
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
+	s.serveDiskObject(w, r, m.Archive.Source, name, m.Archive.SHA)
+}
+
+// gamePack terbuka tanpa akun; launcher mencocokkan ukuran dan SHA-256 dari manifest.
+func (s *Service) gamePack(w http.ResponseWriter, r *http.Request) {
+	m, payload, ok := s.stablePack(w, r)
+	if !ok {
+		return
+	}
+	id := m.ID
 	if r.PathValue("id") == "" {
 		reply(w, 200, data{"data": data{"release_id": id, "pack_version": m.Version, "min_launcher": m.Min}})
 		return
@@ -207,7 +217,7 @@ func (s *Service) gamePack(w http.ResponseWriter, r *http.Request) {
 	}
 	hash := r.PathValue("hash")
 	if r.Method != "POST" && hash == "" {
-		reply(w, 200, data{"data": data{"payload_base64": payload, "signature_base64": sig, "key_id": "kazoku-local-v1"}})
+		reply(w, 200, data{"data": json.RawMessage(payload)})
 		return
 	}
 	sources := map[string]string{}
@@ -219,7 +229,7 @@ func (s *Service) gamePack(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if r.Method != "POST" {
-		if s.files == nil || !validHash(hash) || sources[hash] != "packs/"+id+"/"+hash {
+		if !validHash(hash) || sources[hash] != "packs/"+id+"/"+hash {
 			fail(w, 404)
 			return
 		}
@@ -240,16 +250,7 @@ func (s *Service) gamePack(w http.ResponseWriter, r *http.Request) {
 			fail(w, 404)
 			return
 		}
-		if s.files != nil {
-			links[h] = "/api/v1/releases/" + id + "/files/" + h
-			continue
-		}
-		u, e := s.store.PresignedGetObject(ctx, s.bucket, sources[h], 5*time.Minute, nil)
-		if e != nil {
-			fail(w, 503)
-			return
-		}
-		links[h] = u.String()
+		links[h] = "/api/v1/releases/" + id + "/files/" + h
 	}
 	reply(w, 200, data{"data": links, "expires_in": 300})
 }

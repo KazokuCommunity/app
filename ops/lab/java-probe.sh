@@ -21,6 +21,7 @@ class Probe {
         if (!args[0].equals("Steve") || !args[1].equals("5627dd98e6be3c21b8a8e92344183641")
             || !Files.isSameFile(Path.of(args[2]), Path.of(".")) || !args[3].equals("--lab")
             || System.getenv("DATABASE_URL") != null || System.getProperty("kazoku.login") == null
+            || !"${apa adanya}".equals(System.getProperty("zoku.uji"))
             || System.getProperty("java.class.path").contains("1.21.1.jar"))
             throw new AssertionError();
         Files.writeString(Path.of("result"), args[0]);

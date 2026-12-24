@@ -3,22 +3,14 @@ package release
 import (
 	"archive/zip"
 	"bytes"
-	"crypto/ed25519"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
 	"os"
-	"strings"
 	"testing"
-
-	"github.com/minio/minio-go/v7"
-	"github.com/minio/minio-go/v7/pkg/credentials"
 )
 
 func makePackZIP(t *testing.T, paths ...string) []byte {
@@ -40,42 +32,16 @@ func makePackZIP(t *testing.T, paths ...string) []byte {
 	return buf.Bytes()
 }
 
-func exerciseZipPublication(t *testing.T, s *Service, endpoint, panel, session, csrf, playerID string) {
+func exerciseZipPublication(t *testing.T, s *Service, panel, session, csrf string) {
 	t.Helper()
 	ctx := t.Context()
-	// S3rver stores AWS streaming signature frames as object data. Use the SDK's
-	// normal TLS transport through a loopback proxy for this emulator.
-	var proxy *httptest.Server
 	versionOK, versionBad := "2.1.0", "2.1.1"
-	if endpoint == "" {
-		files, err := os.OpenRoot(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		s.files = files
-		defer func() { s.files = nil; files.Close() }()
-	} else {
-		versionOK, versionBad = "2.0.0", "2.0.1"
-		proxy = httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: endpoint}))
-		defer proxy.Close()
-		store, err := minio.New(strings.TrimPrefix(proxy.URL, "https://"), &minio.Options{
-			Creds: credentials.NewStaticV4("S3RVER", "S3RVER", ""), Region: "us-east-1",
-			BucketLookup: minio.BucketLookupPath, Secure: true, Transport: proxy.Client().Transport,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		s.store, s.bucket = store, Bucket
-		if err = store.MakeBucket(ctx, s.bucket, minio.MakeBucketOptions{}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	pub, priv, err := ed25519.GenerateKey(nil)
+	files, err := os.OpenRoot(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.key = pub
-	t.Setenv("RELEASE_PRIVATE_SEED", base64.StdEncoding.EncodeToString(priv.Seed()))
+	s.files = files
+	defer func() { s.files = nil; files.Close() }()
 	h := s.Handler()
 	upload := func(version string, payload []byte) {
 		t.Helper()
@@ -94,20 +60,15 @@ func exerciseZipPublication(t *testing.T, s *Service, endpoint, panel, session, 
 	upload(versionOK, makePackZIP(t, "mods/core.jar", "config/options.toml"))
 	upload(versionBad, makePackZIP(t, "wrong-root/core.jar"))
 	var id, version string
-	var payload, signature []byte
-	if err = s.DB.QueryRow(ctx, "SELECT id,version,payload,signature FROM packs WHERE stable").Scan(&id, &version, &payload, &signature); err != nil {
+	var payload []byte
+	if err = s.DB.QueryRow(ctx, "SELECT id,version,payload FROM packs WHERE stable").Scan(&id, &version, &payload); err != nil {
 		t.Fatal(err)
 	}
 	var published pack
-	if version != versionOK || !ed25519.Verify(pub, payload, signature) || json.Unmarshal(payload, &published) != nil || published.Archive == nil {
+	if version != versionOK || json.Unmarshal(payload, &published) != nil || published.Archive == nil {
 		t.Fatal("ZIP valid tidak terbit atau ZIP tidak valid mengganti rilis aktif")
 	}
-	token := random()
-	if _, err = s.DB.Exec(ctx, "INSERT INTO native_sessions VALUES($1,$2,'launcher',NULL,now()+interval '1 minute')", digest(token), playerID); err != nil {
-		t.Fatal(err)
-	}
 	request := httptest.NewRequest("POST", "/api/v1/releases/"+id+"/download-links", bytes.NewBufferString(`{"hashes":["`+published.Archive.SHA+`"]}`))
-	request.Header.Set("Authorization", "Bearer "+token)
 	out := httptest.NewRecorder()
 	h.ServeHTTP(out, request)
 	if out.Code != 200 {
@@ -118,36 +79,47 @@ func exerciseZipPublication(t *testing.T, s *Service, endpoint, panel, session, 
 		t.Fatal(err)
 	}
 	link := links.Data[published.Archive.SHA]
-	var response *http.Response
-	if proxy == nil {
-		if link != "/api/v1/releases/"+id+"/files/"+published.Archive.SHA || published.Min != "0.0.3" {
-			t.Fatalf("tautan atau versi minimum disk salah: %s %s", link, published.Min)
+	if link != "/api/v1/releases/"+id+"/files/"+published.Archive.SHA || published.Min != "0.0.3" {
+		t.Fatalf("tautan atau versi minimum disk salah: %s %s", link, published.Min)
+	}
+	download := func(path, byteRange string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", path, nil)
+		if byteRange != "" {
+			req.Header.Set("Range", byteRange)
 		}
-		download := func(bearer, byteRange string) *httptest.ResponseRecorder {
-			req := httptest.NewRequest("GET", link, nil)
-			if bearer != "" {
-				req.Header.Set("Authorization", "Bearer "+bearer)
-			}
-			if byteRange != "" {
-				req.Header.Set("Range", byteRange)
-			}
-			out := httptest.NewRecorder()
-			h.ServeHTTP(out, req)
-			return out
-		}
-		if got := download("", ""); got.Code != 401 {
-			t.Fatalf("unduh anonim: %d", got.Code)
-		}
-		if got := download(token, "bytes=0-3"); got.Code != 206 || got.Body.String() != "PK\x03\x04" {
-			t.Fatalf("unduh parsial: %d %q", got.Code, got.Body.Bytes())
-		}
-		response = download(token, "").Result()
-	} else {
-		response, err = proxy.Client().Get(link)
-		if err != nil {
-			t.Fatal(err)
+		out := httptest.NewRecorder()
+		h.ServeHTTP(out, req)
+		return out
+	}
+	info := download("/api/v1/public/modpack", "")
+	var public struct {
+		Data struct {
+			Version string
+			Size    int64  `json:"size_bytes"`
+			SHA     string `json:"sha256"`
 		}
 	}
+	if info.Code != 200 || json.Unmarshal(info.Body.Bytes(), &public) != nil || public.Data.Version != versionOK ||
+		public.Data.Size != published.Archive.Size || public.Data.SHA != published.Archive.SHA {
+		t.Fatalf("info modpack publik: %d %s", info.Code, info.Body.String())
+	}
+	zipped := download("/api/v1/public/modpack/download", "")
+	if zipped.Code != 200 || int64(zipped.Body.Len()) != published.Archive.Size ||
+		zipped.Header().Get("Content-Disposition") != `attachment; filename="Zoku-Modpack-`+versionOK+`.zip"` {
+		t.Fatalf("unduh ZIP publik: %d %q", zipped.Code, zipped.Header().Get("Content-Disposition"))
+	}
+	if got := download("/api/v1/servers/kazoku/active-release", ""); got.Code != 200 {
+		t.Fatalf("rilis aktif tanpa akun: %d", got.Code)
+	}
+	var manifest struct{ Data pack }
+	if got := download("/api/v1/releases/"+id+"/manifest", ""); got.Code != 200 ||
+		json.Unmarshal(got.Body.Bytes(), &manifest) != nil || manifest.Data.ID != id || manifest.Data.Archive == nil {
+		t.Fatalf("manifest tanpa tanda tangan: %d %s", got.Code, got.Body.String())
+	}
+	if got := download(link, "bytes=0-3"); got.Code != 206 || got.Body.String() != "PK\x03\x04" {
+		t.Fatalf("unduh parsial: %d %q", got.Code, got.Body.Bytes())
+	}
+	response := download(link, "").Result()
 	defer response.Body.Close()
 	hash := sha256.New()
 	n, err := io.Copy(hash, io.LimitReader(response.Body, published.Archive.Size+1))

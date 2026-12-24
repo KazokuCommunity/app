@@ -6,25 +6,19 @@
   import Modpack from "./Modpack.svelte"
   import mark from '../kazoku-website/assets/torii.svg'
 
-  const labels = { pending: 'Menunggu', active: 'Aktif', suspended: 'Ditangguhkan' }
-  type Member = { id: string; name: string; status: keyof typeof labels; revision: number; reference: string; game_uuid: string | null }
-  type EventRow = { action: string; reason: string; created_at: string; actor: string }
   type Profile = { account_id: string; display_name: string; roles: string[] }
   const tabs = [
     { id: 'modpack', label: 'Modpack' },
     { id: 'accounts', label: 'Manajemen User' },
-    { id: 'members', label: 'Anggota' },
     { id: 'operations', label: 'Rilis launcher & server' },
   ] as const
   type Tab = (typeof tabs)[number]['id']
   let tab = $state<Tab>('modpack')
-  let visited = $state<Record<Tab, boolean>>({ modpack: true, accounts: false, members: false, operations: false })
+  let visited = $state<Record<Tab, boolean>>({ modpack: true, accounts: false, operations: false })
   let emailEnabled = $state(false)
   let profile = $state<Profile | null>(null)
-  let members = $state<Member[]>([]), events = $state<EventRow[]>([])
-  let selected = $state<Member>()
-  let csrf = '', query = $state(''), name = $state(''), reference = $state(''), game = $state(''), reason = $state('')
-  let busy = $state(true), configured = $state(true), adding = $state(false), message = $state(''), error = $state('')
+  let csrf = ''
+  let busy = $state(true), configured = $state(true), message = $state(''), error = $state('')
   const issue = new URLSearchParams(location.search).get('auth')
   const path = '/api/v1/staff/'
 
@@ -39,7 +33,7 @@
     }
     const res = await fetch(url, {method, headers, body: zip ? body : JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(zip ? 600000 : 10000)})
     if (res.status === 401 || res.status === 403) {
-      profile = null; selected = undefined; members = []; events = []; csrf = ''
+      profile = null; csrf = ''
       throw Error('Akses ditolak atau sesi berakhir. Masuk kembali dengan akun staf.')
     }
     if (res.status === 412) throw Error('Data sudah berubah. Muat ulang daftar dan periksa revisi terbaru.')
@@ -51,10 +45,10 @@
     }
     if (res.status === 409) throw Error(url.startsWith(path + 'accounts')
       ? 'Perubahan akun bertentangan dengan data saat ini. Periksa status, nama pengguna, email, atau admin aktif terakhir.'
-      : 'Nama, UUID atau perubahan status bertentangan dengan data saat ini.')
+      : 'Perubahan bertentangan dengan data saat ini.')
     if (res.status === 422) throw Error(url.startsWith(path + 'accounts')
       ? 'Periksa isian dan alasan perubahan akun.'
-      : 'Periksa nama, UUID, referensi dan alasan.')
+      : 'Periksa isian dan alasan.')
     if (res.status === 429) throw Error('Terlalu banyak permintaan. Coba lagi beberapa menit lagi.')
     if (!res.ok) throw Error('Layanan tidak tersedia. Coba lagi.')
     if (res.status === 204) { if (url !== "/auth/logout") return; location.assign(res.headers.get('Location') || '/'); return }
@@ -67,14 +61,6 @@
     try { await task() }
     catch (e) { error = e instanceof Error ? e.message : 'Permintaan gagal.' }
     finally { busy = false }
-  }
-  async function select(row?: Member) {
-    selected = row; adding = false; events = []; reason = ''
-    if (row) events = await api(path + 'audit?target=' + row.id)
-  }
-  async function load(id?: string) {
-    members = await api(path + 'members?q=' + encodeURIComponent(query))
-    await select(members.find(m => m.id === id) ?? members[0])
   }
   async function init() {
     const session = await api('/auth/session')
@@ -89,23 +75,7 @@
   function openTab(next: Tab) {
     tab = next
     error = ''; message = ''
-    if (!visited[next]) {
-      visited[next] = true
-      if (next === 'members') void run(() => load())
-    }
-  }
-  async function create() {
-    const item = await api(path + 'members', 'POST', {name, reference, game_uuid: game.trim()})
-    name = reference = game = query = ''
-    await load(item.id)
-    message = 'Pengajuan disimpan.'
-  }
-  async function change() {
-    if (!selected) return
-    const {id, revision, status} = selected
-    await api(path + 'members/' + id, 'PATCH', {status: status === 'active' ? 'suspended' : 'active', reason}, revision)
-    await load(id)
-    message = 'Status diperbarui.'
+    visited[next] = true
   }
   onMount(() => { void run(init) })
 </script>
@@ -155,49 +125,6 @@
     {/if}
     {#if visited.operations}
       <div hidden={tab !== 'operations'}><Operations {api} {run} {busy}/></div>
-    {/if}
-    {#if visited.members}
-    <div hidden={tab !== 'members'}>
-    <div class="bar page-heading"><h1>Anggota</h1><IconButton icon="plus" label="Pengajuan baru" primary disabled={busy} onclick={() => {adding = true; error = ''; message = ''}} /></div>
-    <div class="grid">
-      <section>
-        <form class="bar" onsubmit={e => {e.preventDefault(); run(() => load())}}>
-          <input aria-label="Nama, ID atau UUID" placeholder="Nama, ID atau UUID" bind:value={query}>
-          <IconButton icon="search" label="Cari" type="submit" disabled={busy} />
-        </form>
-        <div class="bar"><small>{members.length} hasil · maks. 100</small><IconButton icon="refresh" label="Muat ulang" disabled={busy} onclick={() => run(() => load(selected?.id))} /></div>
-        {#each members as m (m.id)}
-          <button class="row" disabled={busy} aria-pressed={!adding && selected?.id === m.id} onclick={() => run(() => select(m))}>
-            {m.name}<span class={m.status}>{labels[m.status]}</span>
-          </button>
-        {:else}<p>Belum ada anggota yang cocok.</p>{/each}
-      </section>
-      <section>
-        {#if adding}
-          <h2>Pengajuan baru</h2>
-          <form onsubmit={e => {e.preventDefault(); run(create)}}>
-            <label>Nama pemain<input bind:value={name} required pattern={"[a-zA-Z0-9_]{3,16}"} maxlength="16"></label>
-            <label>UUID resmi (opsional)<input bind:value={game}></label>
-            <label>Referensi pengajuan<input bind:value={reference} maxlength="240" required></label>
-            <button disabled={busy}>Simpan pengajuan</button>
-            <IconButton icon="close" label="Batal" disabled={busy} onclick={() => adding = false} />
-          </form>
-        {:else if selected}
-          <small>Revisi {selected.revision} · {labels[selected.status]}</small>
-          <h2>{selected.name}</h2>
-          <dl><dt>ID anggota</dt><dd>{selected.id}</dd><dt>UUID game</dt><dd>{selected.game_uuid ?? 'Tidak dicantumkan'}</dd><dt>Referensi</dt><dd>{selected.reference}</dd></dl>
-          <form onsubmit={e => {e.preventDefault(); run(change)}}>
-            <label>Alasan perubahan<input bind:value={reason} required maxlength="240"></label>
-            <button disabled={busy || !reason.trim()}>{selected.status === 'active' ? 'Tangguhkan' : selected.status === 'suspended' ? 'Pulihkan' : 'Aktifkan'}</button>
-          </form>
-          <h3>Riwayat perubahan</h3>
-          {#each events as event}
-            <article><small>{new Date(event.created_at).toLocaleString('id-ID')} · {event.action}</small><p>{event.reason}</p><small>Oleh {event.actor}</small></article>
-          {/each}
-        {:else}<h2>Detail anggota</h2><p>Pilih anggota atau buat pengajuan baru.</p>{/if}
-      </section>
-    </div>
-    </div>
     {/if}
   {/if}
 </main>
