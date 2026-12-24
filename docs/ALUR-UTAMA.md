@@ -28,6 +28,18 @@ Modpack bersifat publik: siapa pun yang tahu alamatnya bisa mengunduh. Unggah ha
 
 Pilih **Masuk Microsoft** atau isi nama offline, klik **Unduh Instance**, lalu **Main Sekarang**. ZokuAccount tidak diperlukan. Launcher mencocokkan ukuran dan SHA-256 ZIP dengan manifest sebelum mengekstrak ke folder sementara. Berkas hasil ekstrak diverifikasi sebelum instance diperbarui. Folder save pemain tetap berada di direktori yang sama.
 
+### Log dan crash
+
+Menu samping **Log** menampilkan 400 baris terakhir dari `game\logs\latest.log`, atau dari `game\logs\launcher-output.log` (keluaran Java yang ditangkap launcher) bila itu yang lebih baru. Token akun disamarkan.
+
+Bila Minecraft keluar dengan galat atau menulis laporan crash, launcher menampilkan popup berisi dugaan penyebab, saran, mod yang disebut di jejak galat, dan potongan log. Penyebab yang dikenali antara lain: memori, Argumen Java, mod yang kurang atau dobel, mod tidak cocok, driver grafis, dan berkas rusak. Selain itu popup menampilkan judul laporan crash atau kode keluar. Dugaan ini berdasarkan teks galat, jadi log tetap rujukan utama.
+
+### Mod tambahan
+
+Tombol **Mod** membuka dua tab. **Terpasang** menampilkan mod modpack (terkunci) dan mod tambahan yang bisa dimatikan atau dihapus. **Cari di Modrinth** hanya menampilkan mod untuk Minecraft 1.21.1 NeoForge yang bisa jalan di sisi pemain. **Pasang** ikut mengunduh mod yang dibutuhkan, dan setiap berkas dicek dengan SHA-512 dari Modrinth. Modpack harus sudah terpasang (tombol **UNDUH**) supaya launcher tahu mod apa yang sudah dibawa server.
+
+Mod tambahan tersimpan di `%LOCALAPPDATA%\Kazoku\original\tambahan` beserta daftarnya di `tambahan.json`, dan disalin ke folder game saat bermain. Kalau modpack baru membawa mod yang sama, salinan tambahannya dimatikan otomatis. Kalau game berhenti dengan galat, launcher menawarkan **Matikan semua mod tambahan**. Launcher tidak menyaring mod curang.
+
 Login Microsoft memerlukan `MICROSOFT_CLIENT_ID`, ditanam saat membangun installer atau diisi di lingkungan lab.
 
 Pemain tidak perlu memasang apa pun sendiri. Saat **Unduh Instance**, launcher mengambil Java 21 (bila belum ada di komputer), Minecraft 1.21.1 dan asetnya dari Mojang, lalu menjalankan installer resmi NeoForge 21.1.268. Unduhan pertama sekitar 1 GB dan disimpan di `%LOCALAPPDATA%\Kazoku\minecraft` (Linux: `~/.local/share/Kazoku/minecraft`), terpisah dari `.minecraft` milik pemain. Menjalankannya lagi memeriksa berkas dan hanya mengunduh yang hilang atau rusak. ZIP modpack berisi mod dan konfigurasi saja. Jika `ZOKU_MINECRAFT_HOME` diisi, launcher memakai instalasi itu dan tidak memasang apa pun.

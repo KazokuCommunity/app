@@ -1,6 +1,6 @@
 # Desain: tampilan dan fitur baru ZokuLauncher
 
-Tanggal: 24 Desember 2026. Status: disetujui; tahap 1 sampai 3 selesai di kode.
+Tanggal: 24 Desember 2026. Status: disetujui; tahap 1 sampai 4 selesai di kode.
 
 ## Tujuan
 
@@ -56,7 +56,7 @@ Aturan:
 ## Perubahan di ZokuService
 
 - Status server menyertakan jumlah pemain (`players.online`, `players.max`) dengan menanyai server Minecraft lewat `GAME_STATUS_ADDR`.
-- Status server menyertakan tautan Discord (`discord_invite`) dari variabel `DISCORD_INVITE`. Tombol Discord disembunyikan bila kosong. Tautan bisa diganti tanpa membuat installer baru. Alamat server dan tautan Discord diisi admin dari Panel; variabel lingkungan menjadi cadangan.
+- Status server menyertakan tautan Discord (`discord_invite`) dari variabel `DISCORD_INVITE`. Tombol Discord selalu tampil; bila tautannya belum ada, launcher memberi tahu pemain. Tautan bisa diganti tanpa membuat installer baru. Alamat server dan tautan Discord diisi admin dari Panel; variabel lingkungan menjadi cadangan.
 
 ## Di luar lingkup
 

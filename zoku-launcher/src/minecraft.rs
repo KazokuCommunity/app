@@ -1,4 +1,4 @@
-use crate::{account::Game, setup};
+use crate::{account::Game, crash, setup};
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::{
@@ -6,6 +6,7 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    time::SystemTime,
 };
 
 fn java_ok(settings: &str) -> bool {
@@ -212,12 +213,14 @@ pub fn play(root: &Path, player: &Game, ram: u8, extra: &[String]) -> Result<()>
         .into_string()
         .map_err(|_| anyhow::anyhow!("Classpath tidak valid"))?;
     let mut command = Command::new(java);
+    // Keluaran Java disimpan supaya penyebab crash bisa dibaca.
+    let output = game.join(crash::OUTPUT);
+    fs::create_dir_all(game.join("logs"))?;
+    let file = fs::File::create(&output).context("Log game tidak bisa ditulis")?;
     command
         .current_dir(&game)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    #[cfg(test)]
-    command.stderr(Stdio::inherit());
+        .stdout(Stdio::from(file.try_clone()?))
+        .stderr(Stdio::from(file));
     scrub(&mut command);
     let login =
         env::var("ZOKU_GAME_LOGIN").unwrap_or_else(|_| "https://localhost:18443/login".to_owned());
@@ -282,13 +285,12 @@ pub fn play(root: &Path, player: &Game, ram: u8, extra: &[String]) -> Result<()>
         );
         command.arg(arg);
     }
+    let started = SystemTime::now();
     let status = command.status().context("Gagal memulai Java")?;
-    ensure!(
-        status.success(),
-        "Minecraft berhenti dengan kode {:?}. Coba Perbaiki.",
-        status.code()
-    );
-    Ok(())
+    match crash::inspect(&game, &libs, started, status.code()) {
+        Some(found) => Err(crash::Crashed(found).into()),
+        None => Ok(()),
+    }
 }
 
 #[test]

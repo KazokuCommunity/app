@@ -507,7 +507,7 @@ pub fn prepare(stop: &AtomicBool, report: &(impl Fn(String) + Sync)) -> Result<(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::json;
     use std::{
@@ -518,10 +518,10 @@ mod tests {
         sync::Arc,
     };
 
-    type Files = Arc<Mutex<HashMap<String, Vec<u8>>>>;
+    pub(crate) type Files = Arc<Mutex<HashMap<String, Vec<u8>>>>;
 
     // Server HTTP sekali pakai di loopback; mencatat setiap permintaan.
-    fn serve() -> (String, Files, Arc<Mutex<Vec<String>>>) {
+    pub(crate) fn serve() -> (String, Files, Arc<Mutex<Vec<String>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let files: Files = Arc::default();
@@ -534,9 +534,17 @@ mod tests {
                 let mut first = String::new();
                 reader.read_line(&mut first).unwrap();
                 let mut line = String::new();
+                let mut length = 0;
                 while reader.read_line(&mut line).unwrap() > 2 {
+                    if let Some((name, value)) = line.split_once(':')
+                        && name.eq_ignore_ascii_case("content-length")
+                    {
+                        length = value.trim().parse().unwrap_or(0);
+                    }
                     line.clear();
                 }
+                // Isi POST dibaca habis agar koneksi tidak diputus paksa.
+                std::io::Read::read_exact(&mut reader, &mut vec![0; length]).unwrap();
                 let path = first.split(' ').nth(1).unwrap_or("/").to_owned();
                 let seen = {
                     let mut log = log.lock().unwrap();
@@ -547,7 +555,14 @@ mod tests {
                 if path.starts_with("/flaky") && seen == 1 {
                     continue;
                 }
-                let body = served.lock().unwrap().get(&path).cloned();
+                let body = {
+                    let files = served.lock().unwrap();
+                    let without_query = path.split('?').next().unwrap_or(&path);
+                    files
+                        .get(&path)
+                        .or_else(|| files.get(without_query))
+                        .cloned()
+                };
                 let (status, body) = match body {
                     Some(body) => ("200 OK", body),
                     None => ("404 Not Found", Vec::new()),

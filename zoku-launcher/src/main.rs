@@ -1,6 +1,9 @@
 mod account;
 mod check;
+mod crash;
+mod extras;
 mod minecraft;
+mod modrinth;
 mod pack;
 mod prefs;
 mod profiles;
@@ -54,6 +57,16 @@ enum Action {
     PasteArgs,
     ClearArgs,
     Discord,
+    /// Sedang memasang mod dari Modrinth.
+    AddMod,
+    ModsTab(bool),
+    Search,
+    DisableMods,
+    RefreshLog,
+    CopyLog,
+    OpenLogs,
+    CopyCrash,
+    CloseCrash,
 }
 enum Update {
     Progress(String),
@@ -64,6 +77,7 @@ enum Update {
     Done(String),
     Installed(String),
     Failed(String),
+    Crashed(Box<crash::Crash>),
 }
 /// Hasil cek pembaruan yang ditampilkan di Pengaturan.
 #[derive(Clone, Default)]
@@ -72,6 +86,15 @@ enum Lookup {
     Idle,
     Busy,
     Done(check::Check),
+    Failed(String),
+}
+/// Hasil pencarian Modrinth di halaman Mod.
+#[derive(Default)]
+enum Search {
+    #[default]
+    Idle,
+    Busy,
+    Done(Vec<modrinth::Hit>),
     Failed(String),
 }
 #[derive(Clone)]
@@ -109,6 +132,20 @@ struct Launcher {
     stop: Arc<AtomicBool>,
     hovered: std::collections::HashMap<&'static str, bool>,
     mods: Vec<String>,
+    extras: Vec<extras::Extra>,
+    searching: bool,
+    query: String,
+    typing_query: bool,
+    search: Search,
+    /// Proyek Modrinth yang sudah dibawa modpack resmi.
+    official: std::collections::HashSet<String>,
+    icons: std::collections::HashMap<String, Arc<gpui::Image>>,
+    offer_disable: bool,
+    /// Penjelasan crash yang sedang ditampilkan sebagai popup.
+    crash: Option<crash::Crash>,
+    log: Vec<String>,
+    log_name: String,
+    log_scroll: gpui::ScrollHandle,
 }
 // Support (login ZokuAccount dan profil kustom) ditunda, lihat docs/RENCANA.md.
 const SUPPORT: bool = false;
@@ -218,17 +255,30 @@ fn run(
         open::that(game)?;
         return Ok(Update::Done("Folder game dibuka".into()));
     }
-    let version = match session {
+    let install = || match &session {
         Session::Account(client) | Session::Player(client) => {
-            pack::install_profile(&root, &client, &stop, report, custom)?
+            pack::install_profile(&root, client, &stop, &report, custom)
         }
         #[cfg(debug_assertions)]
         Session::Local => {
             report("Memasang mod Kazoku Login dari build lokal…".into());
             pack::install_local(&root, &stop, custom)?;
-            "uji lokal".into()
+            Ok("uji lokal".into())
         }
     };
+    let mut version = install()?;
+    let mut note = String::new();
+    if !custom && matches!(action, Action::Install | Action::Play) {
+        // Tanpa jaringan ke Modrinth, pemeriksaan ini dilewati.
+        let off = extras::disable_duplicates(&root, &modrinth::Api::official()).unwrap_or_default();
+        if !off.is_empty() {
+            note = format!(
+                " · {} dimatikan karena sudah ada di modpack",
+                off.join(", ")
+            );
+            version = install()?;
+        }
+    }
     if !custom {
         // Dibaca halaman Pengaturan untuk membandingkan versi.
         std::fs::write(root.join(VERSION_FILE), &version)?;
@@ -243,7 +293,7 @@ fn run(
         minecraft::play(&root, &game, ram, java_args)?;
     }
     Ok(Update::Installed(format!(
-        "Instance {version} siap dimainkan"
+        "Instance {version} siap dimainkan{note}"
     )))
 }
 impl Launcher {
@@ -253,11 +303,17 @@ impl Launcher {
             self.page = if self.page == page { Page::Home } else { page };
             self.editing = false;
             self.typing_args = false;
+            self.typing_query = false;
             if self.busy.is_none() {
                 self.message.clear();
             }
             if self.page == Page::Mods {
                 self.load_mods();
+            }
+            if self.page == Page::Log {
+                // Popup ditutup supaya lognya terlihat.
+                self.crash = None;
+                self.load_log();
             }
             cx.notify();
             return;
@@ -274,7 +330,53 @@ impl Launcher {
                 return;
             }
             Action::ClearArgs => return self.set_java_args("", cx),
+            Action::ModsTab(searching) => {
+                self.searching = searching;
+                self.typing_query = false;
+                if searching && matches!(self.search, Search::Idle) {
+                    self.search_mods(cx);
+                }
+                cx.notify();
+                return;
+            }
+            Action::Search => return self.search_mods(cx),
+            Action::DisableMods => return self.change_mods(extras::disable_all, cx),
+            Action::RefreshLog => self.load_log(),
+            Action::CopyLog => {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(self.log.join("\n")));
+                self.message = "Log disalin".into();
+            }
+            Action::OpenLogs => {
+                let folder = official_root().map(|root| root.join("game/logs"));
+                if !folder.is_some_and(|f| f.is_dir() && open::that_detached(f).is_ok()) {
+                    self.message = "Folder log belum ada".into();
+                }
+            }
+            Action::CopyCrash => {
+                if let Some(crash) = &self.crash {
+                    let text = format!(
+                        "{}\n{}\n{}\n{}\n\n{}",
+                        crash.cause,
+                        crash.advice,
+                        crash.suspects.join(", "),
+                        crash
+                            .report
+                            .as_deref()
+                            .map(|path| path.display().to_string())
+                            .unwrap_or_default(),
+                        crash.excerpt.join("\n")
+                    );
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                    self.message = "Rincian crash disalin".into();
+                }
+            }
+            Action::CloseCrash => self.crash = None,
             Action::Discord => {
+                if self.discord.is_none() {
+                    self.message =
+                        "Tautan Discord belum tersedia. Coba lagi setelah server bisa dihubungi."
+                            .into();
+                }
                 if let Some(link) = &self.discord {
                     if open::that_detached(link).is_err() {
                         self.message = format!("Buka {link} di browser");
@@ -336,6 +438,7 @@ impl Launcher {
             Action::Account => {
                 self.editing = !self.editing;
                 self.typing_args = false;
+                self.typing_query = false;
                 self.message = match &self.session {
                     _ if !self.editing => String::new(),
                     Some(Session::Account(c)) => format!("ID ZokuAccount untuk Support · {}", c.id),
@@ -362,6 +465,7 @@ impl Launcher {
                     Err(_) => Vec::new(),
                 };
                 self.busy = Some(action);
+                self.offer_disable = false;
                 if action == Action::Microsoft {
                     self.editing = false;
                 }
@@ -381,100 +485,126 @@ impl Launcher {
                 let ram = self.ram;
                 std::thread::spawn(move || {
                     let result = run(action, selected, client, game, stop, ram, &java_args, &tx)
-                        .unwrap_or_else(|e| Update::Failed(e.to_string()));
+                        .unwrap_or_else(|e| match e.downcast::<crash::Crashed>() {
+                            Ok(crash::Crashed(found)) => Update::Crashed(Box::new(found)),
+                            Err(e) => Update::Failed(e.to_string()),
+                        });
                     let _ = tx.send(result);
                 });
-                cx.spawn(async move |this, cx| {
-                    loop {
-                        Timer::after(Duration::from_millis(100)).await;
-                        let mut msg = match rx.try_recv() {
-                            Ok(msg) => msg,
-                            Err(mpsc::TryRecvError::Empty) => continue,
-                            Err(_) => Update::Failed("Proses berhenti".into()),
-                        };
-                        while matches!(msg, Update::Progress(_)) {
-                            match rx.try_recv() {
-                                Ok(next) => msg = next,
-                                Err(_) => break,
-                            }
-                        }
-                        let done = !matches!(msg, Update::Progress(_));
-                        if this
-                            .update(cx, |ui, cx| {
-                                if done {
-                                    ui.busy = None
-                                }
-                                match msg {
-                                    Update::Logout => {
-                                        ui.selected=0;
-                                        ui.session=guest();
-                                        ui.instance_ready=false;
-                                        ui.game=None;
-                                        ui.draft.clear();
-                                        ui.editing=false;
-                                        ui.page=Page::Home;
-                                        ui.message="Sesi ZokuAccount berakhir".into();
-                                    }
-                                    Update::Selected(id) => {
-                                        if ui.selected!=id{ui.instance_ready=false;}
-                                        ui.selected = id;
-                                        ui.message = if action == Action::Archive {
-                                            format!("Kustom {selected} diarsipkan. Berkas tetap tersimpan.")
-                                        } else if id == 0 {
-                                            "Profil resmi".into()
-                                        } else {
-                                            "Tambahkan hanya JAR tepercaya lewat folder Mod tambahan.".into()
-                                        };
-                                    }
-                                    Update::Failed(s) => {
-                                        if action==Action::Install{ui.instance_ready=false;}
-                                        let profile_action = matches!(action, Action::Install | Action::Play
-                                            | Action::Next | Action::Folder | Action::Archive | Action::Add | Action::GameFolder);
-                                        if ui.selected != 0 && profile_action {
-                                            ui.selected = 0;
-                                            ui.instance_ready=false;
-                                            ui.message = format!("{s} · Kembali ke profil resmi. Berkas kustom tetap disimpan.");
-                                        } else {
-                                            ui.message = s;
-                                        }
-                                    }
-                                    Update::Progress(s) | Update::Done(s) => {
-                                        ui.message = s
-                                    }
-                                    Update::Installed(s) => {
-                                        ui.instance_ready=true;
-                                        ui.load_mods();
-                                        ui.installed = installed_version();
-                                        ui.modpack_check = Lookup::Idle;
-                                        ui.message=s;
-                                    }
-                                    Update::Profile(g) => {
-                                        ui.game = Some(g);
-                                        ui.message = "Profil Microsoft terverifikasi".into();
-                                        ui.save_prefs();
-                                    }
-                                    Update::Login(c) => {
-                                        ui.session = Some(Session::Account(c));
-                                        ui.instance_ready=false;
-                                        ui.page=Page::Home;
-                                        ui.editing=true;
-                                        ui.message =
-                                            "Pilih akun Minecraft atau gunakan nama offline".into()
-                                    }
-                                };
-                                cx.notify()
-                            })
-                            .is_err()
-                            || done
-                        {
-                            break;
-                        }
-                    }
-                })
-                .detach();
+                self.follow(action, selected, rx, cx);
             }
         }
         cx.notify();
+    }
+    /// Meneruskan kemajuan dan hasil pekerjaan latar ke tampilan.
+    fn follow(
+        &mut self,
+        action: Action,
+        selected: u64,
+        rx: mpsc::Receiver<Update>,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                Timer::after(Duration::from_millis(100)).await;
+                let mut msg = match rx.try_recv() {
+                    Ok(msg) => msg,
+                    Err(mpsc::TryRecvError::Empty) => continue,
+                    Err(_) => Update::Failed("Proses berhenti".into()),
+                };
+                while matches!(msg, Update::Progress(_)) {
+                    match rx.try_recv() {
+                        Ok(next) => msg = next,
+                        Err(_) => break,
+                    }
+                }
+                let done = !matches!(msg, Update::Progress(_));
+                if this
+                    .update(cx, |ui, cx| {
+                        if done {
+                            ui.busy = None
+                        }
+                        if done && action == Action::AddMod {
+                            ui.load_mods();
+                        }
+                        match msg {
+                            Update::Logout => {
+                                ui.selected=0;
+                                ui.session=guest();
+                                ui.instance_ready=false;
+                                ui.game=None;
+                                ui.draft.clear();
+                                ui.editing=false;
+                                ui.page=Page::Home;
+                                ui.message="Sesi ZokuAccount berakhir".into();
+                            }
+                            Update::Selected(id) => {
+                                if ui.selected!=id{ui.instance_ready=false;}
+                                ui.selected = id;
+                                ui.message = if action == Action::Archive {
+                                    format!("Kustom {selected} diarsipkan. Berkas tetap tersimpan.")
+                                } else if id == 0 {
+                                    "Profil resmi".into()
+                                } else {
+                                    "Tambahkan hanya JAR tepercaya lewat folder Mod tambahan.".into()
+                                };
+                            }
+                            Update::Failed(s) => {
+                                if action==Action::Install{ui.instance_ready=false;}
+                                let profile_action = matches!(action, Action::Install | Action::Play
+                                    | Action::Next | Action::Folder | Action::Archive | Action::Add | Action::GameFolder);
+                                if ui.selected != 0 && profile_action {
+                                    ui.selected = 0;
+                                    ui.instance_ready=false;
+                                    ui.message = format!("{s} · Kembali ke profil resmi. Berkas kustom tetap disimpan.");
+                                } else {
+                                    ui.message = s;
+                                }
+                            }
+                            Update::Crashed(found) => {
+                                ui.message = format!("Minecraft berhenti: {}", found.cause);
+                                ui.load_mods();
+                                ui.offer_disable = ui.extras.iter().any(|e| e.enabled);
+                                ui.editing = false;
+                                if ui.page == Page::Log {
+                                    ui.load_log();
+                                }
+                                ui.crash = Some(*found);
+                            }
+                            Update::Progress(s) | Update::Done(s) => {
+                                ui.message = s
+                            }
+                            Update::Installed(s) => {
+                                ui.instance_ready=true;
+                                ui.load_mods();
+                                ui.installed = installed_version();
+                                ui.modpack_check = Lookup::Idle;
+                                ui.message=s;
+                            }
+                            Update::Profile(g) => {
+                                ui.game = Some(g);
+                                ui.message = "Profil Microsoft terverifikasi".into();
+                                ui.save_prefs();
+                            }
+                            Update::Login(c) => {
+                                ui.session = Some(Session::Account(c));
+                                ui.instance_ready=false;
+                                ui.page=Page::Home;
+                                ui.editing=true;
+                                ui.message =
+                                    "Pilih akun Minecraft atau gunakan nama offline".into()
+                            }
+                        };
+                        cx.notify()
+                    })
+                    .is_err()
+                    || done
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 }
 const VERSION_FILE: &str = "versi-modpack";
@@ -490,10 +620,133 @@ fn installed_version() -> Option<String> {
 }
 
 impl Launcher {
-    fn load_mods(&mut self) {
-        self.mods = official_root()
-            .map(|root| view::mod_files(&root.join("game/mods")))
+    fn load_log(&mut self) {
+        let path = official_root().and_then(|root| crash::newest_log(&root.join("game")));
+        self.log = path
+            .as_deref()
+            .map(|path| crash::tail(path, 400))
             .unwrap_or_default();
+        self.log_name = path
+            .as_deref()
+            .and_then(|path| path.file_name())
+            .map(|name| format!("{} · 400 baris terakhir", name.to_string_lossy()))
+            .unwrap_or_default();
+        self.log_scroll.scroll_to_bottom();
+    }
+    fn load_mods(&mut self) {
+        let Some(root) = official_root() else { return };
+        self.extras = extras::load(&root);
+        self.mods = view::mod_files(&root.join("game/mods"));
+        self.mods.retain(|name| {
+            !self
+                .extras
+                .iter()
+                .any(|e| e.file.eq_ignore_ascii_case(name))
+        });
+    }
+    /// Mengubah daftar mod tambahan selagi game tidak berjalan.
+    fn change_mods(
+        &mut self,
+        change: impl FnOnce(&std::path::Path) -> Result<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy.is_some() {
+            return;
+        }
+        self.message = official_root()
+            .context("Folder data tidak ditemukan")
+            .and_then(|root| {
+                let _lock = pack::lock(&root)?;
+                change(&root)
+            })
+            .unwrap_or_else(|e| e.to_string());
+        self.offer_disable = false;
+        self.crash = None;
+        self.load_mods();
+        cx.notify();
+    }
+    fn add_mod(&mut self, project: String, cx: &mut Context<Self>) {
+        // Saat Support aktif lagi, pemasangan dikunci untuk yang tidak berlangganan.
+        let allowed = !SUPPORT || matches!(&self.session, Some(Session::Account(c)) if c.support);
+        let Some(root) = official_root().filter(|_| allowed && self.busy.is_none()) else {
+            return;
+        };
+        self.busy = Some(Action::AddMod);
+        self.offer_disable = false;
+        self.message = "Memeriksa mod…".into();
+        self.stop = Arc::new(AtomicBool::new(false));
+        let stop = self.stop.clone();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = (|| {
+                let _lock = pack::lock(&root)?;
+                extras::add(&root, &modrinth::Api::official(), &project, &stop, |line| {
+                    let _ = tx.send(Update::Progress(line));
+                })
+            })();
+            let _ = tx.send(match result {
+                Ok(message) => Update::Done(message),
+                Err(e) => Update::Failed(format!("{e:#}")),
+            });
+        });
+        self.follow(Action::AddMod, 0, rx, cx);
+        cx.notify();
+    }
+    fn search_mods(&mut self, cx: &mut Context<Self>) {
+        self.search = Search::Busy;
+        self.typing_query = false;
+        let query = self.query.clone();
+        cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async move {
+                    let api = modrinth::Api::official();
+                    let hits = api.search(&query)?;
+                    let official =
+                        official_root().map(|root| extras::official_projects(&root, &api));
+                    Ok::<_, anyhow::Error>((hits, official.and_then(Result::ok)))
+                })
+                .await;
+            let _ = this.update(cx, |ui, cx| {
+                match found {
+                    Ok((hits, official)) => {
+                        ui.official = official.unwrap_or_default();
+                        ui.load_icons(&hits, cx);
+                        ui.search = Search::Done(hits);
+                    }
+                    Err(e) => ui.search = Search::Failed(e.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+    fn load_icons(&mut self, hits: &[modrinth::Hit], cx: &mut Context<Self>) {
+        for hit in hits {
+            let (project, Some(url)) = (hit.project_id.clone(), hit.icon_url.clone()) else {
+                continue;
+            };
+            if self.icons.contains_key(&project) {
+                continue;
+            }
+            cx.spawn(async move |this, cx| {
+                let bytes = cx
+                    .background_executor()
+                    .spawn(async move { modrinth::Api::official().icon(&url) })
+                    .await;
+                let Ok(bytes) = bytes else { return };
+                let Some(format) = view::image_format(&bytes) else {
+                    return;
+                };
+                let _ = this.update(cx, |ui, cx| {
+                    let image = Arc::new(gpui::Image::from_bytes(format, bytes));
+                    ui.icons.insert(project, image);
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
     }
     fn save_prefs(&mut self) {
         let Some(path) = &self.prefs_path else { return };
@@ -659,6 +912,18 @@ fn main() {
                             stop: Arc::default(),
                             hovered: Default::default(),
                             mods: Vec::new(),
+                            extras: Vec::new(),
+                            searching: false,
+                            query: String::new(),
+                            typing_query: false,
+                            search: Search::Idle,
+                            official: Default::default(),
+                            icons: Default::default(),
+                            offer_disable: false,
+                            crash: None,
+                            log: Vec::new(),
+                            log_name: String::new(),
+                            log_scroll: Default::default(),
                         };
                         launcher.refresh_status(cx);
                         // Jumlah pemain disegarkan selama launcher terbuka.

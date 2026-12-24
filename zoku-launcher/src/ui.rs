@@ -1,4 +1,6 @@
 use super::*;
+mod log_page;
+mod mods_page;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, AssetSource, Div, FontWeight, ObjectFit,
     SharedString, StyledImage, WindowControlArea, ease_out_quint, img, linear_color_stop,
@@ -29,6 +31,7 @@ impl AssetSource for Assets {
             "gear" => {
                 "M10.4 2H13.6L14.2 5L16.1 5.8L18.7 4.1L20.9 6.3L19.2 8.9L20 10.8L23 11.4V12.6L20 13.2L19.2 15.1L20.9 17.7L18.7 19.9L16.1 18.2L14.2 19L13.6 22H10.4L9.8 19L7.9 18.2L5.3 19.9L3.1 17.7L4.8 15.1L4 13.2L1 12.6V11.4L4 10.8L4.8 8.9L3.1 6.3L5.3 4.1L7.9 5.8L9.8 5Z M12 8.5A3.5 3.5 0 1 0 12 15.5A3.5 3.5 0 1 0 12 8.5Z"
             }
+            "log" => "M6 2H14L20 8V22H6Z M14 2V8H20 M9 13H17 M9 17H15",
             "lock" => "M5 11H19V21H5Z M8 11V7.5A4 4 0 0 1 16 7.5V11",
             "discord" => {
                 "M8 5Q5 5.5 4 6.5Q2 11 2 17Q4 19 7 19.5L8.5 17Q12 18 15.5 17L17 19.5Q20 19 22 17Q22 11 20 6.5Q19 5.5 16 5L15 6.8Q12 6.3 9 6.8Z M8.8 11V13 M15.2 11V13"
@@ -57,6 +60,7 @@ const HOVER_MS: u64 = 150;
 pub enum Page {
     Home,
     Mods,
+    Log,
     Settings,
 }
 fn row() -> Div {
@@ -277,17 +281,18 @@ impl Launcher {
             .child(self.nav_button("nav-settings", "gear", Action::Page(Page::Settings), cx))
             .child(div().w(px(28.)).h(px(1.)).bg(rgba(0xffffff55)))
             .child(self.nav_button("nav-mods", "cube", Action::Page(Page::Mods), cx))
-            .when(self.discord.is_some(), |d| {
-                d.child(self.nav_button("nav-discord", "discord", Action::Discord, cx))
-            })
+            .child(self.nav_button("nav-log", "log", Action::Page(Page::Log), cx))
+            .child(self.nav_button("nav-discord", "discord", Action::Discord, cx))
     }
     fn panel(&self, cx: &mut Context<Self>) -> AnyElement {
         let (over, title) = match self.page {
             Page::Mods => ("PUSTAKA GAME", "Mod"),
+            Page::Log => ("CATATAN GAME", "Log Minecraft"),
             _ => ("KONFIGURASI LAUNCHER", "Pengaturan"),
         };
         let content = match self.page {
             Page::Mods => self.mods(cx),
+            Page::Log => self.log_page(cx),
             _ => self.settings(cx),
         };
         div()
@@ -478,49 +483,6 @@ impl Launcher {
         }
         cards
     }
-    fn mods(&self, cx: &mut Context<Self>) -> Div {
-        let mut list = card().gap_2().child(
-            row()
-                .justify_between()
-                .child(strong("Terpasang", 17.))
-                .child(label("NeoForge 21.1.268  •  Minecraft 1.21.1", 12., DIM)),
-        );
-        if self.mods.is_empty() {
-            list = list.child(label(
-                "Belum ada mod di komputer ini. Tekan UNDUH untuk memasang modpack.",
-                13.,
-                DIM,
-            ));
-        }
-        for name in &self.mods {
-            list = list.child(
-                row()
-                    .justify_between()
-                    .gap_3()
-                    .py_2()
-                    .border_t_1()
-                    .border_color(rgb(LINE))
-                    .child(label(name.clone(), 14., TEXT).min_w_0().truncate())
-                    .child(icon("lock", DIM)),
-            );
-        }
-        let mut body = col()
-            .gap_3()
-            .child(label("Mod resmi modpack terkunci.", 13., DIM))
-            .child(list);
-        if crate::SUPPORT {
-            body = body.child(self.choices(cx));
-            if self.selected != 0 {
-                body = body.child(
-                    row()
-                        .flex_wrap()
-                        .child(button("folder", "Mod tambahan", Action::Folder, cx))
-                        .child(button("archive", "Arsipkan", Action::Archive, cx)),
-                );
-            }
-        }
-        body
-    }
     fn ram_slider(&self, cx: &mut Context<Self>) -> Div {
         const MIN: u8 = 2;
         let steps = f32::from(self.ram_max - MIN + 1);
@@ -640,6 +602,7 @@ impl Launcher {
                     .child(text)
                     .on_click(cx.listener(|s, _, window, cx| {
                         s.typing_args = true;
+                        s.typing_query = false;
                         s.editing = false;
                         s.focus.focus(window);
                         cx.notify();
@@ -777,11 +740,30 @@ impl Launcher {
         let online = self.status == "Online";
         let mut info = col().gap_1().flex_1().min_w_0();
         if !self.editing && !self.message.is_empty() {
-            info = info.child(div().max_h(px(36.)).overflow_hidden().child(label(
+            // Satu baris saja bila tombol di bawahnya ikut tampil.
+            let height = if self.offer_disable { 18. } else { 36. };
+            info = info.child(div().max_h(px(height)).overflow_hidden().child(label(
                 self.message.clone(),
                 12.,
                 0xffb889,
             )));
+        }
+        if self.offer_disable {
+            info = info.child(
+                row().child(
+                    row()
+                        .id("disable-mods")
+                        .h(px(26.))
+                        .px_3()
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_color(rgb(ORANGE))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(rgb(0x493329)))
+                        .child(strong("Matikan semua mod tambahan", 12.))
+                        .on_click(cx.listener(|ui, _, _, cx| ui.act(Action::DisableMods, cx))),
+                ),
+            );
         }
         info = info.child(
             row()
@@ -881,6 +863,13 @@ fn window_button(name: &'static str, area: WindowControlArea) -> impl IntoElemen
             })
         })
 }
+fn append_query(query: &mut String, text: &str) {
+    for c in text.chars().filter(|c| !c.is_control()) {
+        if query.chars().count() < 60 {
+            query.push(c);
+        }
+    }
+}
 fn append_offline_name(draft: &mut String, text: &str) -> bool {
     if text.is_empty()
         || draft.len() + text.len() > 16
@@ -927,12 +916,15 @@ impl Render for Launcher {
         if self.editing {
             stage = stage.child(self.account_box(cx));
         }
+        let popup = self.crash.as_ref().map(|found| self.crash_popup(found, cx));
         div()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
                 let key = e.keystroke.key.as_str();
                 let modifiers = e.keystroke.modifiers;
-                if this.editing {
+                if this.crash.is_some() && key == "escape" {
+                    this.act(Action::CloseCrash, cx)
+                } else if this.editing {
                     match key {
                         "v" if modifiers.secondary() && !modifiers.alt && !modifiers.shift => {
                             if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text())
@@ -990,6 +982,27 @@ impl Render for Launcher {
                         },
                     }
                     this.set_java_args(&text, cx);
+                } else if this.typing_query {
+                    match key {
+                        "v" if modifiers.secondary() && !modifiers.alt => {
+                            if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text())
+                            {
+                                append_query(&mut this.query, &text);
+                            }
+                        }
+                        _ if modifiers.control || modifiers.platform => return,
+                        "enter" => return this.act(Action::Search, cx),
+                        "escape" => this.typing_query = false,
+                        "backspace" => {
+                            this.query.pop();
+                        }
+                        "space" => append_query(&mut this.query, " "),
+                        _ => match &e.keystroke.key_char {
+                            Some(typed) => append_query(&mut this.query, typed),
+                            None => return,
+                        },
+                    }
+                    cx.notify();
                 } else if key == "escape" && this.page != Page::Home {
                     this.act(Action::Page(Page::Home), cx)
                 } else if key == "enter" && this.session.is_none() {
@@ -1024,5 +1037,6 @@ impl Render for Launcher {
                     .child(stage)
                     .child(self.dock(cx)),
             )
+            .children(popup)
     }
 }

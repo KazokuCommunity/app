@@ -552,6 +552,42 @@ mod tests {
         assert_eq!(part, b"begin");
     }
     #[test]
+    fn mod_tambahan_resmi_hanya_yang_aktif_dan_tidak_menimpa_modpack() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        fs::create_dir(root.path().join("tambahan"))?;
+        for name in ["a.jar", "b.jar", "inti.jar"] {
+            fs::write(root.path().join("tambahan").join(name), name)?;
+        }
+        let entry = |file: &str, enabled: bool| {
+            json!({"file": file, "project": file, "version": "v", "title": file,
+                "sha512": "", "enabled": enabled})
+        };
+        fs::write(
+            root.path().join("tambahan.json"),
+            json!([
+                entry("a.jar", true),
+                entry("b.jar", false),
+                entry("inti.jar", true),
+                entry("hilang.jar", true),
+            ])
+            .to_string(),
+        )?;
+        let core = Entry {
+            path: "mods/Inti.jar".into(),
+            size_bytes: 4,
+            sha256: hex::encode(Sha256::digest(b"lain")),
+            required: true,
+            source_id: String::new(),
+            side: "client".into(),
+        };
+        let extras = additional(root.path(), false, std::slice::from_ref(&core))?;
+        assert_eq!(
+            extras.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
+            ["mods/a.jar"]
+        );
+        Ok(())
+    }
+    #[test]
     fn paths_and_corruption() -> Result<()> {
         for p in [
             "mods/../a.jar",
@@ -743,7 +779,32 @@ pub fn install_local(root: &Path, stop: &AtomicBool, custom: bool) -> Result<()>
 
 fn additional(root: &Path, custom: bool, core: &[Entry]) -> Result<Vec<Entry>> {
     let mut extras = Vec::new();
-    if custom {
+    if !custom {
+        // Profil resmi: mod dari Modrinth yang aktif. Yang bentrok dengan
+        // modpack atau berkasnya hilang dilewati agar game tetap bisa dibuka.
+        let mut names: HashSet<_> = core.iter().map(|f| f.path.to_ascii_lowercase()).collect();
+        let mut hashes: HashSet<_> = core.iter().map(|f| f.sha256.clone()).collect();
+        for extra in crate::extras::load(root).iter().filter(|e| e.enabled) {
+            let source = crate::extras::path(root, extra);
+            let path = format!("mods/{}", extra.file);
+            if !source.is_file() || !names.insert(path.to_ascii_lowercase()) {
+                continue;
+            }
+            let mut hash = Sha256::new();
+            let size_bytes = io::copy(&mut File::open(source)?, &mut hash)?;
+            let sha256 = hex::encode(hash.finalize());
+            if size_bytes > 0 && hashes.insert(sha256.clone()) {
+                extras.push(Entry {
+                    path,
+                    size_bytes,
+                    sha256,
+                    required: false,
+                    source_id: String::new(),
+                    side: "client".into(),
+                });
+            }
+        }
+    } else {
         let dir = root.join("tambahan");
         directory(&dir)?;
         let mut names: HashSet<_> = core.iter().map(|f| f.path.to_ascii_lowercase()).collect();

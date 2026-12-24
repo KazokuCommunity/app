@@ -42,6 +42,49 @@ pub fn mod_files(dir: &std::path::Path) -> Vec<String> {
     names
 }
 
+/// Angka unduhan singkat: 950, 12 rb, 3,4 jt.
+pub fn compact(count: u64) -> String {
+    let short = |unit: u64, name: &str| {
+        let tenths = count / (unit / 10);
+        match (tenths / 10, tenths % 10) {
+            (whole, 0) => format!("{whole} {name}"),
+            (whole, part) if whole < 100 => format!("{whole},{part} {name}"),
+            (whole, _) => format!("{whole} {name}"),
+        }
+    };
+    match count {
+        0..1_000 => count.to_string(),
+        1_000..1_000_000 => short(1_000, "rb"),
+        _ => short(1_000_000, "jt"),
+    }
+}
+
+/// Jenis gambar dari byte awalnya; Modrinth memakai beberapa format ikon.
+pub fn image_format(bytes: &[u8]) -> Option<gpui::ImageFormat> {
+    use gpui::ImageFormat::*;
+    match bytes {
+        [0x89, b'P', b'N', b'G', ..] => Some(Png),
+        [0xff, 0xd8, ..] => Some(Jpeg),
+        [b'G', b'I', b'F', b'8', ..] => Some(Gif),
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'E',
+            b'B',
+            b'P',
+            ..,
+        ] => Some(Webp),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,6 +131,34 @@ mod tests {
         assert_eq!(progress("Memasang NeoForge (beberapa menit)…"), None);
         assert_eq!(progress("Masukkan kode AB/CD di https://contoh/x"), None);
         assert_eq!(progress(""), None);
+    }
+
+    #[test]
+    fn unduhan_diringkas() {
+        for (count, text) in [
+            (0, "0"),
+            (950, "950"),
+            (1_000, "1 rb"),
+            (12_345, "12,3 rb"),
+            (999_999, "999 rb"),
+            (3_400_000, "3,4 jt"),
+            (162_000_000, "162 jt"),
+        ] {
+            assert_eq!(compact(count), text, "{count}");
+        }
+    }
+
+    #[test]
+    fn jenis_ikon_dikenali() {
+        assert!(matches!(
+            image_format(b"RIFF\0\0\0\0WEBPVP8 "),
+            Some(gpui::ImageFormat::Webp)
+        ));
+        assert!(matches!(
+            image_format(b"\x89PNG\r\n"),
+            Some(gpui::ImageFormat::Png)
+        ));
+        assert!(image_format(b"<svg").is_none());
     }
 
     #[test]

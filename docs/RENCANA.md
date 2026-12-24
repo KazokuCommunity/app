@@ -54,6 +54,10 @@ Migrasi database yang sudah ada tidak diedit. Tabel yang tidak dipakai dibiarkan
 - Server Minecraft berada di mesin terpisah dari server Alpine. Jadi mod harus menghubungi ZokuService lewat HTTPS untuk daftar pemain dan reset password; tidak bisa lewat berkas bersama.
 - Support dimatikan sementara bersama profil kustom. Saklarnya `SUPPORT` di `zoku-launcher/src/main.rs`, `supportEnabled` di `zoku-panel/Accounts.svelte`, dan penolakan aksi `grant` di API. Tombol **Akun** di website disembunyikan.
 
+## Mod tambahan dari Modrinth
+
+Diputuskan bersama desain launcher baru: selama Support dimatikan, semua pemain boleh menambah mod dari Modrinth ke profil resmi. Mod modpack tetap terkunci. Profil kustom terpisah tetap nonaktif. Risiko pemain memasang mod curang diterima pemilik.
+
 ## Tanda tangan digital dibuang
 
 Diputuskan pemilik setelah tahap 2. Keamanan server (Panel dengan autentikator, API di server Linux) dianggap cukup. Kunci rilis dan kunci updater tidak dipakai lagi; launcher hanya mencocokkan ukuran dan SHA-256 dari data yang dikirim server lewat HTTPS.
