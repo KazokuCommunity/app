@@ -54,7 +54,7 @@ h1 { font-size: clamp(2.9rem, 8.5vw, 6rem); font-stretch: 80%; letter-spacing: -
 .steps li::before { content: counter(step); display: block; margin-bottom: .5rem; color: var(--lantern); font: 700 2.4rem/1 var(--display); }
 .steps p { margin-top: .4rem; color: var(--muted); }
 
-.packs { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); margin-top: 2rem; border: 1px solid var(--rule); border-radius: .75rem; overflow: hidden; }
+.packs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 2rem; border: 1px solid var(--rule); border-radius: .75rem; overflow: hidden; }
 .pack { padding: clamp(1.2rem, 3vw, 2rem); }
 .pack + .pack { background: var(--board-2); border-left: 1px solid var(--rule); }
 .pack p { margin-top: .5rem; color: var(--muted); }

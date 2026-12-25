@@ -44,6 +44,8 @@ enum Action {
     Install,
     Play,
     Pause,
+    /// Menutup Minecraft yang sedang berjalan.
+    Stop,
     Account,
     Page(Page),
     Status,
@@ -79,6 +81,7 @@ enum Action {
 }
 enum Update {
     Progress(String),
+    Started,
     Logout,
     Login(Client),
     Selected(u64),
@@ -141,6 +144,9 @@ struct Launcher {
     editing: bool,
     instance_ready: bool,
     stop: Arc<AtomicBool>,
+    playing: bool,
+    /// Terpisah dari `stop`, karena menutup launcher tidak boleh menutup game.
+    quit: Arc<AtomicBool>,
     hovered: std::collections::HashMap<&'static str, bool>,
     mods: Vec<String>,
     extras: Vec<extras::Extra>,
@@ -179,6 +185,7 @@ fn run(
     session: Option<Session>,
     game: Option<Game>,
     stop: Arc<AtomicBool>,
+    quit: Arc<AtomicBool>,
     ram: u8,
     variant: prefs::Variant,
     java_args: &[String],
@@ -301,7 +308,8 @@ fn run(
     }
     if !custom {
         // Dibaca halaman Pengaturan untuk membandingkan versi.
-        std::fs::write(root.join(VERSION_FILE), &version)?;
+        let record = format!("{version}\n{}", variant.name());
+        std::fs::write(root.join(VERSION_FILE), record)?;
     }
     if matches!(action, Action::Install | Action::Play) {
         setup::prepare(&stop, &report)?;
@@ -309,8 +317,12 @@ fn run(
     if action == Action::Play {
         anyhow::ensure!(!stop.load(Ordering::Relaxed), "Dibatalkan");
         let game = game.context("Pilih akun game")?;
-        report("Minecraft berjalan · Tutup game untuk kembali".into());
-        minecraft::play(&root, &game, ram, java_args)?;
+        minecraft::play(&root, &game, ram, java_args, &quit, || {
+            let _ = tx.send(Update::Started);
+        })?;
+        if quit.load(Ordering::Relaxed) {
+            return Ok(Update::Installed("Minecraft dihentikan".into()));
+        }
     }
     Ok(Update::Installed(format!(
         "Instance {version} siap dimainkan{note}"
@@ -424,6 +436,14 @@ impl Launcher {
             }
             _ => {}
         }
+        if action == Action::Stop {
+            if self.playing {
+                self.quit.store(true, Ordering::Relaxed);
+                self.message = "Menutup Minecraft…".into();
+                cx.notify();
+            }
+            return;
+        }
         if action == Action::Pause {
             self.stop.store(true, Ordering::Relaxed);
             self.message = "Menghentikan proses…".into();
@@ -469,22 +489,22 @@ impl Launcher {
             Action::Variant(variant) => {
                 if self.variant != variant {
                     self.variant = variant;
-                    // Tombol utama kembali ke UNDUH sampai varian ini terpasang.
-                    self.instance_ready = false;
+                    // Tombol utama kembali ke UNDUH bila varian ini belum terpasang.
+                    self.instance_ready = self.ready();
                     self.modpack_check = Lookup::Idle;
                     self.save_prefs();
                 }
             }
             Action::Official => {
                 self.selected = 0;
-                self.instance_ready = false;
+                self.instance_ready = self.ready();
                 self.message = "Profil resmi dipilih".into();
             }
             Action::Logout if !matches!(self.session, Some(Session::Account(_))) => {
                 self.page = Page::Home;
                 self.selected = 0;
                 self.session = guest();
-                self.instance_ready = false;
+                self.instance_ready = self.ready();
                 self.game = None;
                 self.draft.clear();
                 self.editing = true;
@@ -536,14 +556,19 @@ impl Launcher {
                 .into();
                 let (tx, rx) = mpsc::channel();
                 self.stop = Arc::new(AtomicBool::new(false));
-                let (client, game, stop) =
-                    (self.session.clone(), self.game.clone(), self.stop.clone());
+                self.quit = Arc::new(AtomicBool::new(false));
+                let (client, game, stop, quit) = (
+                    self.session.clone(),
+                    self.game.clone(),
+                    self.stop.clone(),
+                    self.quit.clone(),
+                );
                 let selected = self.selected;
                 let ram = self.ram;
                 let variant = self.variant;
                 std::thread::spawn(move || {
                     let result = run(
-                        action, selected, client, game, stop, ram, variant, &java_args, &tx,
+                        action, selected, client, game, stop, quit, ram, variant, &java_args, &tx,
                     )
                     .unwrap_or_else(|e| match e.downcast::<crash::Crashed>() {
                         Ok(crash::Crashed(found)) => Update::Crashed(Box::new(found)),
@@ -578,11 +603,12 @@ impl Launcher {
                         Err(_) => break,
                     }
                 }
-                let done = !matches!(msg, Update::Progress(_));
+                let done = !matches!(msg, Update::Progress(_) | Update::Started);
                 if this
                     .update(cx, |ui, cx| {
                         if done {
-                            ui.busy = None
+                            ui.busy = None;
+                            ui.playing = false;
                         }
                         if done && action == Action::AddMod {
                             ui.load_mods();
@@ -591,7 +617,7 @@ impl Launcher {
                             Update::Logout => {
                                 ui.selected=0;
                                 ui.session=guest();
-                                ui.instance_ready=false;
+                                ui.instance_ready=ui.ready();
                                 ui.game=None;
                                 ui.draft.clear();
                                 ui.editing=false;
@@ -599,8 +625,8 @@ impl Launcher {
                                 ui.message="Sesi ZokuAccount berakhir".into();
                             }
                             Update::Selected(id) => {
-                                if ui.selected!=id{ui.instance_ready=false;}
                                 ui.selected = id;
+                                ui.instance_ready=ui.ready();
                                 ui.message = if action == Action::Archive {
                                     format!("Kustom {selected} diarsipkan. Berkas tetap tersimpan.")
                                 } else if id == 0 {
@@ -610,12 +636,15 @@ impl Launcher {
                                 };
                             }
                             Update::Failed(s) => {
-                                if action==Action::Install{ui.instance_ready=false;}
+                                if action==Action::Install{
+                                    ui.installed = installed_version();
+                                    ui.instance_ready=ui.ready();
+                                }
                                 let profile_action = matches!(action, Action::Install | Action::Play
                                     | Action::Next | Action::Folder | Action::Archive | Action::Add | Action::GameFolder);
                                 if ui.selected != 0 && profile_action {
                                     ui.selected = 0;
-                                    ui.instance_ready=false;
+                                    ui.instance_ready=ui.ready();
                                     ui.message = format!("{s} · Kembali ke profil resmi. Berkas kustom tetap disimpan.");
                                 } else {
                                     ui.message = s;
@@ -630,6 +659,10 @@ impl Launcher {
                                     ui.load_log();
                                 }
                                 ui.crash = Some(*found);
+                            }
+                            Update::Started => {
+                                ui.playing = true;
+                                ui.message = "Minecraft berjalan".into();
                             }
                             Update::Progress(s) | Update::Done(s) => {
                                 ui.message = s
@@ -648,7 +681,7 @@ impl Launcher {
                             }
                             Update::Login(c) => {
                                 ui.session = Some(Session::Account(c));
-                                ui.instance_ready=false;
+                                ui.instance_ready=ui.ready();
                                 ui.page=Page::Home;
                                 ui.editing=true;
                                 ui.message =
@@ -684,10 +717,18 @@ fn official_root() -> Option<PathBuf> {
 
 fn installed_version() -> Option<String> {
     let text = std::fs::read_to_string(official_root()?.join(VERSION_FILE)).ok()?;
-    Some(text.trim().to_owned()).filter(|version| !version.is_empty())
+    Some(text.lines().next()?.trim().to_owned()).filter(|version| !version.is_empty())
 }
 
 impl Launcher {
+    /// Apakah pilihan pemain sudah terpasang, jadi tombol utama boleh menjadi MAIN.
+    fn ready(&self) -> bool {
+        self.selected == 0
+            && setup::installed()
+            && official_root()
+                .and_then(|root| std::fs::read_to_string(root.join(VERSION_FILE)).ok())
+                .is_some_and(|record| prefs::matches_variant(&record, self.variant))
+    }
     fn open_link(&mut self, link: &str, cx: &mut Context<Self>) {
         if open::that_detached(link).is_err() {
             self.message = format!("Buka {link} di browser");
@@ -1002,6 +1043,8 @@ fn main() {
                             editing: false,
                             instance_ready: false,
                             stop: Arc::default(),
+                            playing: false,
+                            quit: Arc::default(),
                             hovered: Default::default(),
                             mods: Vec::new(),
                             extras: Vec::new(),
@@ -1020,6 +1063,7 @@ fn main() {
                             log_name: String::new(),
                             log_scroll: Default::default(),
                         };
+                        launcher.instance_ready = launcher.ready();
                         launcher.refresh_status(cx);
                         // Jumlah pemain disegarkan selama launcher terbuka.
                         cx.spawn(async move |this, cx| {
@@ -1061,7 +1105,8 @@ mod tests {
                 selected,
                 Some(Session::Local),
                 None,
-                Arc::new(AtomicBool::new(false)),
+                Arc::default(),
+                Arc::default(),
                 4,
                 prefs::Variant::Regular,
                 &[],

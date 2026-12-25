@@ -13,12 +13,13 @@ pub struct Prefs {
     pub variant: Option<Variant>,
 }
 
-/// Dua versi modpack yang bisa masuk server yang sama.
+/// Versi modpack yang bisa masuk server yang sama.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Variant {
     Minimal,
     Regular,
+    HighEnd,
 }
 
 impl Variant {
@@ -26,18 +27,21 @@ impl Variant {
         match self {
             Self::Minimal => "minimal",
             Self::Regular => "regular",
+            Self::HighEnd => "highend",
         }
     }
     pub fn title(self) -> &'static str {
         match self {
             Self::Minimal => "Minimal",
             Self::Regular => "Regular",
+            Self::HighEnd => "High End",
         }
     }
 }
 
 /// PC 8 GB atau kurang disarankan memakai modpack minimal. Batasnya 9 GiB
-/// karena kapasitas yang dilaporkan sistem tidak selalu tepat.
+/// karena kapasitas yang dilaporkan sistem tidak selalu tepat. High End tidak pernah
+/// disarankan otomatis, karena RAM tidak menunjukkan kemampuan kartu grafis.
 pub fn recommended(total_bytes: Option<u64>) -> Variant {
     match total_bytes {
         Some(bytes) if bytes < 9 << 30 => Variant::Minimal,
@@ -47,15 +51,28 @@ pub fn recommended(total_bytes: Option<u64>) -> Variant {
 
 /// Varian yang dipasang: pilihan pemain, atau yang tersedia bila belum terbit.
 pub fn offered(wanted: Variant, published: &[&str]) -> Variant {
-    let other = match wanted {
-        Variant::Minimal => Variant::Regular,
-        Variant::Regular => Variant::Minimal,
+    use Variant::*;
+    // Pengganti yang paling mendekati lebih dulu.
+    let others = match wanted {
+        Minimal => [Regular, HighEnd],
+        Regular => [Minimal, HighEnd],
+        HighEnd => [Regular, Minimal],
     };
-    if !published.contains(&wanted.name()) && published.contains(&other.name()) {
-        other
-    } else {
-        wanted
-    }
+    [wanted]
+        .into_iter()
+        .chain(others)
+        .find(|variant| published.contains(&variant.name()))
+        .unwrap_or(wanted)
+}
+
+/// Apakah catatan versi terpasang ("1.2.0 (regular)", lalu varian yang diminta di
+/// baris kedua) memenuhi pilihan pemain.
+pub fn matches_variant(record: &str, wanted: Variant) -> bool {
+    let mut lines = record.lines().map(str::trim);
+    lines
+        .next()
+        .is_some_and(|label| label.ends_with(&format!("({})", wanted.name())))
+        || lines.next() == Some(wanted.name())
 }
 
 /// Berkas yang hilang atau rusak dianggap setelan bawaan.
@@ -262,6 +279,25 @@ mod tests {
         assert_eq!(offered(Minimal, &["regular"]), Regular);
         assert_eq!(offered(Regular, &["minimal"]), Minimal);
         assert_eq!(offered(Minimal, &[]), Minimal);
+        assert_eq!(offered(HighEnd, &["minimal", "regular"]), Regular);
+        assert_eq!(offered(HighEnd, &["minimal"]), Minimal);
+        assert_eq!(offered(Minimal, &["highend", "regular"]), Regular);
+        assert_eq!(offered(Regular, &["highend"]), HighEnd);
+        assert_eq!(serde_json::to_string(&HighEnd).unwrap(), "\"highend\"");
+    }
+
+    #[test]
+    fn modpack_terpasang_dikenali() {
+        use Variant::*;
+        let both = "1.2.0 (regular)\nhighend";
+        // High End diminta tetapi belum terbit, jadi yang terpasang Regular.
+        assert!(matches_variant(both, HighEnd));
+        assert!(matches_variant(both, Regular));
+        assert!(!matches_variant(both, Minimal));
+        // Ditulis launcher sebelum 0.1.1.
+        assert!(matches_variant("1.2.0 (minimal)\n", Minimal));
+        assert!(!matches_variant("1.2.0 (minimal)", Regular));
+        assert!(!matches_variant("", Regular));
     }
 
     #[test]

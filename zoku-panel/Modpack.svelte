@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import Icon from './Icon.svelte'
-  import { publish, staff, uploadPack, targets, when, type Operations, type Release, type Tools } from './shared'
+  import { publish, staff, uploadPack, targets, variants, when, type Operations, type Release, type Tools } from './shared'
   let { tools, busy }: { tools: Tools; busy: boolean } = $props()
 
   type Upload = { variant: string; version: string; state: 'uploading' | 'pending' | 'ready' | 'failed'; detail: string }
@@ -67,10 +67,12 @@
       <fieldset class="choice"><legend>Untuk siapa</legend>
         <label><input type="radio" value="minimal" bind:group={variant}><span><b>Minimal</b>RAM 8 GB atau kurang. Hanya mod yang diperlukan.</span></label>
         <label><input type="radio" value="regular" bind:group={variant}><span><b>Regular</b>Mod minimal ditambah mod opsional.</span></label>
+        <label><input type="radio" value="highend" bind:group={variant}><span><b>High End</b>Untuk PC kuat. Tampilan paling lengkap.</span></label>
       </fieldset>
       <label>Versi<input required maxlength="29" placeholder="1.2.0" pattern="[0-9]+[.][0-9]+[.][0-9]+" bind:value={version}></label>
       <label>Berkas ZIP<input type="file" required accept=".zip,application/zip" bind:files></label>
-      <p class="muted">Isi ZIP: folder <code>mods/</code> dan <code>config/</code> langsung di akarnya, paling besar 512 MB. Mod tambahan di Regular harus mod sisi pemain, supaya kedua versi bisa masuk server yang sama.</p>
+      <p class="muted">Isi ZIP sama seperti isi folder game: <code>mods/</code>, <code>config/</code>, <code>options.txt</code>, <code>servers.dat</code>, dan lainnya boleh ikut. <code>mods/</code> wajib ada langsung di akarnya, dan JAR di dalam subfoldernya tidak dimuat NeoForge. Paling besar 512 MB.</p>
+      <p class="muted">Mod tambahan di Regular dan High End harus mod sisi pemain, supaya semua versi bisa masuk server yang sama.</p>
       {#if file && file.size > limit}<p class="problem" role="alert">ZIP ini lebih besar dari 512 MB.</p>{/if}
       {#if percent !== null}<progress max="100" value={percent}>{percent}%</progress><p role="status">{percent < 100 ? 'Mengunggah ' + percent + '%' : 'Menyimpan di server…'}</p>{/if}
       <button disabled={busy || !file?.size || file.size > limit}>Unggah dan terbitkan</button>
@@ -78,7 +80,7 @@
   </section>
   <section>
     <h2>Sedang dipakai pemain</h2>
-    <dl>{#each ['minimal', 'regular'] as item (item)}<div><dt>{targets[item]}</dt><dd>{active[item] ?? 'Belum ada'}</dd></div>{/each}</dl>
+    <dl>{#each variants as item (item)}<div><dt>{targets[item]}</dt><dd>{active[item] ?? 'Belum ada'}</dd></div>{/each}</dl>
     <h3>Unggahan terakhir</h3>
     <ul class="rows">
       {#each uploads.slice(0, 8) as item}

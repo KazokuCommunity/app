@@ -150,10 +150,10 @@ mod tests {
         pack::install_local(&profile, &stop, true)?;
         assert_eq!(fs::read(&core)?, original);
         assert_eq!(fs::read(mods.join("demo.jar"))?, b"demo");
-        fs::write(profile.join("tambahan/Kazoku-Login.jar"), b"conflict")?;
+        fs::write(profile.join("tambahan/ZokuLoginSystem.jar"), b"conflict")?;
         assert!(pack::install_local(&profile, &stop, true).is_err());
         assert_eq!(fs::read(&core)?, original);
-        fs::remove_file(profile.join("tambahan/Kazoku-Login.jar"))?;
+        fs::remove_file(profile.join("tambahan/ZokuLoginSystem.jar"))?;
         fs::remove_file(profile.join("tambahan/demo.jar"))?;
         let cancelled = AtomicBool::new(true);
         assert!(pack::install_local(&profile, &cancelled, true).is_err());

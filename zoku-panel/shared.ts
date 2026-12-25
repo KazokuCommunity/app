@@ -29,7 +29,8 @@ export type Release = {
 export type Operations = { revision: number; maintenance: string; gameAddress: string; discordInvite: string; releases: Release[] | null }
 
 export const staff = '/api/v1/staff/'
-export const targets: Record<string, string> = { 'windows-x86_64': 'Windows', 'linux-x86_64': 'Linux', minimal: 'Minimal', regular: 'Regular' }
+export const targets: Record<string, string> = { 'windows-x86_64': 'Windows', 'linux-x86_64': 'Linux', minimal: 'Minimal', regular: 'Regular', highend: 'High End' }
+export const variants = ['minimal', 'regular', 'highend']
 export const when = (value?: string | null) => value ? new Date(value).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : 'Belum pernah'
 export const megabytes = (size: number) => (size / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' MB'
 

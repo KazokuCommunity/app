@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import Icon from './Icon.svelte'
-  import { staff, targets, type Operations, type Tools } from './shared'
+  import { staff, targets, variants, type Operations, type Tools } from './shared'
   let { tools, busy }: { tools: Tools; busy: boolean } = $props()
 
   type Status = { status: string; maintenance_message: string; players: { online: number; max: number } | null; discord_invite: string }
@@ -11,7 +11,7 @@
   const installers = $derived((operations?.releases ?? []).filter(item => item.kind === 'launcher' && item.stable))
   const online = $derived(link?.players.filter(player => player.online) ?? [])
   const todo = $derived(!operations || !link ? [] : [
-    { done: !!packs.regular || !!packs.minimal, text: 'Unggah modpack', page: 'modpack' },
+    { done: variants.some(variant => packs[variant]), text: 'Unggah modpack', page: 'modpack' },
     { done: installers.length > 0, text: 'Terbitkan installer launcher', page: 'rilis' },
     { done: status?.status !== 'unknown', text: 'Isi alamat server Minecraft', page: 'server' },
     { done: link.token_ready, text: 'Sambungkan server Minecraft ke Panel', page: 'pemain' },
@@ -51,7 +51,7 @@
     <section>
       <h2>Yang diunduh pemain</h2>
       <dl>
-        {#each ['minimal', 'regular'] as variant (variant)}<div><dt>Modpack {targets[variant]}</dt><dd>{packs[variant] ?? 'Belum ada'}</dd></div>{/each}
+        {#each variants as variant (variant)}<div><dt>Modpack {targets[variant]}</dt><dd>{packs[variant] ?? 'Belum ada'}</dd></div>{/each}
         {#each ['windows-x86_64', 'linux-x86_64'] as target (target)}
           <div><dt>Launcher {targets[target]}</dt><dd>{installers.find(item => item.target === target)?.version ?? 'Belum ada'}</dd></div>
         {/each}

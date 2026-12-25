@@ -10,7 +10,7 @@ pub fn primary(
     has_game: bool,
 ) -> (&'static str, Option<Action>) {
     match busy {
-        Some(_) if playing => ("BERMAIN", None),
+        Some(_) if playing => ("BERHENTI", Some(Action::Stop)),
         Some(_) => ("BATAL", Some(Action::Pause)),
         None if !signed => ("MASUK", Some(Action::Login)),
         None if !ready => ("UNDUH", Some(Action::Install)),
@@ -28,6 +28,10 @@ pub fn progress(message: &str) -> Option<f32> {
     })
 }
 
+pub fn is_jar(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".jar")
+}
+
 /// Nama berkas JAR di folder mod, berurutan; kosong bila folder belum ada.
 pub fn mod_files(dir: &std::path::Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
@@ -36,7 +40,7 @@ pub fn mod_files(dir: &std::path::Path) -> Vec<String> {
         .flatten()
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
         .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| name.to_ascii_lowercase().ends_with(".jar"))
+        .filter(|name| is_jar(name))
         .collect();
     names.sort_by_key(|name| name.to_ascii_lowercase());
     names
@@ -89,20 +93,16 @@ pub fn image_format(bytes: &[u8]) -> Option<gpui::ImageFormat> {
 mod tests {
     use super::*;
 
-    fn labels(state: (&'static str, Option<Action>)) -> (&'static str, bool) {
-        (state.0, state.1.is_some())
-    }
-
     #[test]
     fn tombol_utama_mengikuti_keadaan() {
         assert!(matches!(
             primary(Some(Action::Install), false, true, false, false),
             ("BATAL", Some(Action::Pause))
         ));
-        assert_eq!(
-            labels(primary(Some(Action::Play), true, true, true, true)),
-            ("BERMAIN", false)
-        );
+        assert!(matches!(
+            primary(Some(Action::Play), true, true, true, true),
+            ("BERHENTI", Some(Action::Stop))
+        ));
         assert!(matches!(
             primary(None, false, false, false, false),
             ("MASUK", Some(Action::Login))

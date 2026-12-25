@@ -6,14 +6,14 @@ Masuk sebagai admin. Halaman **Ringkasan** menampilkan apa yang masih perlu disi
 
 | Halaman | Kegunaan |
 |---|---|
-| Modpack | mengunggah ZIP Minimal atau Regular, dan kembali ke versi lama |
+| Modpack | mengunggah ZIP Minimal, Regular, atau High End, dan kembali ke versi lama |
 | Pemain | daftar pemain server, siapa yang sedang bermain, dan ganti password |
 | Rilis launcher | mengunggah, menerbitkan, dan menarik installer |
 | Server | alamat server, undangan Discord, pengumuman pemeliharaan |
 | Akun admin | mengundang pengelola dan mengatur perannya |
 | Catatan audit | siapa mengubah apa |
 
-Untuk modpack, pilih **Minimal** (hanya mod yang diperlukan, untuk RAM 8 GB atau kurang) atau **Regular** (ditambah mod opsional), isi versi seperti `1.2.0`, lalu unggah satu ZIP. Keduanya harus bisa masuk server yang sama, jadi mod tambahan di Regular harus mod sisi pemain. Versi yang gagal boleh diunggah ulang.
+Untuk modpack, pilih **Minimal** (hanya mod yang diperlukan, untuk RAM 8 GB atau kurang), **Regular** (ditambah mod opsional), atau **High End** (tampilan paling lengkap, untuk PC kuat), isi versi seperti `1.2.0`, lalu unggah satu ZIP. Semuanya harus bisa masuk server yang sama, jadi mod tambahan di Regular dan High End harus mod sisi pemain. Versi yang gagal boleh diunggah ulang.
 
 Contoh isi arsip:
 
@@ -23,21 +23,37 @@ kazoku-1.2.0.zip
     zokuLoginSystem.jar
   config/
     contoh.toml
+  options.txt
+  servers.dat
+  resourcepacks/
+  shaderpacks/
 ~~~
 
-Letakkan folder tersebut langsung di akar ZIP. `mods/` harus punya setidaknya satu JAR. Folder `config/` opsional. Nama berkas boleh memakai spasi, tanda kurung, `+`, atau diawali titik, selama hurufnya ASCII dan namanya sah di Windows. Berkas kosong ditolak. Bila ZIP ditolak, Panel menyebut berkas penyebabnya. Gunakan ZIP standar dengan entri tersimpan atau Deflate. Batas unggahan 512 MiB dan batas isi setelah diekstrak 4 GiB. Unggah mod yang diizinkan didistribusikan dan cocok dengan Minecraft 1.21.1 serta NeoForge 21.1.268.
+Isi ZIP sama seperti isi folder game. Berkas dan folder apa pun boleh ikut, termasuk folder di dalam `mods/`. Syaratnya `mods/` ada langsung di akar ZIP dan berisi setidaknya satu JAR. NeoForge hanya memuat JAR yang langsung ada di `mods/`, bukan yang ada di dalam subfoldernya.
+
+Panel masih menolak ZIP yang tidak bisa dipasang: nama yang keluar dari folder game (`../`), nama yang tidak sah di Windows (misalnya `CON` atau memakai `?`), dua berkas dengan nama sama, dan ZIP yang rusak. Pesannya menyebut berkas penyebabnya. Gunakan ZIP standar dengan entri tersimpan atau Deflate. Batasnya 512 MiB per unggahan, 4 GiB setelah diekstrak, dan 10.000 berkas.
+
+Cara launcher memasang isinya:
+
+| Isi | Saat modpack diperbarui |
+|---|---|
+| `mods/` | selalu disamakan persis dengan modpack |
+| `options.txt`, `saves/` | hanya dipasang sekali bila pemain belum punya, setelah itu milik pemain |
+| Lainnya, termasuk `config/` dan `servers.dat` | diganti hanya bila Anda mengubah berkas itu di versi baru; perubahan pemain dipindahkan ke folder `cadangan` |
+
+Berkas yang tidak ada lagi di versi baru ikut dihapus dari komputer pemain, kecuali yang sudah diubah pemain. Unggah mod yang diizinkan didistribusikan dan cocok dengan Minecraft 1.21.1 serta NeoForge 21.1.268.
 
 Terapkan migrasi terbaru lalu jalankan API dan worker. Tidak ada kunci tanda tangan yang perlu disiapkan. Worker memeriksa arsip dan menerbitkan versi yang valid sebagai modpack aktif. Jika penyiapan ZIP gagal, versi aktif sebelumnya tetap tersedia. Publikasi ZIP berubah pada sisi launcher. Siapkan modpack server yang kompatibel secara terpisah.
 
 ## ZokuWebsite
 
-Tanpa login, buka bagian unduhan. Pemain bisa mengunduh installer ZokuLauncher untuk Windows atau Linux, atau ZIP modpack Minimal/Regular jika tidak mau memakai launcher. Installer muncul setelah rilis launcher diterbitkan, dan ZIP muncul setelah modpack diunggah dari Panel. Gunakan launcher **0.0.4 atau lebih baru**; versi 0.0.3 menolak modpack yang nama berkasnya memakai spasi, tanda kurung, `+`, atau diawali titik.
+Tanpa login, buka bagian unduhan. Pemain bisa mengunduh installer ZokuLauncher untuk Windows atau Linux, atau ZIP modpack jika tidak mau memakai launcher. Installer muncul setelah rilis launcher diterbitkan, dan ZIP muncul setelah modpack diunggah dari Panel. Modpack yang berisi lebih dari JAR di `mods/` dan `config/` biasa membutuhkan launcher **0.1.1**; launcher lama meminta pemain memperbarui.
 
 Modpack bersifat publik: siapa pun yang tahu alamatnya bisa mengunduh. Unggah hanya mod yang boleh disebarkan.
 
 ## ZokuLauncher
 
-Launcher menyarankan modpack Minimal untuk komputer dengan RAM 8 GB atau kurang; pilihannya bisa diganti di **Pengaturan**. Pilih **Masuk Microsoft** atau isi nama offline, klik **Unduh Instance**, lalu **Main Sekarang**. ZokuAccount tidak diperlukan. Launcher mencocokkan ukuran dan SHA-256 ZIP dengan manifest sebelum mengekstrak ke folder sementara. Berkas hasil ekstrak diverifikasi sebelum instance diperbarui. Folder save pemain tetap berada di direktori yang sama.
+Launcher menyarankan modpack Minimal untuk komputer dengan RAM 8 GB atau kurang; High End tidak pernah disarankan otomatis. Pilihannya bisa diganti di **Pengaturan**. Pilih **Masuk Microsoft** atau isi nama offline, klik **UNDUH**, lalu **MAIN**. Tombolnya **UNDUH** selama versi yang dipilih belum terpasang, dan **BERHENTI** selama Minecraft berjalan. **BERHENTI** menutup Minecraft seperti tombol X, lalu mematikannya bila belum tertutup setelah 20 detik. ZokuAccount tidak diperlukan. Launcher mencocokkan ukuran dan SHA-256 ZIP dengan manifest sebelum mengekstrak ke folder sementara. Berkas hasil ekstrak diverifikasi sebelum instance diperbarui. Folder save pemain tetap berada di direktori yang sama.
 
 ### Log dan crash
 
@@ -53,6 +69,6 @@ Mod tambahan tersimpan di `%LOCALAPPDATA%\Kazoku\original\tambahan` beserta daft
 
 Login Microsoft memerlukan `MICROSOFT_CLIENT_ID`, ditanam saat membangun installer atau diisi di lingkungan lab.
 
-Pemain tidak perlu memasang apa pun sendiri. Saat **Unduh Instance**, launcher mengambil Java 21 (bila belum ada di komputer), Minecraft 1.21.1 dan asetnya dari Mojang, lalu menjalankan installer resmi NeoForge 21.1.268. Unduhan pertama sekitar 1 GB dan disimpan di `%LOCALAPPDATA%\Kazoku\minecraft` (Linux: `~/.local/share/Kazoku/minecraft`), terpisah dari `.minecraft` milik pemain. Menjalankannya lagi memeriksa berkas dan hanya mengunduh yang hilang atau rusak. ZIP modpack berisi mod dan konfigurasi saja. Jika `ZOKU_MINECRAFT_HOME` diisi, launcher memakai instalasi itu dan tidak memasang apa pun.
+Pemain tidak perlu memasang apa pun sendiri. Saat **UNDUH** ditekan, launcher mengambil Java 21 (bila belum ada di komputer), Minecraft 1.21.1 dan asetnya dari Mojang, lalu menjalankan installer resmi NeoForge 21.1.268. Unduhan pertama sekitar 1 GB dan disimpan di `%LOCALAPPDATA%\Kazoku\minecraft` (Linux: `~/.local/share/Kazoku/minecraft`), terpisah dari `.minecraft` milik pemain. Menjalankannya lagi memeriksa berkas dan hanya mengunduh yang hilang atau rusak. Jika `ZOKU_MINECRAFT_HOME` diisi, launcher memakai instalasi itu dan tidak memasang apa pun.
 
 Mode lokal debug masih tersedia untuk uji tanpa akun. Installer dikelola di halaman **Rilis launcher**.

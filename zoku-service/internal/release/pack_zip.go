@@ -297,89 +297,76 @@ func (s *Service) prepareZipPack(ctx context.Context, id, version string, size i
 }
 
 func validateZipPack(z *zip.Reader, id string) ([]packFile, error) {
-	if len(z.File) > 2048 {
-		return nil, zipLayoutError("Terlalu banyak isi ZIP.")
-	}
 	files := make([]packFile, 0)
-	seen := map[string]string{}
-	dirs := map[string]string{}
+	seen, dirs := map[string]bool{}, map[string]bool{}
 	var total uint64
-	hasMod := false
+	hasMod, wrapped := false, ""
 	for _, entry := range z.File {
 		path := entry.Name
-		isDir := entry.FileInfo().IsDir()
-		if isDir {
-			path = strings.TrimSuffix(path, "/")
-		}
-		check := path
-		if isDir {
-			check += "/file"
-		}
-		if len(path) > 200 || !validPackPath(check) {
-			if root, _, _ := strings.Cut(check, "/"); root != "mods" && root != "config" {
-				return nil, zipEntryError("Akar ZIP hanya boleh berisi folder mods/ dan config/. Keluarkan atau pindahkan", entry.Name)
-			}
-			return nil, zipEntryError("Nama terlalu panjang atau memakai karakter yang tidak didukung. Ganti nama atau hapus", entry.Name)
-		}
-		lower := strings.ToLower(path)
-		if _, exists := seen[lower]; exists {
-			return nil, zipEntryError("ZIP memuat nama berkas ganda atau bentrok", entry.Name)
-		}
-		if dirs[lower] != "" && dirs[lower] != path {
-			return nil, zipEntryError("Kapitalisasi folder di ZIP tidak konsisten", entry.Name)
-		}
-		if isDir {
-			dirs[lower] = path
+		if entry.FileInfo().IsDir() {
+			// Folder dibuat dari jalur berkasnya, jadi folder kosong tidak ikut dipasang.
 			continue
 		}
-		if len(files) >= 1024 {
-			return nil, zipLayoutError("ZIP berisi lebih dari 1.024 berkas.")
+		if !validPackPath(path) || entry.NonUTF8 {
+			return nil, zipEntryError("Nama berkas ini tidak bisa dibuat di Windows. Ganti namanya", path)
 		}
-		if entry.UncompressedSize64 < 1 {
-			return nil, zipEntryError("Berkas kosong tidak didukung. Hapus", entry.Name)
+		if len(path) > 200 {
+			return nil, zipEntryError("Nama dan foldernya terlalu panjang (paling banyak 200 karakter)", path)
 		}
-		if entry.UncompressedSize64 > 128<<20 {
-			return nil, zipEntryError("Berkas lebih besar dari 128 MB", entry.Name)
+		root, _, nested := strings.Cut(path, "/")
+		if name := strings.ToLower(root); nested && root != name && (name == "mods" || name == "config") {
+			return nil, zipEntryError("Tulis nama folder "+name+"/ dengan huruf kecil", path)
 		}
-		if !entry.Mode().IsRegular() || (entry.Method != zip.Store && entry.Method != zip.Deflate) || dirs[lower] != "" {
-			return nil, zipEntryError("Jenis atau kompresi berkas tidak didukung", entry.Name)
+		lower := strings.ToLower(path)
+		if seen[lower] {
+			return nil, zipEntryError("ZIP memuat dua berkas dengan nama yang sama", path)
 		}
-		parent := path
-		for strings.Contains(parent, "/") {
-			parent = parent[:strings.LastIndexByte(parent, '/')]
-			k := strings.ToLower(parent)
-			if seen[k] != "" || (dirs[k] != "" && dirs[k] != parent) {
-				return nil, zipEntryError("Jalur folder di ZIP bertabrakan", entry.Name)
+		clash := dirs[lower]
+		for i, c := range lower {
+			if c == '/' {
+				clash = clash || seen[lower[:i]]
+				dirs[lower[:i]] = true
 			}
-			dirs[k] = parent
 		}
-		seen[lower] = path
-		side := "client"
-		if strings.HasPrefix(path, "mods/") {
-			if strings.Count(path, "/") != 1 || !strings.HasSuffix(path, ".jar") {
-				return nil, zipEntryError("Isi mods/ harus berupa JAR langsung di dalam folder. Keluarkan", entry.Name)
-			}
-			hasMod = true
-			side = "both"
+		if clash {
+			return nil, zipEntryError("ZIP memuat berkas dan folder dengan nama yang sama", path)
+		}
+		seen[lower] = true
+		if len(files) >= packFileLimit {
+			return nil, zipLayoutError("ZIP berisi lebih dari 10.000 berkas.")
+		}
+		if entry.UncompressedSize64 > packEntryLimit {
+			return nil, zipEntryError("Berkas lebih besar dari 512 MB", path)
+		}
+		if !entry.Mode().IsRegular() || (entry.Method != zip.Store && entry.Method != zip.Deflate) {
+			return nil, zipEntryError("Jenis atau kompresi berkas tidak didukung", path)
 		}
 		total += entry.UncompressedSize64
-		if total > 4<<30 {
+		if total > packTotalLimit {
 			return nil, zipLayoutError("Ukuran hasil ekstrak melebihi 4 GiB.")
 		}
 		r, err := entry.Open()
 		if err != nil {
-			return nil, zipEntryError("Berkas di dalam ZIP tidak dapat dibaca", entry.Name)
+			return nil, zipEntryError("Berkas di dalam ZIP tidak dapat dibaca", path)
 		}
 		hash := sha256.New()
 		n, err := io.Copy(hash, io.LimitReader(r, int64(entry.UncompressedSize64)+1))
 		r.Close()
 		if err != nil || uint64(n) != entry.UncompressedSize64 {
-			return nil, zipEntryError("Isi ZIP rusak", entry.Name)
+			return nil, zipEntryError("Isi ZIP rusak", path)
+		}
+		side := packSide(path)
+		hasMod = hasMod || side == "both"
+		if at := strings.Index(lower, "/mods/"); at > 0 && strings.HasSuffix(lower, ".jar") {
+			wrapped = path[:at+1]
 		}
 		sum := fmt.Sprintf("%x", hash.Sum(nil))
 		files = append(files, packFile{path, side, "packs/" + id + "/" + sum, n, sum, true})
 	}
 	if !hasMod {
+		if wrapped != "" {
+			return nil, zipEntryError("Folder mods/ ada di dalam folder lain. Buat ZIP dari isi folder ini, bukan dari foldernya", wrapped)
+		}
 		return nil, zipLayoutError("Tambahkan setidaknya satu mods/nama.jar.")
 	}
 	return files, nil

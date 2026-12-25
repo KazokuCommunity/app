@@ -37,7 +37,7 @@ func TestIdentity(t *testing.T) {
 	exec := func(query string, args ...any) { t.Helper(); _, e := db.Exec(ctx, query, args...); must(e) }
 	exec("CREATE SCHEMA " + schema)
 	defer exec("DROP SCHEMA " + schema + " CASCADE")
-	for _, f := range []string{"001_foundation", "002_identity", "003_game", "004_community", "005_native_accounts", "006_account_email", "007_account_management", "008_zip_pack_uploads", "009_account_login_email", "010_drop_signatures", "011_launcher_settings", "012_pack_variants", "013_game_players", "014_chunked_pack_uploads"} {
+	for _, f := range []string{"001_foundation", "002_identity", "003_game", "004_community", "005_native_accounts", "006_account_email", "007_account_management", "008_zip_pack_uploads", "009_account_login_email", "010_drop_signatures", "011_launcher_settings", "012_pack_variants", "013_game_players", "014_chunked_pack_uploads", "015_highend_packs"} {
 		sql, e := os.ReadFile("../../db/migrations/" + f + ".sql")
 		must(e)
 		exec(strings.Split(string(sql), "-- +goose Down")[0])

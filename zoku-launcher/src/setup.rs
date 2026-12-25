@@ -478,6 +478,12 @@ pub fn home() -> Result<PathBuf> {
     }
 }
 
+/// Apakah pemasangan Minecraft pernah selesai; NeoForge dipasang paling akhir.
+pub fn installed() -> bool {
+    external_home().is_some()
+        || home().is_ok_and(|home| home.join(format!("{LOADER}.ok")).is_file())
+}
+
 /// Melengkapi Java, Minecraft, dan NeoForge. Aman diulang untuk memperbaiki.
 pub fn prepare(stop: &AtomicBool, report: &(impl Fn(String) + Sync)) -> Result<()> {
     if external_home().is_some() {

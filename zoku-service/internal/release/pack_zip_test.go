@@ -26,6 +26,9 @@ func makePackZIP(t *testing.T, paths ...string) []byte {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if strings.HasSuffix(path, "/") || strings.Contains(path, "kosong") {
+			continue
+		}
 		if _, err = entry.Write([]byte("fixture")); err != nil {
 			t.Fatal(err)
 		}
@@ -209,10 +212,15 @@ func exerciseZipPublication(t *testing.T, s *Service, panel, session, csrf strin
 		return item.Data.ID
 	}
 	minimal := active("minimal")
-	if active("regular") != id || minimal == id {
-		t.Fatal("menerbitkan minimal mengganti regular")
+	if got := download("/api/v1/servers/kazoku/active-release?variant=highend", ""); got.Code != 404 {
+		t.Fatalf("High End belum diterbitkan: %d", got.Code)
 	}
-	for _, each := range []string{id, minimal} {
+	send("variant=highend&version="+versionOK, makePackZIP(t, "mods/inti.jar", "options.txt", "shaderpacks/a.zip"), 201)
+	highend := active("highend")
+	if active("regular") != id || active("minimal") != minimal || minimal == id || highend == minimal {
+		t.Fatal("varian saling mengganti")
+	}
+	for _, each := range []string{id, minimal, highend} {
 		if got := download("/api/v1/releases/"+each+"/manifest", ""); got.Code != 200 {
 			t.Fatalf("manifest %s: %d", each, got.Code)
 		}
@@ -224,8 +232,8 @@ func exerciseZipPublication(t *testing.T, s *Service, panel, session, csrf strin
 		Data []struct{ Variant, Version string }
 	}
 	if got := download("/api/v1/public/modpacks", ""); got.Code != 200 ||
-		json.Unmarshal(got.Body.Bytes(), &offered) != nil || len(offered.Data) != 2 ||
-		offered.Data[0].Variant != "minimal" || offered.Data[1].Variant != "regular" {
+		json.Unmarshal(got.Body.Bytes(), &offered) != nil || len(offered.Data) != 3 ||
+		offered.Data[0].Variant != "minimal" || offered.Data[1].Variant != "regular" || offered.Data[2].Variant != "highend" {
 		t.Fatalf("daftar modpack: %d %s", got.Code, got.Body.String())
 	}
 	if got := download("/api/v1/public/modpack/download?variant=minimal", ""); got.Header().Get("Content-Disposition") != `attachment; filename="Zoku-Modpack-minimal-`+versionOK+`.zip"` {
@@ -250,11 +258,23 @@ func TestZipPackLayout(t *testing.T) {
 	if err != nil || len(files) != 2 || files[0].Size != 7 || files[0].SHA == "" {
 		t.Fatalf("manifest ZIP: %v (%d)", err, len(files))
 	}
+	free := []string{"mods/", "mods/core.jar", "mods/khusus/tambahan.jar", "mods/daftar.txt", "options.txt", "servers.dat",
+		"config/", "config/kosong.toml", "resourcepacks/Paket é.zip", "shaderpacks/a.zip", "kubejs/startup_scripts/a.js"}
+	if files, err = validated(free...); err != nil || len(files) != 9 {
+		t.Fatalf("isi bebas ditolak: %v (%d)", err, len(files))
+	}
+	for _, f := range files {
+		if want := map[bool]string{true: "both", false: "client"}[f.Path == "mods/core.jar"]; f.Side != want {
+			t.Errorf("sisi %s: %s", f.Path, f.Side)
+		}
+	}
 	for _, paths := range [][]string{
 		{"instance/mods/core.jar"},
 		{"mods/core.jar", "mods/CORE.jar"},
 		{"mods/core.jar", "config/../options.toml"},
 		{"mods/core.jar", "config/a", "config/a/b"},
+		{"mods/core.jar", "Mods/lain.jar"},
+		{"mods/khusus/core.jar"},
 		{"config/options.toml"},
 	} {
 		if _, err := validated(paths...); err == nil {
@@ -262,15 +282,24 @@ func TestZipPackLayout(t *testing.T) {
 		}
 	}
 	for path, want := range map[string]string{
-		"modpack/mods/core.jar": "modpack/mods/core.jar",
-		"config/salah?.json":    "config/salah?.json",
-		"mods/lama.disabled":    "mods/lama.disabled",
+		"config/salah?.json": "config/salah?.json",
+		"config/../a.json":   "config/../a.json",
 	} {
 		if _, err := validated("mods/core.jar", path); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("galat tidak menyebut %s: %v", want, err)
 		}
 	}
-	if packMinLauncher([]packFile{{Path: "mods/core.jar"}}) != "0.0.3" || packMinLauncher([]packFile{{Path: "mods/core.jar"}, {Path: "config/.versi"}}) != "0.0.4" {
-		t.Error("versi launcher minimum tidak mengikuti nama berkas")
+	if _, err := validated("modpack/mods/core.jar", "modpack/config/a.json"); err == nil || !strings.Contains(err.Error(), "modpack/") {
+		t.Errorf("folder pembungkus tidak disebut: %v", err)
+	}
+	old := packFile{Path: "mods/core.jar", Size: 1}
+	if got := packMinLauncher([]packFile{old, {Path: "config/a/b.toml", Size: 1}}); got != "0.0.3" {
+		t.Errorf("isi lama menuntut launcher %s", got)
+	}
+	for _, f := range []packFile{{Path: "options.txt", Size: 1}, {Path: "config/.versi", Size: 1}, {Path: "config/kosong.toml"},
+		{Path: "mods/a/b.jar", Size: 1}, {Path: "mods/a.txt", Size: 1}, {Path: "mods/besar.jar", Size: 129 << 20}} {
+		if got := packMinLauncher([]packFile{old, f}); got != "0.1.1" {
+			t.Errorf("%s hanya menuntut launcher %s", f.Path, got)
+		}
 	}
 }

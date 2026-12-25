@@ -24,7 +24,7 @@ Dokumen ini mengalahkan `PLAN.md`, `BELUM-TERSEDIA.md`, dan dokumen fase jika is
 - Admin bisa mengganti password pemain dari Panel jika pemain lupa.
 
 ### Modpack dan launcher
-- Modpack punya dua versi: **minimal** (hanya mod yang diperlukan) dan **regular** (lengkap dengan mod opsional). Pemain memilih sesuai kemampuan PC.
+- Modpack punya tiga versi: **minimal** (hanya mod yang diperlukan), **regular** (lengkap dengan mod opsional), dan **high end** (tampilan paling lengkap, sejak 2026-12-25). Pemain memilih sesuai kemampuan PC.
 - Jika RAM PC 8 GB atau kurang, launcher merekomendasikan versi minimal.
 - Profil mod kustom dinonaktifkan dulu, disimpan untuk pembaruan berikutnya.
 
@@ -83,5 +83,5 @@ Yang diterima dengan keputusan ini: checksum mendeteksi unduhan rusak, tetapi ti
 - Tahap 1: kolom S3 tidak ada lagi. API dan worker wajib punya `ZOKU_STORAGE_DIR`, termasuk di lab lokal.
 - Perintah `zoku member`, `zoku whitelist`, dan `zokuservice sync-whitelist` sudah dihapus. Mod tidak lagi memeriksa whitelist.
 - Panel tidak bisa membuat admin pertama. Admin pertama dibuat di terminal server lewat `zokuManage admin`; `zokuservice bootstrap` dan `enroll-staff` tetap ada.
-- Versi minimal dan regular harus bisa masuk server yang sama, jadi mod opsional harus mod sisi klien.
+- Semua versi modpack harus bisa masuk server yang sama, jadi mod opsional harus mod sisi klien.
 - PC "8 GB" sering melaporkan sedikit di bawah atau di atas angka itu; ambang deteksi perlu toleransi.

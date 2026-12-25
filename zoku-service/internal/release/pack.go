@@ -13,7 +13,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -47,33 +50,51 @@ type packArchive struct {
 
 var packVersion = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)
 
-// Setiap bagian memakai karakter ASCII yang boleh dipakai Windows; harus sama dengan safe_path di launcher.
-var packPath = regexp.MustCompile(`^(mods|config)(/[ !#-)+-.0-9;=@-\[\]-{}~]+)+$`)
+// packFileLimit dan packEntryLimit membatasi isi satu modpack; harus sama dengan parse di launcher.
+const (
+	packFileLimit  = 10000
+	packEntryLimit = 512 << 20
+	packTotalLimit = 4 << 30
+)
 
-// Aturan ZokuLauncher 0.0.3, dipakai untuk menentukan versi launcher minimum.
-var oldPackPath = regexp.MustCompile(`^(mods|config)/([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*$`)
+// Bentuk yang diterima ZokuLauncher sebelum 0.1.1, dipakai untuk menentukan versi launcher minimum.
+var oldPackPath = regexp.MustCompile(`^(mods/[A-Za-z0-9_-][A-Za-z0-9._-]*\.jar|config/([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*)$`)
 var reserved = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9]|conin\$|conout\$) *(\.|$)`)
 
-// packMinLauncher menaikkan versi minimum hanya bila ada nama berkas yang ditolak ZokuLauncher 0.0.3.
+// packMinLauncher menaikkan versi minimum hanya bila isinya ditolak launcher lama.
 func packMinLauncher(files []packFile) string {
+	if len(files) > 1024 {
+		return "0.1.1"
+	}
 	for _, f := range files {
-		if !oldPackPath.MatchString(f.Path) {
-			return "0.0.4"
+		if !oldPackPath.MatchString(f.Path) || f.Size < 1 || f.Size > 128<<20 {
+			return "0.1.1"
 		}
 	}
 	return "0.0.3"
 }
 
+// validPackPath hanya menolak jalur yang keluar dari folder game atau tidak bisa dibuat
+// di Windows; harus sama dengan safe_path di launcher.
 func validPackPath(path string) bool {
-	if !packPath.MatchString(path) {
+	if !utf8.ValidString(path) {
 		return false
 	}
 	for _, part := range strings.Split(path, "/") {
-		if strings.HasPrefix(part, " ") || strings.HasSuffix(part, " ") || strings.HasSuffix(part, ".") || reserved.MatchString(part) {
+		if part == "" || strings.HasSuffix(part, " ") || strings.HasSuffix(part, ".") || reserved.MatchString(part) ||
+			strings.ContainsFunc(part, func(r rune) bool { return unicode.IsControl(r) || strings.ContainsRune(`<>:"|?*\`, r) }) {
 			return false
 		}
 	}
 	return true
+}
+
+// packSide: hanya JAR langsung di mods/ yang juga dipakai server Minecraft.
+func packSide(path string) string {
+	if strings.HasPrefix(path, "mods/") && strings.Count(path, "/") == 1 && strings.HasSuffix(path, ".jar") {
+		return "both"
+	}
+	return "client"
 }
 
 // PublishPack reads only an operator-curated tree of redistributable files.
@@ -98,27 +119,21 @@ func (s *Service) PublishPack(ctx context.Context, dir, version string) error {
 		}
 		rel = filepath.ToSlash(rel)
 		lower := strings.ToLower(rel)
-		if !d.Type().IsRegular() || !validPackPath(rel) || seen[lower] || len(m.Files) >= 1024 {
+		if !d.Type().IsRegular() || !validPackPath(rel) || seen[lower] || len(m.Files) >= packFileLimit {
 			return fmt.Errorf("berkas tidak valid: %s", rel)
 		}
 		seen[lower] = true
-		side := "client"
-		if strings.HasPrefix(rel, "mods/") {
-			if strings.Count(rel, "/") != 1 || !strings.HasSuffix(rel, ".jar") {
-				return errors.New("gunakan mods/nama.jar")
-			}
-			hasMod = true
-			side = "both"
-		}
+		side := packSide(rel)
+		hasMod = hasMod || side == "both"
 		f, e := os.Open(path)
 		if e != nil {
 			return e
 		}
 		defer f.Close()
 		h := sha256.New()
-		n, e := io.Copy(h, io.LimitReader(f, (128<<20)+1))
+		n, e := io.Copy(h, io.LimitReader(f, packEntryLimit+1))
 		total += n
-		if e != nil || n < 1 || n > 128<<20 || total > 4<<30 {
+		if e != nil || n > packEntryLimit || total > packTotalLimit {
 			return errors.New("ukuran modpack tidak valid")
 		}
 		sum := fmt.Sprintf("%x", h.Sum(nil))
@@ -146,7 +161,7 @@ func (s *Service) PublishPack(ctx context.Context, dir, version string) error {
 		return e
 	}
 	if !hasMod {
-		return errors.New("modpack kosong")
+		return errors.New("tambahkan setidaknya satu mods/nama.jar")
 	}
 	m.Min = packMinLauncher(m.Files)
 	payload, e := json.Marshal(m)
@@ -183,10 +198,13 @@ func (s *Service) launcher(ctx context.Context, auth string) (principal, int) {
 	return p, status
 }
 
+// packVariants diurutkan dari yang paling ringan.
+var packVariants = []string{"minimal", "regular", "highend"}
+
 // packVariant membaca ?variant=; kosong berarti regular.
 func packVariant(r *http.Request) (string, bool) {
 	variant := cmp.Or(r.URL.Query().Get("variant"), "regular")
-	return variant, variant == "minimal" || variant == "regular"
+	return variant, slices.Contains(packVariants, variant)
 }
 
 // stablePack memuat modpack aktif, menurut ID bila ada di jalur atau menurut
@@ -228,9 +246,9 @@ func packInfo(m pack, variant string) data {
 	return data{"variant": variant, "version": m.Version, "size_bytes": m.Archive.Size, "sha256": m.Archive.SHA, "minecraft": m.Minecraft, "neoforge": m.NeoForge}
 }
 
-// publicModpacks mendaftar varian yang bisa diunduh, minimal lebih dulu.
+// publicModpacks mendaftar varian yang bisa diunduh, yang paling ringan lebih dulu.
 func (s *Service) publicModpacks(w http.ResponseWriter, r *http.Request) {
-	rows, e := s.DB.Query(r.Context(), "SELECT variant,payload FROM packs WHERE stable ORDER BY variant")
+	rows, e := s.DB.Query(r.Context(), "SELECT variant,payload FROM packs WHERE stable ORDER BY array_position($1::text[],variant)", packVariants)
 	if e != nil {
 		dbFail(w, e)
 		return

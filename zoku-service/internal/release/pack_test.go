@@ -9,14 +9,15 @@ import (
 )
 
 func TestPackPaths(t *testing.T) {
-	for _, p := range []string{"mods/../save", "mods/CON.jar", "/mods/test.jar", "config/x./bad", "config/a\\b", "world/save.dat",
-		"config/..", "config/ depan.json", "config/akhir /x.json", "config/a:b", "config/a?.json", "config/CONIN$", "config/CON .txt", "config/é.json", "config/a\nb"} {
+	for _, p := range []string{"mods/../save", "mods/CON.jar", "/mods/test.jar", "config/x./bad", "config/a\\b", "../options.txt", "C:/options.txt", "",
+		"config/..", "config/./a", "config//a", "config/akhir /x.json", "config/a:b", "config/a?.json", "config/CONIN$", "config/CON .txt", "config/a\nb", "config/a\xff"} {
 		if validPackPath(p) {
-			t.Fatal(p)
+			t.Errorf("%q", p)
 		}
 	}
 	for _, p := range []string{"config/sample/config.json", "config/jei/world/server/Minecraft Server (a_b)/lookupHistory.json",
-		"config/bank_features/.guide_version", "mods/sodium-neoforge-0.6.13+mc1.21.1.jar", "mods/[1.21.1] Contoh's Mod.jar"} {
+		"config/bank_features/.guide_version", "mods/sodium-neoforge-0.6.13+mc1.21.1.jar", "mods/[1.21.1] Contoh's Mod.jar",
+		"options.txt", "servers.dat", "mods/khusus/tambahan.jar", "mods/daftar.txt", "resourcepacks/Latar §6Emas é.zip", "shaderpacks/a.zip"} {
 		if !validPackPath(p) {
 			t.Error(p)
 		}

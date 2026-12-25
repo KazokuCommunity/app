@@ -45,7 +45,7 @@ flowchart TB
     api --> simpan[(PostgreSQL dan berkas modpack)]
 ```
 
-1. Admin mengunggah ZIP modpack **Minimal** atau **Regular** di ZokuPanel. Versi yang lolos pemeriksaan langsung aktif.
+1. Admin mengunggah ZIP modpack **Minimal**, **Regular**, atau **High End** di ZokuPanel. Versi yang lolos pemeriksaan langsung aktif.
 2. Pemain mengunduh ZokuLauncher dari website, tanpa perlu login.
 3. Launcher memasang semua yang diperlukan. Pemain masuk dengan nama offline atau akun Microsoft, lalu main.
 4. Saat pertama masuk server, pemain membuat password untuk menjaga namanya.

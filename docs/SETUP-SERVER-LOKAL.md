@@ -66,7 +66,7 @@ Admin berikutnya dibuat dengan cara yang sama. Di halaman itu juga ada kunci aut
 
 Halaman **Ringkasan** menandai yang belum selesai:
 
-- **Modpack**: unggah ZIP Minimal dan Regular ([format](ALUR-UTAMA.md)).
+- **Modpack**: unggah ZIP Minimal, Regular, dan High End ([format](ALUR-UTAMA.md)).
 - **Rilis launcher**: unggah lalu terbitkan installer.
 - **Server**: alamat server Minecraft dan undangan Discord.
 - **Pemain**: token untuk menyambungkan [zokuLoginSystem](ZOKU-LOGIN-SYSTEM.md) di server Minecraft.
@@ -257,7 +257,7 @@ $iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
 if (!(Test-Path -LiteralPath $iscc)) {
     $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 }
-& $iscc '/DVersion=0.1.0' 'ops/installer/windows.iss'
+& $iscc '/DVersion=0.1.1' 'ops/installer/windows.iss'
 if ($LASTEXITCODE -ne 0) { throw 'Build installer gagal' }
 
 Get-FileHash -Algorithm SHA256 'out/ZokuLauncher-windows-x86_64.exe'

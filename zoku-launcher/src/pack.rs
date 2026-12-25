@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::Path,
@@ -46,17 +46,10 @@ struct PackArchive {
     sha256: String,
     source_id: String,
 }
-// Harus sama dengan validPackPath di zoku-service.
+/// Menolak jalur yang keluar dari folder game atau tidak bisa dibuat di Windows.
+/// Harus sama dengan validPackPath di zoku-service.
 fn safe_path(path: &str) -> bool {
-    let mut parts = path.split('/');
-    let root = parts.next();
-    if !matches!(root, Some("mods" | "config")) || !path.contains('/') {
-        return false;
-    }
-    if root == Some("mods") && (!path.ends_with(".jar") || path.matches('/').count() != 1) {
-        return false;
-    }
-    parts.all(|s| {
+    path.split('/').all(|s| {
         let stem = s
             .split('.')
             .next()
@@ -64,11 +57,8 @@ fn safe_path(path: &str) -> bool {
             .trim_end()
             .to_ascii_uppercase();
         !s.is_empty()
-            && !s.starts_with(' ')
-            && !s.ends_with(' ')
-            && !s.ends_with('.')
-            && s.bytes()
-                .all(|b| (b' '..=b'~').contains(&b) && !b"<>:\"|?*\\".contains(&b))
+            && !s.ends_with([' ', '.'])
+            && !s.contains(|c: char| c.is_control() || "<>:\"|?*\\".contains(c))
             && !matches!(
                 stem.as_str(),
                 "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
@@ -98,7 +88,7 @@ fn parse(id: &str, v: Value) -> Result<Pack> {
     );
     semver::Version::parse(&m.pack_version)?;
     ensure!(
-        m.files.len() <= 1024 && m.files.iter().any(|f| f.path.starts_with("mods/")),
+        m.files.len() <= 10_000 && m.files.iter().any(|f| f.path.starts_with("mods/")),
         "Daftar mod tidak valid"
     );
     let mut paths = HashSet::new();
@@ -112,8 +102,7 @@ fn parse(id: &str, v: Value) -> Result<Pack> {
             "Jalur atau sisi berkas tidak valid"
         );
         ensure!(
-            f.size_bytes > 0
-                && f.size_bytes <= 128 << 20
+            f.size_bytes <= 512 << 20
                 && f.sha256.len() == 64
                 && f.sha256
                     .bytes()
@@ -149,9 +138,12 @@ fn matches_file(p: &Path, entry: &Entry) -> Result<bool> {
     if meta.len() != entry.size_bytes {
         return Ok(false);
     }
+    Ok(file_sha256(p)? == entry.sha256)
+}
+fn file_sha256(p: &Path) -> Result<String> {
     let mut hash = Sha256::new();
     io::copy(&mut File::open(p)?, &mut hash)?;
-    Ok(hex::encode(hash.finalize()) == entry.sha256)
+    Ok(hex::encode(hash.finalize()))
 }
 pub fn directory(p: &Path) -> Result<()> {
     if !p.try_exists()? {
@@ -279,7 +271,7 @@ fn extract_signed_zip(
     block_on(async {
         let source = BufReader::new(async_fs::File::open(archive).await?);
         let mut zip = async_zip::base::read::seek::ZipFileReader::new(source).await?;
-        ensure!(zip.file().entries().len() <= 2048, "Isi ZIP terlalu banyak");
+        let files: HashMap<&str, &Entry> = files.iter().map(|f| (f.path.as_str(), f)).collect();
         let mut seen = HashSet::new();
         let mut buffer = [0u8; 65536];
         for i in 0..zip.file().entries().len() {
@@ -289,8 +281,7 @@ fn extract_signed_zip(
             }
             let path = info.filename().as_str()?.to_owned();
             let file = files
-                .iter()
-                .find(|f| f.path == path)
+                .get(path.as_str())
                 .context("Berkas ZIP tidak ada dalam manifest")?;
             ensure!(
                 safe_path(&path)
@@ -363,10 +354,8 @@ fn activate(root: &Path, stage: &Path) -> Result<()> {
     tmp.as_file().sync_all()?;
     tmp.persist(root.join("pending"))?;
     let result = (|| -> Result<()> {
-        for part in ["mods", "config"] {
-            fs::rename(game.join(part), backup.join(part))?;
-            fs::rename(stage.join(part), game.join(part))?;
-        }
+        fs::rename(game.join("mods"), backup.join("mods"))?;
+        fs::rename(stage.join("mods"), game.join("mods"))?;
         fs::remove_file(root.join("pending"))?;
         Ok(())
     })();
@@ -376,20 +365,91 @@ fn activate(root: &Path, stage: &Path) -> Result<()> {
     result
 }
 
-fn preserve_config(from: &Path, to: &Path) -> Result<()> {
-    for item in fs::read_dir(from)? {
-        let file = item?;
-        let dest = to.join(file.file_name());
-        let kind = file.file_type()?;
-        if kind.is_dir() {
-            directory(&dest)?;
-            preserve_config(&file.path(), &dest)?;
+/// Isi modpack yang terakhir dipasang: jalur dan SHA-256.
+const RECORD: &str = "berkas-modpack.json";
+type Installed = HashMap<String, String>;
+
+fn installed_files(root: &Path) -> Installed {
+    fs::read(root.join(RECORD))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+/// Milik pemain setelah dipasang pertama kali; versi baru tidak menggantinya.
+fn player_owned(path: &str) -> bool {
+    path == "options.txt" || path.starts_with("saves/")
+}
+/// mods/ selalu disamakan persis dengan modpack. Berkas lain ditulis bila belum ada
+/// atau bila admin mengubahnya, supaya perubahan pemain dan game tidak hilang.
+fn outdated<'a>(game: &Path, files: &'a [Entry], saved: &Installed) -> Result<Vec<&'a Entry>> {
+    let mut fresh = Vec::new();
+    for f in files.iter().filter(|f| !f.path.starts_with("mods/")) {
+        let exists = game.join(&f.path).try_exists()?;
+        let known = saved.get(&f.path);
+        if if player_owned(&f.path) {
+            !exists && known.is_none()
         } else {
-            ensure!(kind.is_file(), "Tautan dalam konfigurasi tidak didukung");
-            if !dest.try_exists()? {
-                fs::copy(file.path(), dest)?;
+            !exists || known != Some(&f.sha256)
+        } {
+            fresh.push(f);
+        }
+    }
+    Ok(fresh)
+}
+/// Memindahkan berkas dari `stage` ke folder game. Berkas pemain yang tergantikan
+/// disimpan di `cadangan/`.
+fn place(root: &Path, stage: &Path, fresh: &[&Entry], saved: &Installed) -> Result<()> {
+    let game = root.join("game");
+    for f in fresh {
+        let mut parent = game.clone();
+        for part in Path::new(&f.path).parent().into_iter().flatten() {
+            parent.push(part);
+            directory(&parent)?;
+        }
+        let dest = game.join(&f.path);
+        if matches_file(&dest, f)? {
+            continue;
+        }
+        if dest.try_exists()? && saved.get(&f.path) != Some(&file_sha256(&dest)?) {
+            let kept = root.join("cadangan").join(&f.path);
+            directory(kept.parent().context("Jalur berkas tidak valid")?)?;
+            fs::rename(&dest, kept)?;
+        }
+        fs::rename(stage.join(&f.path), dest)
+            .with_context(|| format!("Tidak bisa memasang {}", f.path))?;
+    }
+    Ok(())
+}
+/// Membuang sisa versi lama yang tidak diubah pemain, lalu mencatat isi yang baru.
+fn settle(root: &Path, files: &[Entry], saved: &Installed) -> Result<()> {
+    let game = root.join("game");
+    let kept: HashSet<_> = files.iter().map(|f| f.path.to_lowercase()).collect();
+    for (path, hash) in saved {
+        let file = game.join(path);
+        if kept.contains(&path.to_lowercase())
+            || player_owned(path)
+            || !safe_path(path)
+            || !file.is_file()
+            || file_sha256(&file)? != *hash
+        {
+            continue;
+        }
+        fs::remove_file(&file)?;
+        // Folder yang masih berisi menolak dihapus, dan di situlah berhenti.
+        for dir in file.ancestors().skip(1).take_while(|dir| *dir != game) {
+            if fs::remove_dir(dir).is_err() {
+                break;
             }
         }
+    }
+    let now: Installed = files
+        .iter()
+        .map(|f| (f.path.clone(), f.sha256.clone()))
+        .collect();
+    if now != *saved {
+        let mut file = tempfile::NamedTempFile::new_in(root)?;
+        file.write_all(&serde_json::to_vec(&now)?)?;
+        file.persist(root.join(RECORD))?;
     }
     Ok(())
 }
@@ -461,33 +521,35 @@ pub fn install_profile(
     let m = parse(id, v)?;
     let cache = root.join("cache");
     directory(&cache)?;
-    for part in ["mods", "config"] {
-        directory(&game.join(part))?
-    }
+    directory(&game.join("mods"))?;
     let extras = additional(root, custom, &m.files)?;
-    let mut clean = true;
+    let saved = installed_files(root);
+    let fresh = outdated(&game, &m.files, &saved)?;
+    let mut missing = false;
+    for f in m.files.iter().filter(|f| f.path.starts_with("mods/")) {
+        missing |= !matches_installed(&game, f)?;
+    }
+    let mut clean = !missing;
+    for f in &extras {
+        clean &= matches_file(&game.join(&f.path), f)?;
+    }
     for item in fs::read_dir(game.join("mods"))? {
         let file = item?;
-        ensure!(file.file_type()?.is_file(), "Direktori asing dalam mods");
-        if !m
+        let kind = file.file_type()?;
+        // Folder dan berkas selain JAR bisa dibuat oleh mod saat game berjalan.
+        if kind.is_dir() || !crate::view::is_jar(&file.file_name().to_string_lossy()) {
+            continue;
+        }
+        ensure!(kind.is_file(), "Berkas asing dalam mods");
+        clean &= m
             .files
             .iter()
             .chain(&extras)
-            .any(|f| game.join(&f.path) == file.path())
-        {
-            clean = false
-        }
+            .any(|f| game.join(&f.path) == file.path());
     }
     let stage = tempfile::tempdir_in(root)?;
-    for part in ["mods", "config"] {
-        directory(&stage.path().join(part))?
-    }
-    let mut needs_files = false;
-    for f in &m.files {
-        needs_files |= !matches_installed(&game, f)?;
-    }
-    if let Some(archive) = m.archive.as_ref().filter(|_| needs_files) {
-        clean = false;
+    directory(&stage.path().join("mods"))?;
+    if let Some(archive) = m.archive.as_ref().filter(|_| missing || !fresh.is_empty()) {
         let entry = Entry {
             path: "instance.zip".into(),
             side: "client".into(),
@@ -502,8 +564,13 @@ pub fn install_profile(
         progress(format!("Mengekstrak instance {}…", m.pack_version));
         extract_signed_zip(&downloaded, stage.path(), &m.files, stop)?;
     } else {
+        let needed: HashSet<_> = fresh.iter().map(|f| f.path.as_str()).collect();
         for (i, f) in m.files.iter().enumerate() {
             ensure!(!stop.load(Ordering::Relaxed), "Unduhan dijeda");
+            let is_mod = f.path.starts_with("mods/");
+            if !(needed.contains(f.path.as_str()) || is_mod && !clean) {
+                continue;
+            }
             progress(format!(
                 "{} · {}/{} · {}",
                 m.pack_version,
@@ -516,12 +583,11 @@ pub fn install_profile(
             let source = if matches_installed(&game, f)? {
                 current
             } else {
-                clean = false;
                 fetch(client, id, f, &cached, stop)?;
                 cached
             };
             let dest = stage.path().join(&f.path);
-            directory(dest.parent().unwrap())?;
+            directory(dest.parent().context("Jalur berkas tidak valid")?)?;
             fs::copy(source, &dest)?;
             OpenOptions::new().write(true).open(&dest)?.sync_all()?;
             ensure!(matches_file(&dest, f)?, "Salinan tidak cocok");
@@ -531,17 +597,17 @@ pub fn install_profile(
         active_release(client, wanted)?.0["release_id"] == id,
         "Rilis berubah. Coba lagi."
     );
-    for f in extras {
-        clean &= matches_file(&game.join(&f.path), &f)?;
-        let dest = stage.path().join(&f.path);
-        fs::copy(root.join("tambahan").join(&f.path[5..]), &dest)?;
-        ensure!(matches_file(&dest, &f)?, "Mod tambahan berubah");
-    }
+    ensure!(!stop.load(Ordering::Relaxed), "Unduhan dijeda");
     if !clean {
-        preserve_config(&game.join("config"), &stage.path().join("config"))?;
-        ensure!(!stop.load(Ordering::Relaxed), "Unduhan dijeda");
+        for f in extras {
+            let dest = stage.path().join(&f.path);
+            fs::copy(root.join("tambahan").join(&f.path[5..]), &dest)?;
+            ensure!(matches_file(&dest, &f)?, "Mod tambahan berubah");
+        }
         activate(root, stage.path())?
     }
+    place(root, stage.path(), &fresh, &saved)?;
+    settle(root, &m.files, &saved)?;
     Ok(version_label(&m.pack_version, variant))
 }
 
@@ -659,18 +725,20 @@ mod tests {
     fn paths_and_corruption() -> Result<()> {
         for p in [
             "mods/../a.jar",
+            "../options.txt",
+            "/options.txt",
+            "C:/options.txt",
+            "",
+            "config//a",
+            "config/./a",
             "config/NUL.txt",
-            "mods/test.exe",
             "config/..",
-            "config/ depan.json",
             "config/akhir /x.json",
             "config/a:b",
             "config/a?.json",
             "config/CONIN$",
             "config/CON .txt",
-            "config/é.json",
             "config/a\nb",
-            "mods/a/b.jar",
             "config/a./x",
             "mods/a\\b.jar",
         ] {
@@ -681,6 +749,11 @@ mod tests {
             "config/bank_features/.guide_version",
             "mods/sodium-neoforge-0.6.13+mc1.21.1.jar",
             "mods/[1.21.1] Contoh's Mod.jar",
+            "mods/khusus/tambahan.jar",
+            "mods/daftar.txt",
+            "options.txt",
+            "servers.dat",
+            "resourcepacks/Latar §6Emas é.zip",
         ] {
             assert!(safe_path(p), "{p}")
         }
@@ -697,6 +770,91 @@ mod tests {
         assert!(matches_file(f.path(), &item)?);
         fs::write(f.path(), b"bad")?;
         assert!(!matches_file(f.path(), &item)?);
+        Ok(())
+    }
+    #[test]
+    fn setelan_pemain_tidak_ditimpa() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (root, game) = (dir.path(), dir.path().join("game"));
+        directory(&game)?;
+        let entry = |path: &str, text: &str| Entry {
+            path: path.into(),
+            side: "client".into(),
+            source_id: String::new(),
+            size_bytes: text.len() as u64,
+            sha256: hex::encode(Sha256::digest(text)),
+            required: true,
+        };
+        // Memasang satu versi modpack, seperti install_profile setelah ekstraksi.
+        let install = |list: &[(&str, &str)]| -> Result<usize> {
+            let stage = tempfile::tempdir_in(root)?;
+            let files: Vec<_> = list.iter().map(|(p, t)| entry(p, t)).collect();
+            for (path, text) in list {
+                let dest = stage.path().join(path);
+                directory(dest.parent().unwrap())?;
+                fs::write(dest, text)?;
+            }
+            let saved = installed_files(root);
+            let fresh = outdated(&game, &files, &saved)?;
+            let count = fresh.len();
+            place(root, stage.path(), &fresh, &saved)?;
+            settle(root, &files, &saved)?;
+            Ok(count)
+        };
+        let read = |path: &str| fs::read_to_string(game.join(path)).ok();
+        let first = [
+            ("mods/inti.jar", "jar"),
+            ("options.txt", "bawaan"),
+            ("servers.dat", "alamat 1"),
+            ("config/a/b.toml", "1"),
+            ("shaderpacks/berat.zip", "shader"),
+            ("mods/khusus/catatan.txt", "catatan"),
+            ("saves/Dunia/level.dat", "dunia"),
+        ];
+        // mods/ punya jalurnya sendiri, jadi tidak ikut dihitung.
+        assert_eq!(install(&first)?, 5);
+        assert_eq!(read("options.txt").as_deref(), Some("bawaan"));
+        assert_eq!(read("config/a/b.toml").as_deref(), Some("1"));
+        assert!(!game.join("mods").exists());
+
+        // Diubah pemain atau game: versi yang sama tidak mengembalikannya.
+        fs::write(game.join("options.txt"), "pemain")?;
+        fs::write(game.join("servers.dat"), "alamat 1 + ikon")?;
+        fs::write(game.join("config/a/b.toml"), "2")?;
+        fs::remove_dir_all(game.join("saves/Dunia"))?;
+        directory(&game.join("mods/khusus"))?;
+        fs::write(game.join("mods/khusus/catatan.txt"), "catatan")?;
+        fs::write(game.join("mods/inti.jar"), "jar")?;
+        assert_eq!(install(&first)?, 0);
+        assert_eq!(read("servers.dat").as_deref(), Some("alamat 1 + ikon"));
+        assert_eq!(read("config/a/b.toml").as_deref(), Some("2"));
+
+        // Versi baru: yang diubah admin ikut berubah, setelan dan dunia pemain tidak.
+        let second = [
+            ("mods/inti.jar", "jar"),
+            ("options.txt", "bawaan baru"),
+            ("servers.dat", "alamat 2"),
+            ("config/a/b.toml", "1"),
+            ("saves/Dunia/level.dat", "dunia baru"),
+        ];
+        assert_eq!(install(&second)?, 1);
+        assert_eq!(read("options.txt").as_deref(), Some("pemain"));
+        assert_eq!(read("servers.dat").as_deref(), Some("alamat 2"));
+        assert_eq!(read("config/a/b.toml").as_deref(), Some("2"));
+        assert!(!game.join("saves/Dunia").exists());
+        // Yang ditimpa disimpan; sisa versi lama yang tidak diubah pemain dibuang.
+        assert_eq!(
+            fs::read_to_string(root.join("cadangan/servers.dat"))?,
+            "alamat 1 + ikon"
+        );
+        assert!(!game.join("shaderpacks").exists());
+        assert!(!game.join("mods/khusus").exists());
+        assert!(game.join("mods/inti.jar").exists());
+
+        // Berkas yang hilang dipasang lagi.
+        fs::remove_file(game.join("config/a/b.toml"))?;
+        assert_eq!(install(&second)?, 1);
+        assert_eq!(read("config/a/b.toml").as_deref(), Some("1"));
         Ok(())
     }
     #[test]
@@ -808,7 +966,6 @@ pub fn install_local(root: &Path, stop: &AtomicBool, custom: bool) -> Result<()>
     let mods = game.join("mods");
     directory(&mods)?;
     if custom {
-        directory(&game.join("config"))?;
         recover(root)?;
         let core = Entry {
             path: "mods/zokuLoginSystem.jar".into(),
@@ -829,14 +986,12 @@ pub fn install_local(root: &Path, stop: &AtomicBool, custom: bool) -> Result<()>
         }
         let stage = tempfile::tempdir_in(root)?;
         directory(&stage.path().join("mods"))?;
-        directory(&stage.path().join("config"))?;
         fs::write(stage.path().join(&core.path), &bytes)?;
         for file in extras {
             let dest = stage.path().join(&file.path);
             fs::copy(root.join("tambahan").join(&file.path[5..]), &dest)?;
             ensure!(matches_file(&dest, &file)?, "Mod tambahan berubah");
         }
-        preserve_config(&game.join("config"), &stage.path().join("config"))?;
         ensure!(!stop.load(Ordering::Relaxed), "Dibatalkan");
         return activate(root, stage.path());
     }
@@ -899,6 +1054,7 @@ fn additional(root: &Path, custom: bool, core: &[Entry]) -> Result<Vec<Entry>> {
             ensure!(
                 item.file_type()?.is_file()
                     && safe_path(&path)
+                    && crate::view::is_jar(&path)
                     && names.insert(path.to_ascii_lowercase()),
                 "Mod tambahan tidak valid atau bentrok dengan mod inti"
             );

@@ -5,8 +5,9 @@ use std::{
     collections::HashSet,
     env, fs,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
-    time::SystemTime,
+    process::{Child, Command, ExitStatus, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant, SystemTime},
 };
 
 fn java_ok(settings: &str) -> bool {
@@ -30,7 +31,23 @@ pub fn system_java() -> Option<PathBuf> {
             })
         })
         .unwrap_or_else(|| "java".into());
-    check_java(&java).ok().map(|()| java)
+    let settings = java_settings(&java).ok()?;
+    // `java` di PATH kadang hanya pembuka untuk java.exe lain. Yang dipakai adalah
+    // yang sebenarnya, supaya tombol BERHENTI menutup Minecraft dan bukan pembukanya.
+    let real = java_home(&settings).map(|home| {
+        home.join(if cfg!(windows) {
+            "bin/java.exe"
+        } else {
+            "bin/java"
+        })
+    });
+    Some(real.filter(|path| path.is_file()).unwrap_or(java))
+}
+fn java_home(settings: &str) -> Option<PathBuf> {
+    settings
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("java.home = "))
+        .map(PathBuf::from)
 }
 /// Proses Java tanpa jendela konsol sendiri.
 pub fn java_command(java: &Path) -> Command {
@@ -45,15 +62,19 @@ pub fn java_command(java: &Path) -> Command {
     command
 }
 pub fn check_java(java: &Path) -> Result<()> {
+    java_settings(java).map(drop)
+}
+fn java_settings(java: &Path) -> Result<String> {
     let check = java_command(java)
         .args(["-XshowSettings:properties", "-version"])
         .output()
         .context("Java 21 tidak bisa dijalankan")?;
+    let settings = String::from_utf8_lossy(&check.stderr).into_owned();
     ensure!(
-        check.status.success() && java_ok(&String::from_utf8_lossy(&check.stderr)),
+        check.status.success() && java_ok(&settings),
         "Diperlukan Java 21 x64"
     );
-    Ok(())
+    Ok(settings)
 }
 /// Java sistem, atau yang sudah dipasang launcher.
 pub fn java() -> Result<PathBuf> {
@@ -61,7 +82,7 @@ pub fn java() -> Result<PathBuf> {
         return Ok(java);
     }
     let managed = setup::java_path_in(&setup::home()?);
-    check_java(&managed).context("Java 21 belum ada. Pilih Unduh Instance.")?;
+    check_java(&managed).context("Java 21 belum ada. Tekan UNDUH.")?;
     Ok(managed)
 }
 pub fn scrub(command: &mut Command) {
@@ -150,11 +171,54 @@ fn java_path(path: &Path) -> Result<PathBuf> {
     Ok(canonical)
 }
 
-pub fn play(root: &Path, player: &Game, ram: u8, extra: &[String]) -> Result<()> {
+/// Meminta program menutup diri, seperti menekan tombol X di jendelanya.
+fn ask_to_close(child: &Child) {
+    let id = child.id().to_string();
+    // Tanpa /T: conhost milik Java menolak ditutup, dan /T lalu membatalkan semuanya.
+    #[cfg(windows)]
+    let _ = java_command(Path::new("taskkill"))
+        .args(["/PID", &id])
+        .output();
+    #[cfg(not(windows))]
+    let _ = Command::new("kill").arg(&id).output();
+}
+
+/// Menunggu game selesai. Bila `quit` menyala, game diberi waktu `grace` untuk
+/// menyimpan dunia dan menutup diri sebelum dimatikan.
+fn wait(child: &mut Child, quit: &AtomicBool, grace: Duration) -> std::io::Result<ExitStatus> {
+    let mut asked: Option<Instant> = None;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        match asked {
+            None if quit.load(Ordering::Relaxed) => {
+                asked = Some(Instant::now());
+                ask_to_close(child);
+            }
+            Some(since) if since.elapsed() > grace => {
+                child.kill()?;
+                return child.wait();
+            }
+            _ => {}
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// Menjalankan game sampai selesai. `quit` menghentikannya, `started` dipanggil
+/// setelah prosesnya hidup.
+pub fn play(
+    root: &Path,
+    player: &Game,
+    ram: u8,
+    extra: &[String],
+    quit: &AtomicBool,
+    started: impl FnOnce(),
+) -> Result<()> {
     ensure!((2..=16).contains(&ram), "Batas memori tidak valid");
     let java = java()?;
-    let home =
-        java_path(&setup::home()?).context("Minecraft belum dipasang. Pilih Unduh Instance.")?;
+    let home = java_path(&setup::home()?).context("Minecraft belum dipasang. Tekan UNDUH.")?;
     let game = java_path(&root.join("game"))?;
     let read = |id: &str| -> Result<Value> {
         Ok(serde_json::from_slice(
@@ -289,9 +353,14 @@ pub fn play(root: &Path, player: &Game, ram: u8, extra: &[String]) -> Result<()>
         );
         command.arg(arg);
     }
-    let started = SystemTime::now();
-    let status = command.status().context("Gagal memulai Java")?;
-    match crash::inspect(&game, &libs, started, status.code()) {
+    let since = SystemTime::now();
+    let mut child = command.spawn().context("Gagal memulai Java")?;
+    started();
+    let status = wait(&mut child, quit, Duration::from_secs(20))?;
+    if quit.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    match crash::inspect(&game, &libs, since, status.code()) {
         Some(found) => Err(crash::Crashed(found).into()),
         None => Ok(()),
     }
@@ -303,6 +372,33 @@ fn java_version() {
     assert!(java_ok(v));
     assert!(!java_ok(&v.replace("21", "17")));
     assert!(!java_ok(&v.replace("amd64", "aarch64")));
+    assert_eq!(java_home(v), None);
+    assert_eq!(
+        java_home("Property settings:\n    java.home = C:\\Program Files\\Java\\jdk-21\r\n"),
+        Some(r"C:\Program Files\Java\jdk-21".into())
+    );
+}
+
+#[test]
+fn game_dihentikan_dari_launcher() -> Result<()> {
+    let sleeper = || {
+        let mut command = java_command(Path::new(if cfg!(windows) { "ping" } else { "sleep" }));
+        if cfg!(windows) {
+            command.args(["-n", "60", "127.0.0.1"]);
+        } else {
+            command.arg("60");
+        }
+        command.stdout(Stdio::null()).spawn()
+    };
+    let begin = Instant::now();
+    let status = wait(
+        &mut sleeper()?,
+        &AtomicBool::new(true),
+        Duration::from_secs(1),
+    )?;
+    assert!(!status.success());
+    assert!(begin.elapsed() < Duration::from_secs(20));
+    Ok(())
 }
 
 #[test]
@@ -316,6 +412,8 @@ fn process_probe() -> Result<()> {
         &Game::offline("Steve")?,
         4,
         &["-Dzoku.uji=${apa adanya}".into()],
+        &AtomicBool::new(false),
+        || {},
     )?;
     assert_eq!(fs::read_to_string(game.join("result"))?, "Steve");
     Ok(())

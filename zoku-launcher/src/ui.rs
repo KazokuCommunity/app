@@ -60,7 +60,7 @@ const AMBER: u32 = 0xffa726;
 const TITLEBAR: f32 = 32.;
 const PAGE_MS: u64 = 200;
 const HOVER_MS: u64 = 150;
-const VARIANTS: [(prefs::Variant, &str); 2] = [
+const VARIANTS: [(prefs::Variant, &str); 3] = [
     (
         prefs::Variant::Minimal,
         "Hanya mod yang diperlukan. Lebih ringan untuk PC dengan RAM kecil.",
@@ -68,6 +68,10 @@ const VARIANTS: [(prefs::Variant, &str); 2] = [
     (
         prefs::Variant::Regular,
         "Lengkap dengan mod opsional untuk tampilan dan kenyamanan.",
+    ),
+    (
+        prefs::Variant::HighEnd,
+        "Tampilan paling lengkap. Untuk PC dengan RAM 16 GB dan kartu grafis khusus.",
     ),
 ];
 #[derive(Clone, Copy, PartialEq)]
@@ -483,7 +487,7 @@ impl Launcher {
             .map(|gb| format!("RAM komputer ini {gb} GB. "))
             .unwrap_or_default();
         let body = card()
-            .w(px(620.))
+            .w(px(760.))
             .p_5()
             .gap_4()
             .child(
@@ -491,7 +495,7 @@ impl Launcher {
                     .gap_1()
                     .child(strong("Pilih versi modpack", 22.))
                     .child(label(
-                        format!("{memory}Keduanya masuk ke server yang sama."),
+                        format!("{memory}Semuanya masuk ke server yang sama."),
                         13.,
                         DIM,
                     )),
@@ -757,7 +761,7 @@ impl Launcher {
             .child(strong("Versi modpack", 17.))
             .child(choices)
             .child(label(
-                "Keduanya masuk ke server yang sama. Ganti versi lalu tekan UNDUH atau MAIN.",
+                "Semuanya masuk ke server yang sama. Ganti versi lalu tekan UNDUH.",
                 12.,
                 DIM,
             ))
@@ -916,10 +920,9 @@ impl Launcher {
         body
     }
     fn dock(&self, cx: &mut Context<Self>) -> Div {
-        let playing = self.busy.is_some() && self.message.starts_with("Minecraft berjalan");
         let (title, action) = view::primary(
             self.busy,
-            playing,
+            self.playing,
             self.session.is_some(),
             self.instance_ready || self.local_debug(),
             self.game.is_some(),
