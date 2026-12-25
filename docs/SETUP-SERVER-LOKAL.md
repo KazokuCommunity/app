@@ -20,7 +20,7 @@ apk add bash curl
 Lalu jalankan installer:
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.2/install.sh | bash
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.3/install.sh | bash
 ~~~
 
 Installer menampilkan layar bertahap. Pilih dengan panah lalu Enter; tidak ada yang diubah sebelum Anda menyetujui ringkasannya.
@@ -42,14 +42,14 @@ Di Alpine yang belum punya Docker, installer menawarkan memasangnya lewat `apk`.
 Untuk menyimpan konfigurasi tanpa menyalakan apa pun:
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.2/install.sh | bash -s -- --configure-only
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.3/install.sh | bash -s -- --configure-only
 ~~~
 
 Menjalankan **bash install.sh** lagi dari folder paket membuka menu: zokuManage, admin, nyalakan ulang, dan copot pemasangan. Bila server masih menyimpan pemasangan versi lain, installer menawarkan memperbarui atau menghapusnya dulu.
 
 | Lokasi | Isi |
 |---|---|
-| `/opt/zoku/server-v0.3.2` | paket (akun biasa: `~/.local/share/zoku-server/`) |
+| `/opt/zoku/server-v0.3.3` | paket (akun biasa: `~/.local/share/zoku-server/`) |
 | `~/.config/zoku-install` | konfigurasi, kata sandi, dan folder **storage** (modpack dan installer launcher) |
 | volume Docker `zoku-install_database` | database PostgreSQL bawaan |
 
@@ -164,7 +164,7 @@ Jangan menjalankan `zoku-compose down -v`: opsi **-v** menghapus database.
 Jalankan update dari akun Linux yang memasang Zoku. Gunakan **ZOKU_INSTALL_CONFIG_DIR** yang sama jika saat instalasi memakai lokasi khusus.
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.2/update.sh | bash
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.3/update.sh | bash
 ~~~
 
 Update memeriksa SHA-256 paket, memakai kembali **compose.env**, Caddyfile, database, dan direktori penyimpanan. Setelah API siap dan container berjalan stabil, updater menghapus direktori versi paket sebelumnya. Konfigurasi Cloudflare Tunnel yang sudah ada tetap dipakai. Siapkan cadangan database sebelum update yang membawa migrasi baru. Jika container baru gagal, updater mencoba menjalankan kembali paket lama. Migrasi database yang sempat berjalan tetap berlaku.
@@ -172,13 +172,13 @@ Update memeriksa SHA-256 paket, memakai kembali **compose.env**, Caddyfile, data
 Email bisa diganti di **zokuManage**, halaman **Konfigurasi**. Tanpa layar, tambahkan **--smtp** untuk mengaktifkan verifikasi email dan reset kata sandi. Updater membaca nama file **API_ENV** dari **compose.env**, menyembunyikan App Password saat diketik, dan membuat ulang API. Jika API gagal memuat konfigurasi, updater memulihkan file sebelumnya.
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.2/update.sh | bash -s -- --smtp
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.3/update.sh | bash -s -- --smtp
 ~~~
 
 Untuk mencopot Zoku:
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.2/uninstall.sh | bash
+curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.3/uninstall.sh | bash
 ~~~
 
 | Pilihan | Yang terjadi |
@@ -244,7 +244,7 @@ Penyimpanan S3 tidak didukung lagi. Sebelum update, salin objek bucket ke folder
 
 ## 8. Build installer Windows untuk server ini
 
-Pada Windows, buka checkout repo yang berisi **Cargo.lock** dan **ops/installer/windows.iss**. Pasang Rust MSVC, build tools, dan Inno Setup. Pakai Launcher **0.0.3** atau lebih baru untuk modpack yang diunduh langsung dari ZokuService.
+Pada Windows, buka checkout repo yang berisi **Cargo.lock** dan **ops/installer/windows.iss**. Pasang Rust MSVC, build tools, dan Inno Setup. Pakai Launcher **0.0.4** atau lebih baru untuk modpack yang diunduh langsung dari ZokuService.
 
 ~~~powershell
 $env:ZOKU_API_ORIGIN = 'https://api.zoku.example.net'
@@ -257,7 +257,7 @@ $iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
 if (!(Test-Path -LiteralPath $iscc)) {
     $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 }
-& $iscc '/DVersion=0.0.3' 'ops/installer/windows.iss'
+& $iscc '/DVersion=0.0.4' 'ops/installer/windows.iss'
 if ($LASTEXITCODE -ne 0) { throw 'Build installer gagal' }
 
 Get-FileHash -Algorithm SHA256 'out/ZokuLauncher-windows-x86_64.exe'
@@ -288,7 +288,7 @@ CLI `zoku release` di server masih tersedia sebagai cadangan.
 | Domain membalas 502 | Tunnel tersambung, tetapi Zoku belum menyala atau URL di dashboard salah. Periksa dengan `zokuManage`. |
 | Halaman berputar terus (terlalu banyak pengalihan) | Tunnel mengarah ke pemasangan dengan sertifikat otomatis. Pasang ulang dengan pilihan **Cloudflare Tunnel**. |
 | Launcher gagal dengan HTTP 403, tetapi browser bisa | Ada tantangan Cloudflare di domain API. |
-| Launcher menghubungi localhost atau menolak host unduhan | Bangun ulang installer versi minimal **0.0.3** dengan **ZOKU_API_ORIGIN** sesuai domain API. |
+| Launcher menghubungi localhost atau menolak host unduhan | Bangun ulang installer versi minimal **0.0.4** dengan **ZOKU_API_ORIGIN** sesuai domain API. |
 
 ## Status pengujian
 

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -244,6 +245,20 @@ type zipLayoutError string
 
 func (e zipLayoutError) Error() string { return string(e) }
 
+// zipEntryError menyebut nama berkasnya, supaya admin tahu apa yang harus diperbaiki.
+func zipEntryError(reason, name string) error {
+	name = strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return '?'
+		}
+		return r
+	}, strings.ToValidUTF8(name, "?"))
+	if runes := []rune(name); len(runes) > 200 {
+		name = string(runes[:200]) + "…"
+	}
+	return zipLayoutError(reason + ": " + name)
+}
+
 func (s *Service) prepareZipPack(ctx context.Context, id, version string, size int64) ([]byte, error) {
 	f, err := os.CreateTemp(s.files.Name(), "kazoku-pack-*.zip")
 	if err != nil {
@@ -277,7 +292,7 @@ func (s *Service) prepareZipPack(ctx context.Context, id, version string, size i
 	if err = s.putObject(ctx, archive.Source, f, size); err != nil {
 		return nil, err
 	}
-	m := pack{2, id, version, "1.21.1", "21.1.268", 21, "0.0.3", "kazoku", files, archive}
+	m := pack{2, id, version, "1.21.1", "21.1.268", 21, packMinLauncher(files), "kazoku", files, archive}
 	return json.Marshal(m)
 }
 
@@ -301,29 +316,40 @@ func validateZipPack(z *zip.Reader, id string) ([]packFile, error) {
 			check += "/file"
 		}
 		if len(path) > 200 || !validPackPath(check) {
-			return nil, zipLayoutError("Gunakan folder mods/ dan config/ di akar ZIP.")
+			if root, _, _ := strings.Cut(check, "/"); root != "mods" && root != "config" {
+				return nil, zipEntryError("Akar ZIP hanya boleh berisi folder mods/ dan config/. Keluarkan atau pindahkan", entry.Name)
+			}
+			return nil, zipEntryError("Nama terlalu panjang atau memakai karakter yang tidak didukung. Ganti nama atau hapus", entry.Name)
 		}
 		lower := strings.ToLower(path)
 		if _, exists := seen[lower]; exists {
-			return nil, zipLayoutError("ZIP memuat nama berkas ganda atau bentrok.")
+			return nil, zipEntryError("ZIP memuat nama berkas ganda atau bentrok", entry.Name)
 		}
 		if dirs[lower] != "" && dirs[lower] != path {
-			return nil, zipLayoutError("Kapitalisasi folder di ZIP tidak konsisten.")
+			return nil, zipEntryError("Kapitalisasi folder di ZIP tidak konsisten", entry.Name)
 		}
 		if isDir {
 			dirs[lower] = path
 			continue
 		}
-		if !entry.Mode().IsRegular() || (entry.Method != zip.Store && entry.Method != zip.Deflate) || dirs[lower] != "" ||
-			entry.UncompressedSize64 < 1 || entry.UncompressedSize64 > 128<<20 || len(files) >= 1024 {
-			return nil, zipLayoutError("Jenis, jumlah, atau ukuran berkas ZIP tidak didukung.")
+		if len(files) >= 1024 {
+			return nil, zipLayoutError("ZIP berisi lebih dari 1.024 berkas.")
+		}
+		if entry.UncompressedSize64 < 1 {
+			return nil, zipEntryError("Berkas kosong tidak didukung. Hapus", entry.Name)
+		}
+		if entry.UncompressedSize64 > 128<<20 {
+			return nil, zipEntryError("Berkas lebih besar dari 128 MB", entry.Name)
+		}
+		if !entry.Mode().IsRegular() || (entry.Method != zip.Store && entry.Method != zip.Deflate) || dirs[lower] != "" {
+			return nil, zipEntryError("Jenis atau kompresi berkas tidak didukung", entry.Name)
 		}
 		parent := path
 		for strings.Contains(parent, "/") {
 			parent = parent[:strings.LastIndexByte(parent, '/')]
 			k := strings.ToLower(parent)
 			if seen[k] != "" || (dirs[k] != "" && dirs[k] != parent) {
-				return nil, zipLayoutError("Jalur folder di ZIP bertabrakan.")
+				return nil, zipEntryError("Jalur folder di ZIP bertabrakan", entry.Name)
 			}
 			dirs[k] = parent
 		}
@@ -331,7 +357,7 @@ func validateZipPack(z *zip.Reader, id string) ([]packFile, error) {
 		side := "client"
 		if strings.HasPrefix(path, "mods/") {
 			if strings.Count(path, "/") != 1 || !strings.HasSuffix(path, ".jar") {
-				return nil, zipLayoutError("Isi mods/ harus berupa JAR langsung di dalam folder.")
+				return nil, zipEntryError("Isi mods/ harus berupa JAR langsung di dalam folder. Keluarkan", entry.Name)
 			}
 			hasMod = true
 			side = "both"
@@ -342,13 +368,13 @@ func validateZipPack(z *zip.Reader, id string) ([]packFile, error) {
 		}
 		r, err := entry.Open()
 		if err != nil {
-			return nil, zipLayoutError("Berkas di dalam ZIP tidak dapat dibaca.")
+			return nil, zipEntryError("Berkas di dalam ZIP tidak dapat dibaca", entry.Name)
 		}
 		hash := sha256.New()
 		n, err := io.Copy(hash, io.LimitReader(r, int64(entry.UncompressedSize64)+1))
 		r.Close()
 		if err != nil || uint64(n) != entry.UncompressedSize64 {
-			return nil, zipLayoutError("Isi ZIP rusak.")
+			return nil, zipEntryError("Isi ZIP rusak", entry.Name)
 		}
 		sum := fmt.Sprintf("%x", hash.Sum(nil))
 		files = append(files, packFile{path, side, "packs/" + id + "/" + sum, n, sum, true})

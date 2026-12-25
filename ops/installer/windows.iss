@@ -1,6 +1,6 @@
 ; Installer ZokuLauncher. Bangun dengan: ISCC /DVersion=x.y.z ops\installer\windows.iss
 #ifndef Version
-  #error Isi versi launcher, misalnya /DVersion=0.0.3
+  #error Isi versi launcher, misalnya /DVersion=0.0.4
 #endif
 
 [Setup]

@@ -47,15 +47,29 @@ type packArchive struct {
 
 var packVersion = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)
 
-var packPath = regexp.MustCompile(`^(mods|config)/([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*$`)
-var reserved = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)`)
+// Setiap bagian memakai karakter ASCII yang boleh dipakai Windows; harus sama dengan safe_path di launcher.
+var packPath = regexp.MustCompile(`^(mods|config)(/[ !#-)+-.0-9;=@-\[\]-{}~]+)+$`)
+
+// Aturan ZokuLauncher 0.0.3, dipakai untuk menentukan versi launcher minimum.
+var oldPackPath = regexp.MustCompile(`^(mods|config)/([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*$`)
+var reserved = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9]|conin\$|conout\$) *(\.|$)`)
+
+// packMinLauncher menaikkan versi minimum hanya bila ada nama berkas yang ditolak ZokuLauncher 0.0.3.
+func packMinLauncher(files []packFile) string {
+	for _, f := range files {
+		if !oldPackPath.MatchString(f.Path) {
+			return "0.0.4"
+		}
+	}
+	return "0.0.3"
+}
 
 func validPackPath(path string) bool {
 	if !packPath.MatchString(path) {
 		return false
 	}
 	for _, part := range strings.Split(path, "/") {
-		if strings.HasSuffix(part, ".") || reserved.MatchString(part) {
+		if strings.HasPrefix(part, " ") || strings.HasSuffix(part, " ") || strings.HasSuffix(part, ".") || reserved.MatchString(part) {
 			return false
 		}
 	}
@@ -67,7 +81,7 @@ func (s *Service) PublishPack(ctx context.Context, dir, version string) error {
 	if !packVersion.MatchString(version) {
 		return errors.New("versi modpack harus x.y.z")
 	}
-	m := pack{1, uuid.NewString(), version, "1.21.1", "21.1.268", 21, "0.0.3", "kazoku", nil, nil}
+	m := pack{1, uuid.NewString(), version, "1.21.1", "21.1.268", 21, "", "kazoku", nil, nil}
 	seen := map[string]bool{}
 	hasMod := false
 	var total int64
@@ -134,6 +148,7 @@ func (s *Service) PublishPack(ctx context.Context, dir, version string) error {
 	if !hasMod {
 		return errors.New("modpack kosong")
 	}
+	m.Min = packMinLauncher(m.Files)
 	payload, e := json.Marshal(m)
 	if e != nil {
 		return e

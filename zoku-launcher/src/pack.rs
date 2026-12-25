@@ -46,6 +46,7 @@ struct PackArchive {
     sha256: String,
     source_id: String,
 }
+// Harus sama dengan validPackPath di zoku-service.
 fn safe_path(path: &str) -> bool {
     let mut parts = path.split('/');
     let root = parts.next();
@@ -56,13 +57,22 @@ fn safe_path(path: &str) -> bool {
         return false;
     }
     parts.all(|s| {
-        let stem = s.split('.').next().unwrap_or("").to_ascii_uppercase();
+        let stem = s
+            .split('.')
+            .next()
+            .unwrap_or("")
+            .trim_end()
+            .to_ascii_uppercase();
         !s.is_empty()
-            && !s.starts_with('.')
+            && !s.starts_with(' ')
+            && !s.ends_with(' ')
             && !s.ends_with('.')
             && s.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-            && !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+                .all(|b| (b' '..=b'~').contains(&b) && !b"<>:\"|?*\\".contains(&b))
+            && !matches!(
+                stem.as_str(),
+                "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+            )
             && !(stem.len() == 4
                 && (stem.starts_with("COM") || stem.starts_with("LPT"))
                 && stem.as_bytes()[3].is_ascii_digit())
@@ -614,12 +624,28 @@ mod tests {
             "mods/../a.jar",
             "config/NUL.txt",
             "mods/test.exe",
-            "config/.hidden",
+            "config/..",
+            "config/ depan.json",
+            "config/akhir /x.json",
+            "config/a:b",
+            "config/a?.json",
+            "config/CONIN$",
+            "config/CON .txt",
+            "config/é.json",
+            "config/a\nb",
             "mods/a/b.jar",
             "config/a./x",
             "mods/a\\b.jar",
         ] {
             assert!(!safe_path(p), "{p}")
+        }
+        for p in [
+            "config/jei/world/server/Minecraft Server (a_b)/lookupHistory.json",
+            "config/bank_features/.guide_version",
+            "mods/sodium-neoforge-0.6.13+mc1.21.1.jar",
+            "mods/[1.21.1] Contoh's Mod.jar",
+        ] {
+            assert!(safe_path(p), "{p}")
         }
         let f = tempfile::NamedTempFile::new()?;
         let item = Entry {

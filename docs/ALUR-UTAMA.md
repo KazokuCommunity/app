@@ -25,13 +25,13 @@ kazoku-1.2.0.zip
     contoh.toml
 ~~~
 
-Letakkan folder tersebut langsung di akar ZIP. `mods/` harus punya setidaknya satu JAR. Folder `config/` opsional. Gunakan ZIP standar dengan entri tersimpan atau Deflate. Batas unggahan 512 MiB dan batas isi setelah diekstrak 4 GiB. Unggah mod yang diizinkan didistribusikan dan cocok dengan Minecraft 1.21.1 serta NeoForge 21.1.268.
+Letakkan folder tersebut langsung di akar ZIP. `mods/` harus punya setidaknya satu JAR. Folder `config/` opsional. Nama berkas boleh memakai spasi, tanda kurung, `+`, atau diawali titik, selama hurufnya ASCII dan namanya sah di Windows. Berkas kosong ditolak. Bila ZIP ditolak, Panel menyebut berkas penyebabnya. Gunakan ZIP standar dengan entri tersimpan atau Deflate. Batas unggahan 512 MiB dan batas isi setelah diekstrak 4 GiB. Unggah mod yang diizinkan didistribusikan dan cocok dengan Minecraft 1.21.1 serta NeoForge 21.1.268.
 
 Terapkan migrasi terbaru lalu jalankan API dan worker. Tidak ada kunci tanda tangan yang perlu disiapkan. Worker memeriksa arsip dan menerbitkan versi yang valid sebagai modpack aktif. Jika penyiapan ZIP gagal, versi aktif sebelumnya tetap tersedia. Publikasi ZIP berubah pada sisi launcher. Siapkan modpack server yang kompatibel secara terpisah.
 
 ## ZokuWebsite
 
-Tanpa login, buka bagian unduhan. Pemain bisa mengunduh installer ZokuLauncher untuk Windows atau Linux, atau ZIP modpack Minimal/Regular jika tidak mau memakai launcher. Installer muncul setelah rilis launcher diterbitkan, dan ZIP muncul setelah modpack diunggah dari Panel. Gunakan launcher **0.0.3 atau lebih baru**.
+Tanpa login, buka bagian unduhan. Pemain bisa mengunduh installer ZokuLauncher untuk Windows atau Linux, atau ZIP modpack Minimal/Regular jika tidak mau memakai launcher. Installer muncul setelah rilis launcher diterbitkan, dan ZIP muncul setelah modpack diunggah dari Panel. Gunakan launcher **0.0.4 atau lebih baru**; versi 0.0.3 menolak modpack yang nama berkasnya memakai spasi, tanda kurung, `+`, atau diawali titik.
 
 Modpack bersifat publik: siapa pun yang tahu alamatnya bisa mengunduh. Unggah hanya mod yang boleh disebarkan.
 

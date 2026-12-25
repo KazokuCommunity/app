@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -259,5 +260,17 @@ func TestZipPackLayout(t *testing.T) {
 		if _, err := validated(paths...); err == nil {
 			t.Errorf("jalur tidak valid diterima: %v", paths)
 		}
+	}
+	for path, want := range map[string]string{
+		"modpack/mods/core.jar": "modpack/mods/core.jar",
+		"config/salah?.json":    "config/salah?.json",
+		"mods/lama.disabled":    "mods/lama.disabled",
+	} {
+		if _, err := validated("mods/core.jar", path); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("galat tidak menyebut %s: %v", want, err)
+		}
+	}
+	if packMinLauncher([]packFile{{Path: "mods/core.jar"}}) != "0.0.3" || packMinLauncher([]packFile{{Path: "mods/core.jar"}, {Path: "config/.versi"}}) != "0.0.4" {
+		t.Error("versi launcher minimum tidak mengikuti nama berkas")
 	}
 }

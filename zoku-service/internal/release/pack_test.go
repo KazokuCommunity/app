@@ -9,13 +9,17 @@ import (
 )
 
 func TestPackPaths(t *testing.T) {
-	for _, p := range []string{"mods/../save", "mods/CON.jar", "/mods/test.jar", "config/x./bad", "config/a\\b", "world/save.dat"} {
+	for _, p := range []string{"mods/../save", "mods/CON.jar", "/mods/test.jar", "config/x./bad", "config/a\\b", "world/save.dat",
+		"config/..", "config/ depan.json", "config/akhir /x.json", "config/a:b", "config/a?.json", "config/CONIN$", "config/CON .txt", "config/é.json", "config/a\nb"} {
 		if validPackPath(p) {
 			t.Fatal(p)
 		}
 	}
-	if !validPackPath("config/sample/config.json") {
-		t.Fatal("config")
+	for _, p := range []string{"config/sample/config.json", "config/jei/world/server/Minecraft Server (a_b)/lookupHistory.json",
+		"config/bank_features/.guide_version", "mods/sodium-neoforge-0.6.13+mc1.21.1.jar", "mods/[1.21.1] Contoh's Mod.jar"} {
+		if !validPackPath(p) {
+			t.Error(p)
+		}
 	}
 }
 
