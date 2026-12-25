@@ -33,17 +33,16 @@ Folder lain: [contracts](contracts) berisi OpenAPI dan skema, [ops](ops) berisi 
 ## Cara kerjanya
 
 ```mermaid
-flowchart LR
+flowchart TB
+    admin([Admin]) --> panel[ZokuPanel]
     pemain([Pemain]) --> web[ZokuWebsite]
     pemain --> launcher[ZokuLauncher]
-    admin([Admin]) --> panel[ZokuPanel]
-    web --> api[ZokuService]
+    launcher --> game[Server Minecraft + zokuLoginSystem]
+    panel --> api[ZokuService]
+    web --> api
     launcher --> api
-    panel --> api
-    api --> db[(PostgreSQL)]
-    api --> berkas[(Modpack dan installer)]
-    launcher --> game[Server Minecraft]
-    game -- zokuLoginSystem --> api
+    game --> api
+    api --> simpan[(PostgreSQL dan berkas modpack)]
 ```
 
 1. Admin mengunggah ZIP modpack **Minimal** atau **Regular** di ZokuPanel. Versi yang lolos pemeriksaan langsung aktif.
