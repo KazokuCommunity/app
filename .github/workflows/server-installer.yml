@@ -76,6 +76,11 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -eu
+          # Alasan gagal ditampilkan sebagai anotasi, tanpa perlu membuka log.
+          log=$(mktemp)
+          lapor() { [[ $? == 0 ]] || { cat "$log"; echo "::error::$(tail -n 3 "$log" | tr '\n' ' ')"; }; }
+          trap lapor EXIT
+          exec 2>"$log"
           assets=(out/install.sh out/update.sh out/uninstall.sh out/zoku-server-linux-amd64.tar.gz out/zoku-server-linux-amd64.tar.gz.sha256)
           if gh release view "$SERVER_TAG" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
             [[ "$(gh release view "$SERVER_TAG" --repo "$RELEASE_REPO" --json isDraft --jq .isDraft)" == true ]]
