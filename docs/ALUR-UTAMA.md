@@ -35,13 +35,16 @@ Panel masih menolak ZIP yang tidak bisa dipasang: nama yang keluar dari folder g
 
 Cara launcher memasang isinya:
 
-| Isi | Saat modpack diperbarui |
-|---|---|
-| `mods/` | selalu disamakan persis dengan modpack |
-| `options.txt`, `saves/` | hanya dipasang sekali bila pemain belum punya, setelah itu milik pemain |
-| Lainnya, termasuk `config/` dan `servers.dat` | diganti hanya bila Anda mengubah berkas itu di versi baru; perubahan pemain dipindahkan ke folder `cadangan` |
+| Isi | Modpack diperbarui | Pemain ganti profil |
+|---|---|---|
+| JAR di `mods/` | disamakan persis dengan modpack | disamakan persis dengan modpack |
+| `options.txt`, `saves/` | milik pemain setelah dipasang sekali | tidak berubah |
+| `servers.dat` | diganti bila Anda mengubahnya | diganti bila isinya beda |
+| Lainnya, termasuk `config/`, resource pack, dan shader | diganti bila Anda mengubahnya, dihapus bila tidak ada lagi di versi baru | yang sudah ada dibiarkan, yang belum ada ditambahkan |
 
-Berkas yang tidak ada lagi di versi baru ikut dihapus dari komputer pemain, kecuali yang sudah diubah pemain. Unggah mod yang diizinkan didistribusikan dan cocok dengan Minecraft 1.21.1 serta NeoForge 21.1.268.
+Berkas yang sudah diubah pemain tidak dihapus. Bila harus diganti, versi pemain dipindahkan ke folder `cadangan`. Cache dan data yang dibuat mod tidak disentuh.
+
+Sejak launcher **0.1.2**, hanya berkas yang berbeda yang diunduh, diambil langsung dari dalam ZIP di server. ZIP-nya tidak disimpan di komputer pemain. Mod yang baru saja diganti disimpan sampai pergantian berikutnya, jadi kembali ke profil sebelumnya tidak mengunduh modpack lagi. Unggah mod yang diizinkan didistribusikan dan cocok dengan Minecraft 1.21.1 serta NeoForge 21.1.268.
 
 Terapkan migrasi terbaru lalu jalankan API dan worker. Tidak ada kunci tanda tangan yang perlu disiapkan. Worker memeriksa arsip dan menerbitkan versi yang valid sebagai modpack aktif. Jika penyiapan ZIP gagal, versi aktif sebelumnya tetap tersedia. Publikasi ZIP berubah pada sisi launcher. Siapkan modpack server yang kompatibel secara terpisah.
 
@@ -53,7 +56,7 @@ Modpack bersifat publik: siapa pun yang tahu alamatnya bisa mengunduh. Unggah ha
 
 ## ZokuLauncher
 
-Launcher menyarankan modpack Minimal untuk komputer dengan RAM 8 GB atau kurang; High End tidak pernah disarankan otomatis. Pilihannya bisa diganti di **Pengaturan**. Pilih **Masuk Microsoft** atau isi nama offline, klik **UNDUH**, lalu **MAIN**. Tombolnya **UNDUH** selama versi yang dipilih belum terpasang, dan **BERHENTI** selama Minecraft berjalan. **BERHENTI** menutup Minecraft seperti tombol X, lalu mematikannya bila belum tertutup setelah 20 detik. ZokuAccount tidak diperlukan. Launcher mencocokkan ukuran dan SHA-256 ZIP dengan manifest sebelum mengekstrak ke folder sementara. Berkas hasil ekstrak diverifikasi sebelum instance diperbarui. Folder save pemain tetap berada di direktori yang sama.
+Launcher menyarankan modpack Minimal untuk komputer dengan RAM 8 GB atau kurang; High End tidak pernah disarankan otomatis. Pilihannya bisa diganti di **Pengaturan**. Pilih **Masuk Microsoft** atau isi nama offline, klik **UNDUH**, lalu **MAIN**. Tombolnya **UNDUH** selama versi yang dipilih belum terpasang, dan **BERHENTI** selama Minecraft berjalan. **BERHENTI** menutup Minecraft seperti tombol X, lalu mematikannya bila belum tertutup setelah 20 detik. ZokuAccount tidak diperlukan. Setiap berkas dicocokkan ukuran dan SHA-256-nya dengan manifest sebelum dipasang. Folder save pemain tetap berada di direktori yang sama.
 
 ### Log dan crash
 

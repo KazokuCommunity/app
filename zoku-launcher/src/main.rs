@@ -10,6 +10,7 @@ mod modrinth;
 mod pack;
 mod prefs;
 mod profiles;
+mod remote;
 mod setup;
 mod ui;
 mod update;
