@@ -5,7 +5,7 @@ on:
     tags: ['server-v*']
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: server-installer-${{ github.ref }}
@@ -15,7 +15,14 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       SERVER_TAG: ${{ github.ref_name }}
+      RELEASE_REPO: KazokuCommunity/get
     steps:
+      - name: Periksa akses repo rilis
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          test -n "$GH_TOKEN" || { echo "::error::Secret RELEASE_TOKEN belum diisi."; exit 1; }
+          gh repo view "$RELEASE_REPO" --json name >/dev/null
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -63,20 +70,21 @@ jobs:
         run: |
           set -eu
           docker run --rm -e SERVER_TAG -v "$PWD/out:/assets:ro" -v "$PWD/ops/lab:/lab:ro" alpine:3.22 sh /lab/installer-test.sh
-      - name: Terbitkan aset installer server
+      - name: Terbitkan ke repo rilis
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -eu
           assets=(out/install.sh out/update.sh out/uninstall.sh out/zoku-server-linux-amd64.tar.gz out/zoku-server-linux-amd64.tar.gz.sha256)
-          if gh release view "$SERVER_TAG" >/dev/null 2>&1; then
-            [[ "$(gh release view "$SERVER_TAG" --json isDraft --jq .isDraft)" == true ]]
-            gh release upload "$SERVER_TAG" "${assets[@]}" --clobber
+          if gh release view "$SERVER_TAG" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
+            [[ "$(gh release view "$SERVER_TAG" --repo "$RELEASE_REPO" --json isDraft --jq .isDraft)" == true ]]
+            gh release upload "$SERVER_TAG" --repo "$RELEASE_REPO" "${assets[@]}" --clobber
           else
-            gh release create "$SERVER_TAG" --verify-tag --draft \
+            gh release create "$SERVER_TAG" --repo "$RELEASE_REPO" --draft \
               --title "Installer Server Zoku $SERVER_TAG" \
-              --notes "Paket Linux AMD64 untuk ZokuWebsite, ZokuPanel, dan ZokuService. Gunakan install.sh untuk konfigurasi interaktif." \
+              --notes "Paket Linux AMD64 untuk ZokuWebsite, ZokuPanel, dan ZokuService. Pasang dengan: curl -fsSL https://get.zokuy.net/install.sh | bash" \
               "${assets[@]}"
           fi
-          gh release edit "$SERVER_TAG" --draft=false --latest=false
+          # get.zokuy.net mengambil rilis yang bertanda latest.
+          gh release edit "$SERVER_TAG" --repo "$RELEASE_REPO" --draft=false --latest

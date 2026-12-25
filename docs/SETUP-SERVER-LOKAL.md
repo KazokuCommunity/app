@@ -1,6 +1,6 @@
 # Pasang Zoku di server
 
-Panduan ini memakai [installer server dari GitHub Releases](https://github.com/KazokuCommunity/app/releases) untuk Linux AMD64. Satu perintah memasang website, panel, API, worker, PostgreSQL, dan HTTPS (Caddy) di Docker pada satu server.
+Panduan ini memakai [installer server](https://github.com/KazokuCommunity/get/releases) untuk Linux AMD64. Satu perintah memasang website, panel, API, worker, PostgreSQL, dan HTTPS (Caddy) di Docker pada satu server.
 
 ## Yang perlu disiapkan
 
@@ -20,7 +20,7 @@ apk add bash curl
 Lalu jalankan installer:
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.3/install.sh | bash
+curl -fsSL https://get.zokuy.net/install.sh | bash
 ~~~
 
 Installer menampilkan layar bertahap. Pilih dengan panah lalu Enter; tidak ada yang diubah sebelum Anda menyetujui ringkasannya.
@@ -42,14 +42,14 @@ Di Alpine yang belum punya Docker, installer menawarkan memasangnya lewat `apk`.
 Untuk menyimpan konfigurasi tanpa menyalakan apa pun:
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.3/install.sh | bash -s -- --configure-only
+curl -fsSL https://get.zokuy.net/install.sh | bash -s -- --configure-only
 ~~~
 
 Menjalankan **bash install.sh** lagi dari folder paket membuka menu: zokuManage, admin, nyalakan ulang, dan copot pemasangan. Bila server masih menyimpan pemasangan versi lain, installer menawarkan memperbarui atau menghapusnya dulu.
 
 | Lokasi | Isi |
 |---|---|
-| `/opt/zoku/server-v0.3.3` | paket (akun biasa: `~/.local/share/zoku-server/`) |
+| `/opt/zoku/server-vX.Y.Z` | paket (akun biasa: `~/.local/share/zoku-server/`) |
 | `~/.config/zoku-install` | konfigurasi, kata sandi, dan folder **storage** (modpack dan installer launcher) |
 | volume Docker `zoku-install_database` | database PostgreSQL bawaan |
 
@@ -164,7 +164,7 @@ Jangan menjalankan `zoku-compose down -v`: opsi **-v** menghapus database.
 Jalankan update dari akun Linux yang memasang Zoku. Gunakan **ZOKU_INSTALL_CONFIG_DIR** yang sama jika saat instalasi memakai lokasi khusus.
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.3/update.sh | bash
+curl -fsSL https://get.zokuy.net/update.sh | bash
 ~~~
 
 Update memeriksa SHA-256 paket, memakai kembali **compose.env**, Caddyfile, database, dan direktori penyimpanan. Setelah API siap dan container berjalan stabil, updater menghapus direktori versi paket sebelumnya. Konfigurasi Cloudflare Tunnel yang sudah ada tetap dipakai. Siapkan cadangan database sebelum update yang membawa migrasi baru. Jika container baru gagal, updater mencoba menjalankan kembali paket lama. Migrasi database yang sempat berjalan tetap berlaku.
@@ -172,13 +172,13 @@ Update memeriksa SHA-256 paket, memakai kembali **compose.env**, Caddyfile, data
 Email bisa diganti di **zokuManage**, halaman **Konfigurasi**. Tanpa layar, tambahkan **--smtp** untuk mengaktifkan verifikasi email dan reset kata sandi. Updater membaca nama file **API_ENV** dari **compose.env**, menyembunyikan App Password saat diketik, dan membuat ulang API. Jika API gagal memuat konfigurasi, updater memulihkan file sebelumnya.
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.3/update.sh | bash -s -- --smtp
+curl -fsSL https://get.zokuy.net/update.sh | bash -s -- --smtp
 ~~~
 
 Untuk mencopot Zoku:
 
 ~~~sh
-curl -fsSL https://github.com/KazokuCommunity/app/releases/download/server-v0.3.3/uninstall.sh | bash
+curl -fsSL https://get.zokuy.net/uninstall.sh | bash
 ~~~
 
 | Pilihan | Yang terjadi |

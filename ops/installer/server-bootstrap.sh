@@ -6,7 +6,8 @@ tag='@@TAG@@'
 checksum='@@SHA256@@'
 mode='@@MODE@@'
 asset='zoku-server-linux-amd64.tar.gz'
-url="https://github.com/KazokuCommunity/app/releases/download/$tag/$asset"
+# Repo rilis hanya berisi hasil build; get.zokuy.net mengarah ke rilis terbarunya.
+url="https://github.com/KazokuCommunity/get/releases/download/$tag/$asset"
 
 die() { printf 'Zoku: %s\n' "$*" >&2; exit 1; }
 
@@ -26,7 +27,7 @@ main() {
   (( $# <= 1 )) || die 'Gunakan maksimal satu opsi.'
   [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Paket ini memerlukan Linux AMD64.'
   [[ $tag =~ ^server-v[0-9]+\.[0-9]+\.[0-9]+$ && $checksum =~ ^[0-9a-f]{64}$ ]] ||
-    die 'Gunakan install.sh yang tersedia pada GitHub Releases.'
+    die 'Gunakan install.sh dari https://get.zokuy.net/install.sh.'
   if [[ $mode == update ]]; then
     [[ ${1:-} == '' || $1 == --smtp ]] || die 'Opsi update yang tersedia: --smtp, --help.'
     local config=${ZOKU_INSTALL_CONFIG_DIR:-"${XDG_CONFIG_HOME:-"$HOME/.config"}/zoku-install"}
@@ -56,7 +57,7 @@ main() {
   else
     tmp=$(mktemp -d "$base/.unduhan-XXXXXXXX")
     trap 'rm -r -- "$tmp"' EXIT
-    printf 'Mengunduh paket Zoku dari GitHub Releases…\n'
+    printf 'Mengunduh paket Zoku %s…\n' "$tag"
     if command -v curl >/dev/null; then
       curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 -o "$tmp/$asset" "$url"
     elif command -v wget >/dev/null; then

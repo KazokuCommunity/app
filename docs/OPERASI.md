@@ -13,6 +13,25 @@ Konfigurasi ini untuk staging Linux terisolasi. Produksi tetap tertutup. Semua p
 3. Terbitkan lewat [panel](F4.md). Feed /updates/{target}/x86_64/{version} menggunakan target linux atau windows. Respons 204 berarti tidak ada versi lebih tinggi. Launcher memeriksa target, versi, ukuran dan SHA-256 lalu menyimpan file baru di Unduhan. File tidak dieksekusi otomatis.
 4. Tutup launcher. Linux memakai `sh install.sh` setelah ekstraksi paket yang checksum-nya cocok. Jalankan `sh install.sh --rollback` untuk mengembalikan tautan di ~/.local/bin. Di Windows jalankan EXE yang checksum-nya sudah cocok. Untuk pemulihan jalankan kembali installer tepercaya versi sebelumnya. Simpan kedua versi beserta bukti hash. Jangan hapus direktori profil pemain.
 
+## Rilis installer server
+
+Kode ada di repo `app` (private). Hasil build diterbitkan ke repo publik [KazokuCommunity/get](https://github.com/KazokuCommunity/get/releases), yang hanya berisi paket dan skrip installer.
+
+1. Push tag `server-vX.Y.Z` di repo `app`. Workflow **Installer server Zoku** membangun, menguji, lalu menerbitkannya ke repo `get` sebagai rilis terbaru.
+2. `https://get.zokuy.net/install.sh`, `update.sh`, dan `uninstall.sh` langsung mengarah ke rilis itu. Untuk versi tertentu, pakai `https://github.com/KazokuCommunity/get/releases/download/server-vX.Y.Z/install.sh`.
+
+Yang harus ada:
+
+| Tempat | Isi |
+|---|---|
+| Secret Actions `RELEASE_TOKEN` di repo `app` | fine-grained token milik organisasi, hanya untuk repo `get`, izin **Contents: Read and write**. Perbarui sebelum kedaluwarsa |
+| DNS Cloudflare `get` | A `192.0.2.1`, Proxied. Alamat ini hanya pengisi; permintaannya tidak pernah sampai ke sana |
+| Redirect Rule Cloudflare | hostname `get.zokuy.net`, tipe Dynamic, status 302, ekspresi di bawah |
+
+~~~text
+concat("https://github.com/KazokuCommunity/get/releases/latest/download", http.request.uri.path)
+~~~
+
 ## F5.2 — Matriks keputusan
 
 Gunakan [skenario asli T01–T18](https://github.com/KazokuCommunity/Devlopment/blob/dbda0890f0d303ec4aa665010bfe178c55561793/Project/planning/10-PENGUJIAN.md) dengan keputusan identitas [PLAN](PLAN.md). Untuk setiap ID simpan commit, OS, versi server dan paket, waktu UTC, pelaksana, hasil, bukti tanpa rahasia dan tindakan koreksi. Belum ada kelulusan kandidat F4–F7.

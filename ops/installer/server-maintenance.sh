@@ -18,7 +18,7 @@ EOF
 mode=uninstall choice='' confirm=1
 if [[ ${1:-} == update ]]; then
   mode=update
-  [[ $# == 2 || ( $# == 3 && $3 == --smtp ) ]] || die 'Gunakan update.sh dari aset GitHub Release.'
+  [[ $# == 2 || ( $# == 3 && $3 == --smtp ) ]] || die 'Gunakan update.sh dari https://get.zokuy.net/update.sh.'
 else
   for option in "$@"; do
     case "$option" in
