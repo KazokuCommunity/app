@@ -1,69 +1,130 @@
-# Kazoku
+<div align="center">
 
-[Rencana dan keputusan terbaru](docs/RENCANA.md)
+<img src="docs/gambar/logo.png" width="128" alt="Logo Zoku">
 
-## Alur utama
+# Zoku
 
-1. Admin masuk **ZokuPanel**, buka **Modpack**, lalu unggah ZIP Minimal atau Regular. Setelah lolos pemeriksaan, versi langsung aktif. Pemain, rilis launcher, dan server juga diatur di sana.
-2. Pemain membuka **ZokuWebsite** tanpa login, lalu mengunduh installer ZokuLauncher (bisa memilih folder) atau ZIP modpack.
-3. Pemain membuka **ZokuLauncher**, masuk dengan Microsoft atau mengisi nama offline, klik **Unduh Instance**, lalu **Main Sekarang**.
+Website, panel, launcher, dan layanan untuk server Minecraft **Kazoku Survival SMP**
 
-4. Saat pertama masuk server, pemain membuat password untuk menjaga namanya. Lihat [zokuLoginSystem](docs/ZOKU-LOGIN-SYSTEM.md).
+[![Rilis server](https://img.shields.io/github/v/release/KazokuCommunity/get?label=server&color=ff7a00)](https://github.com/KazokuCommunity/get/releases/latest)
+![Minecraft 1.21.1](https://img.shields.io/badge/Minecraft-1.21.1-2b2329)
+![NeoForge 21.1.268](https://img.shields.io/badge/NeoForge-21.1.268-2b2329)
+![Java 21](https://img.shields.io/badge/Java-21-2b2329)
 
-Lihat [format ZIP dan cara menyiapkan alur](docs/ALUR-UTAMA.md).
+[Website](https://zokuy.net) • [Pasang di server](#pasang-di-server) • [Pengembangan](#pengembangan) • [Merilis](#merilis) • [Dokumen](#dokumen)
+
+<img src="docs/gambar/launcher.jpg" width="820" alt="Halaman utama ZokuLauncher">
+
+</div>
+
+## Isi proyek
+
+| Bagian | Folder | Dibuat dengan | Kegunaan |
+|---|---|---|---|
+| **ZokuLauncher** | [zoku-launcher](zoku-launcher) | Rust, GPUI | Memasang Java, Minecraft, NeoForge, dan modpack, lalu menjalankan game |
+| **ZokuWebsite** | [kazoku-website](kazoku-website) | TypeScript, Vite | Halaman publik untuk mengunduh launcher dan modpack |
+| **ZokuPanel** | [zoku-panel](zoku-panel) | Svelte 5, Vite | Tempat admin mengelola modpack, pemain, rilis launcher, dan server |
+| **ZokuService** | [zoku-service](zoku-service) | Go, PostgreSQL | API, worker, dan migrasi database |
+| **zokuManage** | [zoku-service/cmd/zokumanage](zoku-service/cmd/zokumanage) | Go, Bubble Tea | Pengelola server di terminal |
+| **zokuLoginSystem** | [zoku-service/integrations/neoforge](zoku-service/integrations/neoforge) | Java, NeoForge | Mod yang menjaga nama pemain dengan password |
+
+Folder lain: [contracts](contracts) berisi OpenAPI dan skema, [ops](ops) berisi installer dan skrip, [docs](docs) berisi panduan.
+
+## Cara kerjanya
+
+```mermaid
+flowchart LR
+    pemain([Pemain]) --> web[ZokuWebsite]
+    pemain --> launcher[ZokuLauncher]
+    admin([Admin]) --> panel[ZokuPanel]
+    web --> api[ZokuService]
+    launcher --> api
+    panel --> api
+    api --> db[(PostgreSQL)]
+    api --> berkas[(Modpack dan installer)]
+    launcher --> game[Server Minecraft]
+    game -- zokuLoginSystem --> api
+```
+
+1. Admin mengunggah ZIP modpack **Minimal** atau **Regular** di ZokuPanel. Versi yang lolos pemeriksaan langsung aktif.
+2. Pemain mengunduh ZokuLauncher dari website, tanpa perlu login.
+3. Launcher memasang semua yang diperlukan. Pemain masuk dengan nama offline atau akun Microsoft, lalu main.
+4. Saat pertama masuk server, pemain membuat password untuk menjaga namanya.
+
+Format ZIP dan langkah lengkapnya ada di [alur utama](docs/ALUR-UTAMA.md).
 
 ## Pasang di server
 
-Untuk server Linux AMD64 (dicoba di Alpine). Satu installer memasang website, panel, API, worker, PostgreSQL, dan HTTPS di Docker.
+Untuk server Linux x86_64 dengan akses root:
 
-Siapkan tiga domain yang mengarah ke server (misalnya `example.net`, `panel.example.net`, `api.example.net`), port 80 dan 443 yang terbuka (atau Cloudflare Tunnel), serta App Password Gmail untuk email pendaftaran. Lalu jalankan sebagai root:
-
-~~~sh
-apk add bash curl
-~~~
-
-~~~sh
+```sh
 curl -fsSL https://get.zokuy.net/install.sh | bash
-~~~
+```
 
-Installer menampilkan layar bertahap: pemeriksaan server, domain, username dan nama database PostgreSQL, email, lalu ringkasan sebelum memasang. Setelah selesai, menunya membantu membuat admin pertama. Ketik `zokuManage` di server untuk melihat layanan, log, port, sumber daya, dan database, mengelola admin, mengubah konfigurasi, atau membuka database ke HeidiSQL di jaringan rumah. Ikuti [panduan server](docs/SETUP-SERVER-LOKAL.md) untuk cadangan, update, uninstall, dan penerbitan launcher.
-
-## Mulai di Windows
-
-Baca [panduan migrasi dan instalasi Windows](docs/WINDOWS.md) sebelum menghapus Linux. Panduan mencakup data yang perlu disalin terpisah, alat tiap komponen, build dan pemecahan masalah. Buka Windows PowerShell 5.1 x64 atau PowerShell 7.3+ dari akar proyek. Lihat [status Windows](docs/STATUS-WINDOWS.md) dan [ringkasan serah terima](docs/RINGKASAN-KAZOKU.md).
-
-~~~powershell
-.\ops\windows.ps1 doctor
-.\ops\windows.ps1 launcher-local
-~~~
-
-## Peta proyek
-
-| Folder | Isi |
+| Keperluan | Perintah |
 |---|---|
-| kazoku-website | Website publik dengan TypeScript dan Vite |
-| zoku-panel | Panel staf Svelte |
-| zoku-launcher | Aplikasi desktop GPUI dan Rust |
-| zoku-service | API, worker, CLI, migrasi Go dan mod Java di integrations/neoforge |
-| contracts | OpenAPI, skema dan contoh data |
-| ops | Skrip pengembangan, lab, installer dan staging |
-| docs | Rencana, status implementasi dan panduan operasi |
-| docs/design/launcher-reference | Acuan visual ZokuLauncher, termasuk sistem desain, contoh HTML, dan ilustrasi |
+| Kelola server | `zokuManage` |
+| Perbarui, data tetap | `curl -fsSL https://get.zokuy.net/update.sh \| bash` |
+| Copot | `curl -fsSL https://get.zokuy.net/uninstall.sh \| bash` |
 
-Aset yang dipakai saat build launcher ada di `zoku-launcher/assets`. Hasil build dan alat lokal berada di `ops/build`, dengan executable Go di `bin`, alat portabel di `tools`, serta data dan log pengujian di `qa`.
+Persiapan domain, Cloudflare Tunnel, email, HeidiSQL, dan cadangan dijelaskan di [panduan server](docs/SETUP-SERVER-LOKAL.md).
 
-## Pengembangan lokal
+## Pengembangan
 
-ZokuAccount memakai PostgreSQL dan autentikasi dari ZokuService. Gunakan [panduan ZokuAccount](docs/ZOKUACCOUNT.md) untuk migrasi, pendaftaran, login perangkat, penyiapan staf, dan konfigurasi SMTP.
+Yang diperlukan: Bun, Go, Rust 1.93.1, dan JDK 21. Di Windows, periksa semuanya dengan:
 
-Di Linux, jalankan `sh ops/local.sh launcher-local` setelah [persiapan F3](docs/F3.md) untuk mencoba profil tanpa akun. Lihat [daftar pekerjaan tersisa](docs/BELUM-TERSEDIA.md) sebelum merilis.
+```powershell
+.\ops\windows.ps1 doctor
+```
 
-Mulai dari [panduan F1](docs/F1.md) untuk menjalankan website, API, worker dan latihan rilis lokal.
+| Bagian | Jalankan atau bangun |
+|---|---|
+| Website | `bun run dev` |
+| Panel | `bun run panel` |
+| Launcher, tanpa server | `.\ops\windows.ps1 launcher-local` |
+| Layanan Go | `.\ops\windows.ps1 service` |
+| Mod NeoForge | `.\ops\windows.ps1 mod` |
 
-- [Rencana implementasi](docs/PLAN.md)
-- [Hasil dan prasyarat F0](docs/F0.md)
-- [ZokuAccount dan ZokuPanel F2](docs/F2.md)
-- [ZokuLauncher dan modpack F3](docs/F3.md)
-- [Profil kustom, Support, changelog dan operasi F4](docs/F4.md)
-- [Installer, staging dan pemulihan F5–F7](docs/OPERASI.md)
-- [Kontrak HTTP](contracts/openapi.yaml)
+Menjalankan tes:
+
+```powershell
+go -C zoku-service test ./...
+cargo +1.93.1-x86_64-pc-windows-msvc test --locked --manifest-path zoku-launcher/Cargo.toml
+```
+
+Persiapan lengkapnya ada di [panduan Windows](docs/WINDOWS.md). Di Linux, ikuti [F1](docs/F1.md) untuk layanan dan [F3](docs/F3.md) untuk launcher.
+
+## Merilis
+
+**Server.** Push tag `server-vX.Y.Z`. GitHub Actions membangun dan menguji paketnya, lalu menerbitkannya ke repo publik [KazokuCommunity/get](https://github.com/KazokuCommunity/get). Lihat [rilis installer server](docs/OPERASI.md#rilis-installer-server).
+
+**Launcher.** [Bangun installer Windows](docs/SETUP-SERVER-LOKAL.md#8-build-installer-windows-untuk-server-ini), lalu unggah dan terbitkan di ZokuPanel, halaman **Rilis launcher**.
+
+## Yang belum selesai
+
+- Login Microsoft menunggu persetujuan API Minecraft dari Microsoft. Nama offline sudah bisa dipakai.
+- Launcher versi sekarang belum dibangun untuk Linux.
+- Profil mod kustom dan Support dimatikan sementara.
+
+## Dokumen
+
+| Topik | Baca |
+|---|---|
+| Keputusan terbaru dan status | [RENCANA](docs/RENCANA.md) |
+| Alur admin sampai pemain, format modpack | [ALUR-UTAMA](docs/ALUR-UTAMA.md) |
+| Memasang dan mengelola server | [SETUP-SERVER-LOKAL](docs/SETUP-SERVER-LOKAL.md) |
+| Password pemain dan mod login | [ZOKU-LOGIN-SYSTEM](docs/ZOKU-LOGIN-SYSTEM.md) |
+| Akun admin, email, dan autentikator | [ZOKUACCOUNT](docs/ZOKUACCOUNT.md) |
+| Rilis, staging, dan pemulihan | [OPERASI](docs/OPERASI.md) |
+| Kontrak HTTP | [openapi.yaml](contracts/openapi.yaml) |
+
+<details>
+<summary><b>Catatan pengembangan lama</b></summary>
+
+<br>
+
+Dokumen ini ditulis selama pengerjaan. Kalau isinya berbeda, ikuti [RENCANA](docs/RENCANA.md).
+
+[PLAN](docs/PLAN.md) • [F0](docs/F0.md) • [F1](docs/F1.md) • [F2](docs/F2.md) • [F3](docs/F3.md) • [F4](docs/F4.md) • [BELUM-TERSEDIA](docs/BELUM-TERSEDIA.md) • [STATUS-WINDOWS](docs/STATUS-WINDOWS.md) • [RINGKASAN-KAZOKU](docs/RINGKASAN-KAZOKU.md) • [Acuan visual launcher](docs/design/launcher-reference)
+
+</details>
