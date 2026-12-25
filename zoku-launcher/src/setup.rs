@@ -472,7 +472,7 @@ fn external_home() -> Option<PathBuf> {
 pub fn home() -> Result<PathBuf> {
     match external_home() {
         Some(path) => Ok(path),
-        None => Ok(dirs::data_local_dir()
+        None => Ok(crate::data_dir()
             .context("Folder data tidak ditemukan")?
             .join("Kazoku/minecraft")),
     }

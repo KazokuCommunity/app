@@ -61,7 +61,11 @@ impl Launcher {
     }
 
     /// Popup penjelasan saat Minecraft berhenti dengan galat.
-    pub(super) fn crash_popup(&self, crash: &crate::crash::Crash, cx: &mut Context<Self>) -> Div {
+    pub(super) fn crash_popup(
+        &self,
+        crash: &crate::crash::Crash,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut body = card()
             .w(px(620.))
             .max_h(px(520.))
@@ -117,21 +121,12 @@ impl Launcher {
                 cx,
             ));
         }
-        div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x000000b0))
-            .occlude()
-            .child(body.child(actions.child(button(
-                "crash-close",
-                "Tutup",
-                Action::CloseCrash,
-                cx,
-            ))))
+        let close = button("crash-close", "Tutup", Action::CloseCrash, cx);
+        self.modal(
+            "crash-popup",
+            Action::CloseCrash,
+            body.child(actions.child(close)),
+            cx,
+        )
     }
 }

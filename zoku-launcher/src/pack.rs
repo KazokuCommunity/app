@@ -403,6 +403,29 @@ pub fn install(
 ) -> Result<String> {
     install_profile(root, client, stop, progress, false, Variant::Regular)
 }
+/// Modpack yang bisa diunduh sekarang.
+#[derive(Debug, PartialEq)]
+pub struct Offer {
+    pub variant: Variant,
+    pub version: String,
+    pub size_bytes: u64,
+}
+pub fn offers(client: &Client) -> Result<Vec<Offer>> {
+    Ok(parse_offers(&client.api("public/modpacks", None)?))
+}
+fn parse_offers(list: &Value) -> Vec<Offer> {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            Some(Offer {
+                variant: serde_json::from_value(item["variant"].clone()).ok()?,
+                version: item["version"].as_str()?.into(),
+                size_bytes: item["size_bytes"].as_u64()?,
+            })
+        })
+        .collect()
+}
 /// Rilis aktif untuk varian pilihan pemain, beserta varian yang benar-benar dipakai.
 pub fn active_release(client: &Client, wanted: Variant) -> Result<(Value, Variant)> {
     let list = client.api("public/modpacks", None)?;
@@ -617,6 +640,20 @@ mod tests {
             ["mods/a.jar"]
         );
         Ok(())
+    }
+    #[test]
+    fn modpack_yang_terbit_dibaca() {
+        let list = json!([
+            {"variant": "minimal", "version": "0.0.3", "size_bytes": 23703581, "minecraft": "1.21.1"},
+            {"variant": "raksasa", "version": "1.0.0", "size_bytes": 1},
+        ]);
+        let expected = Offer {
+            variant: Variant::Minimal,
+            version: "0.0.3".into(),
+            size_bytes: 23703581,
+        };
+        assert_eq!(parse_offers(&list), [expected]);
+        assert!(parse_offers(&Value::Null).is_empty());
     }
     #[test]
     fn paths_and_corruption() -> Result<()> {

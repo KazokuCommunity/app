@@ -61,6 +61,11 @@ enum Action {
     PasteArgs,
     ClearArgs,
     Discord,
+    Saweria,
+    /// Varian dari popup unduhan pertama.
+    Pick(prefs::Variant),
+    CloseChooser,
+    CloseAccount,
     /// Sedang memasang mod dari Modrinth.
     AddMod,
     ModsTab(bool),
@@ -149,12 +154,20 @@ struct Launcher {
     offer_disable: bool,
     /// Penjelasan crash yang sedang ditampilkan sebagai popup.
     crash: Option<crash::Crash>,
+    /// Popup pilihan modpack sebelum unduhan pertama.
+    choosing: bool,
+    /// Pilihan sudah dibuat di sesi ini, jadi melanjutkan unduhan tidak bertanya lagi.
+    picked: bool,
+    /// Modpack yang sudah terbit; `None` selama belum diketahui.
+    offers: Option<Vec<pack::Offer>>,
     log: Vec<String>,
     log_name: String,
     log_scroll: gpui::ScrollHandle,
 }
 // Support (login ZokuAccount dan profil kustom) ditunda, lihat docs/RENCANA.md.
 const SUPPORT: bool = false;
+
+const SAWERIA: &str = "https://saweria.co/zhartf";
 
 fn guest() -> Option<Session> {
     Some(Session::Player(Client::public()))
@@ -191,7 +204,7 @@ fn run(
         _ => {}
     }
     let session = session.context("Silakan masuk")?;
-    let base = dirs::data_local_dir()
+    let base = data_dir()
         .context("Folder data tidak ditemukan")?
         .join("Kazoku");
     let custom = selected != 0;
@@ -384,13 +397,30 @@ impl Launcher {
                         "Tautan Discord belum tersedia. Coba lagi setelah server bisa dihubungi."
                             .into();
                 }
-                if let Some(link) = &self.discord {
-                    if open::that_detached(link).is_err() {
-                        self.message = format!("Buka {link} di browser");
-                        cx.notify();
-                    }
+                if let Some(link) = self.discord.clone() {
+                    self.open_link(&link, cx);
                 }
                 return;
+            }
+            Action::Saweria => return self.open_link(SAWERIA, cx),
+            Action::CloseChooser => {
+                self.choosing = false;
+                cx.notify();
+                return;
+            }
+            Action::CloseAccount => {
+                self.editing = false;
+                if self.busy.is_none() {
+                    self.message.clear();
+                }
+                cx.notify();
+                return;
+            }
+            Action::Pick(variant) => {
+                self.choosing = false;
+                self.picked = true;
+                self.act(Action::Variant(variant), cx);
+                return self.act(Action::Install, cx);
             }
             _ => {}
         }
@@ -415,6 +445,17 @@ impl Launcher {
             || self.session.is_none()
                 && !matches!(action, Action::Login | Action::Upgrade | Action::Ram(_))
         {
+            return;
+        }
+        if action == Action::Install
+            && self.installed.is_none()
+            && !self.picked
+            && matches!(self.session, Some(Session::Account(_) | Session::Player(_)))
+        {
+            self.choosing = true;
+            self.editing = false;
+            self.load_offers(cx);
+            cx.notify();
             return;
         }
         match action {
@@ -626,11 +667,19 @@ impl Launcher {
         .detach();
     }
 }
+/// Folder data milik pemain. Build debug bisa memakai folder uji.
+fn data_dir() -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(path) = std::env::var_os("ZOKU_DATA_DIR") {
+        return Some(path.into());
+    }
+    dirs::data_local_dir()
+}
 const VERSION_FILE: &str = "versi-modpack";
 
 /// Folder profil resmi tempat modpack dipasang.
 fn official_root() -> Option<PathBuf> {
-    Some(dirs::data_local_dir()?.join("Kazoku/original"))
+    Some(data_dir()?.join("Kazoku/original"))
 }
 
 fn installed_version() -> Option<String> {
@@ -639,6 +688,26 @@ fn installed_version() -> Option<String> {
 }
 
 impl Launcher {
+    fn open_link(&mut self, link: &str, cx: &mut Context<Self>) {
+        if open::that_detached(link).is_err() {
+            self.message = format!("Buka {link} di browser");
+            cx.notify();
+        }
+    }
+    /// Versi dan ukuran untuk popup. Bila gagal dimuat, kedua pilihan tetap terbuka.
+    fn load_offers(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let offers = cx
+                .background_executor()
+                .spawn(async { pack::offers(&Client::public()) })
+                .await;
+            let _ = this.update(cx, |ui, cx| {
+                ui.offers = offers.ok();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
     fn load_log(&mut self) {
         let path = official_root().and_then(|root| crash::newest_log(&root.join("game")));
         self.log = path
@@ -898,8 +967,7 @@ fn main() {
                     cx.new(|cx| {
                         let focus = cx.focus_handle();
                         focus.focus(window);
-                        let prefs_path =
-                            dirs::data_local_dir().map(|base| base.join("Kazoku/launcher.json"));
+                        let prefs_path = data_dir().map(|base| base.join("Kazoku/launcher.json"));
                         let saved = prefs_path.as_deref().map(prefs::load).unwrap_or_default();
                         let memory = prefs::total_memory();
                         let ram_max = prefs::ram_max(memory);
@@ -945,6 +1013,9 @@ fn main() {
                             icons: Default::default(),
                             offer_disable: false,
                             crash: None,
+                            choosing: false,
+                            picked: false,
+                            offers: None,
                             log: Vec::new(),
                             log_name: String::new(),
                             log_scroll: Default::default(),

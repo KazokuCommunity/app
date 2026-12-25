@@ -257,7 +257,7 @@ $iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
 if (!(Test-Path -LiteralPath $iscc)) {
     $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 }
-& $iscc '/DVersion=0.0.4' 'ops/installer/windows.iss'
+& $iscc '/DVersion=0.1.0' 'ops/installer/windows.iss'
 if ($LASTEXITCODE -ne 0) { throw 'Build installer gagal' }
 
 Get-FileHash -Algorithm SHA256 'out/ZokuLauncher-windows-x86_64.exe'

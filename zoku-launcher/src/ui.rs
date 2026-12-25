@@ -36,6 +36,9 @@ impl AssetSource for Assets {
             "discord" => {
                 "M8 5Q5 5.5 4 6.5Q2 11 2 17Q4 19 7 19.5L8.5 17Q12 18 15.5 17L17 19.5Q20 19 22 17Q22 11 20 6.5Q19 5.5 16 5L15 6.8Q12 6.3 9 6.8Z M8.8 11V13 M15.2 11V13"
             }
+            "heart" => {
+                "M20.8 4.6A5.5 5.5 0 0 0 13 4.6L12 5.7L11 4.6A5.5 5.5 0 0 0 3.2 12.4L12 21.2L20.8 12.4A5.5 5.5 0 0 0 20.8 4.6Z"
+            }
             "plus" => "M12 4V20M4 12H20",
             "switch" => "M3 7H20L16 3 M21 17H4L8 21",
             "check" => "M4 12L10 18L20 6",
@@ -54,8 +57,19 @@ const TEXT: u32 = 0xfef4f8;
 const DIM: u32 = 0xbcb2b8;
 const ORANGE: u32 = 0xff7a00;
 const AMBER: u32 = 0xffa726;
+const TITLEBAR: f32 = 32.;
 const PAGE_MS: u64 = 200;
 const HOVER_MS: u64 = 150;
+const VARIANTS: [(prefs::Variant, &str); 2] = [
+    (
+        prefs::Variant::Minimal,
+        "Hanya mod yang diperlukan. Lebih ringan untuk PC dengan RAM kecil.",
+    ),
+    (
+        prefs::Variant::Regular,
+        "Lengkap dengan mod opsional untuk tampilan dan kenyamanan.",
+    ),
+];
 #[derive(Clone, Copy, PartialEq)]
 pub enum Page {
     Home,
@@ -166,6 +180,7 @@ impl Launcher {
             .id(id)
             .relative()
             .size(px(48.))
+            .occlude()
             .flex()
             .items_center()
             .justify_center()
@@ -185,7 +200,7 @@ impl Launcher {
             // Tanpa ini lapisan dasar (pemantau fokus) menganggap klik sudah
             // ditangani, sehingga Windows tidak pernah memulai geser jendela.
             .occlude()
-            .h(px(32.))
+            .h(px(TITLEBAR))
             .flex_shrink_0()
             .justify_between()
             .child(
@@ -241,6 +256,7 @@ impl Launcher {
             .top(px(12.))
             .right(px(24.))
             .id("account")
+            .occlude()
             .gap_3()
             .cursor_pointer()
             .on_hover(cx.listener(|ui, on: &bool, _, cx| {
@@ -283,6 +299,7 @@ impl Launcher {
             .child(self.nav_button("nav-mods", "cube", Action::Page(Page::Mods), cx))
             .child(self.nav_button("nav-log", "log", Action::Page(Page::Log), cx))
             .child(self.nav_button("nav-discord", "discord", Action::Discord, cx))
+            .child(self.nav_button("nav-saweria", "heart", Action::Saweria, cx))
     }
     fn panel(&self, cx: &mut Context<Self>) -> AnyElement {
         let (over, title) = match self.page {
@@ -357,6 +374,137 @@ impl Launcher {
             )
             .into_any_element()
     }
+    /// Lapisan di belakang jendela yang terbuka; kliknya menutup jendela itu.
+    /// Bilah judul tidak ditutupi supaya launcher tetap bisa digeser.
+    fn shield(
+        &self,
+        id: &'static str,
+        close: Action,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<Div> {
+        div()
+            .id(id)
+            .absolute()
+            .top(px(TITLEBAR))
+            .bottom_0()
+            .left_0()
+            .right_0()
+            .occlude()
+            .on_click(cx.listener(move |ui, _, _, cx| ui.act(close, cx)))
+    }
+    /// Popup di tengah layar yang tertutup bila bagian luarnya diklik.
+    fn modal(
+        &self,
+        id: &'static str,
+        close: Action,
+        body: Div,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.shield(id, close, cx)
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgba(0x000000b0))
+            .child(body.occlude())
+            .with_animation(
+                id,
+                Animation::new(Duration::from_millis(PAGE_MS)).with_easing(ease_out_quint()),
+                |layer, t| layer.opacity(t),
+            )
+            .into_any_element()
+    }
+    /// Pilihan modpack sebelum unduhan pertama.
+    fn chooser(&self, cx: &mut Context<Self>) -> AnyElement {
+        let mut choices = div().flex().gap_3();
+        for (index, (variant, about)) in VARIANTS.into_iter().enumerate() {
+            let offer = self
+                .offers
+                .as_ref()
+                .map(|list| list.iter().find(|offer| offer.variant == variant));
+            let missing = matches!(offer, Some(None));
+            let detail = match offer {
+                Some(Some(offer)) => format!(
+                    "Versi {} · {} MB",
+                    offer.version,
+                    offer.size_bytes.div_ceil(1_000_000)
+                ),
+                _ => String::new(),
+            };
+            // Bila hanya satu yang terbit, itulah yang disorot.
+            let only = self.offers.as_ref().is_some_and(|list| list.len() == 1);
+            let suggested = !missing && (only || self.recommended == variant);
+            choices = choices.child(
+                col()
+                    .id(("pick", index))
+                    .flex_1()
+                    .min_w_0()
+                    .p_4()
+                    .rounded(px(12.))
+                    .border_1()
+                    .border_color(rgb(if suggested { ORANGE } else { LINE }))
+                    .when(suggested, |d| d.bg(rgb(0x2c201e)))
+                    .child(
+                        row()
+                            .justify_between()
+                            .child(strong(variant.title(), 18.))
+                            .when(suggested && !only, |d| {
+                                d.child(label("Disarankan", 12., AMBER))
+                            }),
+                    )
+                    .child(label(about, 13., DIM).flex_1())
+                    .child(label(detail, 12., DIM).h(px(18.)))
+                    .child(
+                        row()
+                            .h(px(37.))
+                            .justify_center()
+                            .rounded(px(9.))
+                            .bg(rgb(if suggested { 0xb85800 } else { 0x30292e }))
+                            .child(strong(
+                                if missing {
+                                    "Belum tersedia".into()
+                                } else {
+                                    format!("Unduh {}", variant.title())
+                                },
+                                14.,
+                            )),
+                    )
+                    .when(missing, |d| d.opacity(0.45))
+                    .when(!missing, |d| {
+                        d.cursor_pointer()
+                            .hover(|d| d.bg(rgb(0x352931)).border_color(rgb(AMBER)))
+                            .on_click(
+                                cx.listener(move |ui, _, _, cx| ui.act(Action::Pick(variant), cx)),
+                            )
+                    }),
+            );
+        }
+        let memory = self
+            .memory_gb
+            .map(|gb| format!("RAM komputer ini {gb} GB. "))
+            .unwrap_or_default();
+        let body = card()
+            .w(px(620.))
+            .p_5()
+            .gap_4()
+            .child(
+                col()
+                    .gap_1()
+                    .child(strong("Pilih versi modpack", 22.))
+                    .child(label(
+                        format!("{memory}Keduanya masuk ke server yang sama."),
+                        13.,
+                        DIM,
+                    )),
+            )
+            .child(choices)
+            .child(
+                row()
+                    .justify_between()
+                    .child(label("Bisa diganti nanti di Pengaturan.", 12., DIM))
+                    .child(button("chooser-close", "Batal", Action::CloseChooser, cx)),
+            );
+        self.modal("chooser", Action::CloseChooser, body, cx)
+    }
     fn account_box(&self, cx: &mut Context<Self>) -> AnyElement {
         let (name, kind) = self.identity_label();
         let mut content = col().gap_3().child(
@@ -418,7 +566,7 @@ impl Launcher {
             .with_animation(
                 "account-box",
                 Animation::new(Duration::from_millis(PAGE_MS)).with_easing(ease_out_quint()),
-                |content, t| content.opacity(t).top(px(64. + 12. * t)),
+                |content, t| content.opacity(t).top(px(TITLEBAR + 64. + 12. * t)),
             )
             .into_any_element()
     }
@@ -577,18 +725,7 @@ impl Launcher {
     }
     fn variant_card(&self, cx: &mut Context<Self>) -> Div {
         let mut choices = div().flex().gap_3();
-        for (index, variant, about) in [
-            (
-                0usize,
-                prefs::Variant::Minimal,
-                "Hanya mod yang diperlukan. Lebih ringan untuk PC dengan RAM kecil.",
-            ),
-            (
-                1,
-                prefs::Variant::Regular,
-                "Lengkap dengan mod opsional untuk tampilan dan kenyamanan.",
-            ),
-        ] {
+        for (index, (variant, about)) in VARIANTS.into_iter().enumerate() {
             let active = self.variant == variant;
             choices = choices.child(
                 col()
@@ -804,6 +941,7 @@ impl Launcher {
                 row().child(
                     row()
                         .id("disable-mods")
+                        .occlude()
                         .h(px(26.))
                         .px_3()
                         .rounded(px(8.))
@@ -816,25 +954,30 @@ impl Launcher {
                 ),
             );
         }
+        // Selebar isinya saja, supaya sisa bilah bawah tetap menutup panel.
         info = info.child(
-            row()
-                .id("server-status")
-                .cursor_pointer()
-                .child(label("SERVER", 12., DIM).font_weight(FontWeight::BOLD))
-                .child(div().size(px(8.)).rounded_full().bg(rgb(if online {
-                    0x22c55e
-                } else {
-                    AMBER
-                })))
-                .child(strong(self.status.clone(), 13.))
-                .when_some(self.players, |d, (online, max)| {
-                    d.child(strong(format!("{online}/{max}"), 13.))
-                        .child(label("pemain", 12., DIM))
-                })
-                .when_some(self.maintenance.clone(), |d, msg| {
-                    d.child(label(msg, 12., AMBER).min_w_0().truncate())
-                })
-                .on_click(cx.listener(|s, _, _, cx| s.act(Action::Status, cx))),
+            row().child(
+                row()
+                    .id("server-status")
+                    .occlude()
+                    .max_w_full()
+                    .cursor_pointer()
+                    .child(label("SERVER", 12., DIM).font_weight(FontWeight::BOLD))
+                    .child(div().size(px(8.)).rounded_full().bg(rgb(if online {
+                        0x22c55e
+                    } else {
+                        AMBER
+                    })))
+                    .child(strong(self.status.clone(), 13.))
+                    .when_some(self.players, |d, (online, max)| {
+                        d.child(strong(format!("{online}/{max}"), 13.))
+                            .child(label("pemain", 12., DIM))
+                    })
+                    .when_some(self.maintenance.clone(), |d, msg| {
+                        d.child(label(msg, 12., AMBER).min_w_0().truncate())
+                    })
+                    .on_click(cx.listener(|s, _, _, cx| s.act(Action::Status, cx))),
+            ),
         );
         col()
             .flex_shrink_0()
@@ -853,6 +996,7 @@ impl Launcher {
                     .child(
                         row()
                             .id("play")
+                            .occlude()
                             .relative()
                             .h(px(52.))
                             .px_5()
@@ -964,10 +1108,23 @@ impl Render for Launcher {
         if self.page != Page::Home {
             stage = stage.child(self.panel(cx));
         }
+        // Tombol di atas lapisan ini tetap bekerja selagi panel terbuka.
+        let behind_panel = (self.page != Page::Home)
+            .then(|| self.shield("panel-shield", Action::Page(Page::Home), cx));
+        let mut popups = Vec::new();
         if self.editing {
-            stage = stage.child(self.account_box(cx));
+            popups.push(
+                self.shield("account-shield", Action::CloseAccount, cx)
+                    .into_any_element(),
+            );
+            popups.push(self.account_box(cx));
         }
-        let popup = self.crash.as_ref().map(|found| self.crash_popup(found, cx));
+        if self.choosing {
+            popups.push(self.chooser(cx));
+        }
+        if let Some(found) = &self.crash {
+            popups.push(self.crash_popup(found, cx));
+        }
         div()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
@@ -975,6 +1132,8 @@ impl Render for Launcher {
                 let modifiers = e.keystroke.modifiers;
                 if this.crash.is_some() && key == "escape" {
                     this.act(Action::CloseCrash, cx)
+                } else if this.choosing && key == "escape" {
+                    this.act(Action::CloseChooser, cx)
                 } else if this.editing {
                     match key {
                         "v" if modifiers.secondary() && !modifiers.alt && !modifiers.shift => {
@@ -1076,6 +1235,7 @@ impl Render for Launcher {
             .child(div().absolute().top_0().left_0().size_full().bg(rgba(0x0b080d66)))
             .child(shade(180., 0x0b080dcc, 0x0b080d00).top_0().left_0().w_full().h(px(140.)))
             .child(shade(0., 0x0b080df5, 0x0b080d00).bottom_0().left_0().w_full().h(px(220.)))
+            .children(behind_panel)
             .child(
                 div()
                     .absolute()
@@ -1088,6 +1248,6 @@ impl Render for Launcher {
                     .child(stage)
                     .child(self.dock(cx)),
             )
-            .children(popup)
+            .children(popups)
     }
 }
