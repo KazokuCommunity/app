@@ -1,4 +1,5 @@
 //! Membaca log dan laporan crash, lalu menjelaskan penyebabnya dengan bahasa biasa.
+use crate::lang::{t, tr};
 use std::{
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
@@ -23,7 +24,11 @@ pub struct Crash {
 pub struct Crashed(pub Crash);
 impl std::fmt::Display for Crashed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Minecraft berhenti: {}", self.0.cause)
+        f.write_str(&tr!(
+            "Minecraft stopped: {}",
+            "Minecraft berhenti: {}",
+            self.0.cause
+        ))
     }
 }
 impl std::error::Error for Crashed {}
@@ -111,19 +116,32 @@ fn new_report(game: &Path, since: SystemTime) -> Option<PathBuf> {
 }
 
 /// Teks yang dicari, penyebab, dan saran. Urutannya dari yang paling pasti.
-const RULES: &[(&[&str], &str, &str)] = &[
+type Pair = (&'static str, &'static str);
+const RULES: &[(&[&str], Pair, Pair)] = &[
     (
         &[
             "Could not reserve enough space",
             "insufficient memory for the Java",
         ],
-        "Memori yang diminta lebih besar dari yang tersedia",
-        "Turunkan Memori game di Pengaturan profil atau tutup aplikasi lain, lalu coba lagi.",
+        (
+            "Minecraft asked for more memory than is available",
+            "Memori yang diminta lebih besar dari yang tersedia",
+        ),
+        (
+            "Lower Game memory in Profile settings or close other apps, then try again.",
+            "Turunkan Memori game di Pengaturan profil atau tutup aplikasi lain, lalu coba lagi.",
+        ),
     ),
     (
         &["OutOfMemoryError"],
-        "Memori untuk Minecraft habis",
-        "Naikkan Memori game di Pengaturan profil, misalnya ke 4–6 GB, dan tutup aplikasi lain.",
+        (
+            "Minecraft ran out of memory",
+            "Memori untuk Minecraft habis",
+        ),
+        (
+            "Raise Game memory in Profile settings, for example to 4–6 GB, and close other apps.",
+            "Naikkan Memori game di Pengaturan profil, misalnya ke 4–6 GB, dan tutup aplikasi lain.",
+        ),
     ),
     (
         &[
@@ -131,8 +149,14 @@ const RULES: &[(&[&str], &str, &str)] = &[
             "Unrecognized option",
             "Could not create the Java Virtual Machine",
         ],
-        "Argumen Java tidak dikenali",
-        "Kosongkan atau perbaiki Argumen Java di Pengaturan profil.",
+        (
+            "Java didn't recognize an argument",
+            "Argumen Java tidak dikenali",
+        ),
+        (
+            "Clear or fix the Java arguments in Profile settings.",
+            "Kosongkan atau perbaiki Argumen Java di Pengaturan profil.",
+        ),
     ),
     (
         &[
@@ -140,8 +164,14 @@ const RULES: &[(&[&str], &str, &str)] = &[
             "MissingModsException",
             "is not installed",
         ],
-        "Ada mod yang membutuhkan mod lain yang belum ada atau versinya tidak cocok",
-        "Pasang mod yang disebut di bawah lewat Pustaka, atau matikan mod yang memintanya.",
+        (
+            "A mod needs another mod that is missing or has the wrong version",
+            "Ada mod yang membutuhkan mod lain yang belum ada atau versinya tidak cocok",
+        ),
+        (
+            "Install the mod named below from the Library, or turn off the mod that needs it.",
+            "Pasang mod yang disebut di bawah lewat Pustaka, atau matikan mod yang memintanya.",
+        ),
     ),
     (
         &[
@@ -149,8 +179,14 @@ const RULES: &[(&[&str], &str, &str)] = &[
             "Duplicate mods",
             "DuplicateModsFoundException",
         ],
-        "Ada mod yang sama terpasang dua kali",
-        "Hapus salah satu di halaman Terpasang.",
+        (
+            "The same mod is installed twice",
+            "Ada mod yang sama terpasang dua kali",
+        ),
+        (
+            "Remove one of them on the Installed page.",
+            "Hapus salah satu di halaman Terpasang.",
+        ),
     ),
     (
         &[
@@ -159,13 +195,25 @@ const RULES: &[(&[&str], &str, &str)] = &[
             "InvalidMixinException",
             "Mixin apply failed",
         ],
-        "Ada mod yang tidak cocok dengan versi game atau mod lain",
-        "Matikan mod tambahan yang baru dipasang, lalu coba lagi.",
+        (
+            "A mod isn't compatible with this game version or with another mod",
+            "Ada mod yang tidak cocok dengan versi game atau mod lain",
+        ),
+        (
+            "Turn off the extra mods you installed recently, then try again.",
+            "Matikan mod tambahan yang baru dipasang, lalu coba lagi.",
+        ),
     ),
     (
         &["UnsupportedClassVersionError"],
-        "Versi Java tidak cocok dengan salah satu mod",
-        "Matikan mod tambahan yang baru dipasang. Launcher memakai Java 21.",
+        (
+            "One of the mods needs a different Java version",
+            "Versi Java tidak cocok dengan salah satu mod",
+        ),
+        (
+            "Turn off the extra mods you installed recently. The launcher uses Java 21.",
+            "Matikan mod tambahan yang baru dipasang. Launcher memakai Java 21.",
+        ),
     ),
     (
         &[
@@ -176,8 +224,14 @@ const RULES: &[(&[&str], &str, &str)] = &[
             "atio6axx.dll",
             "ig9icd64.dll",
         ],
-        "Masalah pada driver grafis",
-        "Perbarui driver kartu grafis, lalu nyalakan ulang komputer.",
+        (
+            "There's a problem with the graphics driver",
+            "Masalah pada driver grafis",
+        ),
+        (
+            "Update your graphics driver, then restart the computer.",
+            "Perbarui driver kartu grafis, lalu nyalakan ulang komputer.",
+        ),
     ),
     (
         &[
@@ -185,8 +239,11 @@ const RULES: &[(&[&str], &str, &str)] = &[
             "invalid CEN header",
             "ZipException",
         ],
-        "Ada berkas yang rusak",
-        "Jalankan Verifikasi berkas di Pengaturan profil. Bila berasal dari mod tambahan, hapus lalu pasang lagi.",
+        ("A file is damaged", "Ada berkas yang rusak"),
+        (
+            "Run Verify files in Profile settings. If the file belongs to an extra mod, remove it and install it again.",
+            "Jalankan Verifikasi berkas di Pengaturan profil. Bila berasal dari mod tambahan, hapus lalu pasang lagi.",
+        ),
     ),
     (
         &[
@@ -195,18 +252,33 @@ const RULES: &[(&[&str], &str, &str)] = &[
             "NoSuchFieldError",
             "ClassNotFoundException: net.minecraft",
         ],
-        "Ada mod yang tidak cocok dengan versi game atau mod lain",
-        "Matikan mod tambahan yang baru dipasang, lalu coba lagi.",
+        (
+            "A mod isn't compatible with this game version or with another mod",
+            "Ada mod yang tidak cocok dengan versi game atau mod lain",
+        ),
+        (
+            "Turn off the extra mods you installed recently, then try again.",
+            "Matikan mod tambahan yang baru dipasang, lalu coba lagi.",
+        ),
     ),
     (
         &["ModLoadingException", "LoadingFailedException"],
-        "Salah satu mod gagal dimuat",
-        "Matikan mod tambahan yang baru dipasang, lalu coba lagi.",
+        (
+            "One of the mods failed to load",
+            "Salah satu mod gagal dimuat",
+        ),
+        (
+            "Turn off the extra mods you installed recently, then try again.",
+            "Matikan mod tambahan yang baru dipasang, lalu coba lagi.",
+        ),
     ),
     (
         &["fatal error has been detected by the Java Runtime"],
-        "Java berhenti mendadak",
-        "Perbarui driver kartu grafis dan coba lagi. Bila terulang, kirim log ke admin.",
+        ("Java stopped suddenly", "Java berhenti mendadak"),
+        (
+            "Update your graphics driver and try again. If it keeps happening, send the log to an admin.",
+            "Perbarui driver kartu grafis dan coba lagi. Bila terulang, kirim log ke admin.",
+        ),
     ),
 ];
 
@@ -217,7 +289,7 @@ fn suspects(lines: &[String], libraries: &Path) -> Vec<String> {
         // "Mod ID: 'balm', Requested by: 'waystones', ..."
         let quoted = |after: &str| line.split_once(after)?.1.split('\'').next();
         if let (Some(id), Some(by)) = (quoted("Mod ID: '"), quoted("Requested by: '")) {
-            found.push(format!("{by} membutuhkan {id}"));
+            found.push(tr!("{by} needs {id}", "{by} membutuhkan {id}"));
             continue;
         }
         let trace =
@@ -290,7 +362,7 @@ pub fn inspect(
         let at = lines
             .iter()
             .position(|line| needles.iter().any(|needle| line.contains(needle)))?;
-        Some((at, *cause, *advice))
+        Some((at, t(cause.0, cause.1), t(advice.0, advice.1)))
     });
     let description = reported
         .iter()
@@ -319,12 +391,16 @@ pub fn inspect(
         None => (
             match description {
                 Some(description) => format!("Minecraft crash: {description}"),
-                None => format!(
+                None => tr!(
+                    "The cause isn't recognized yet (code {})",
                     "Penyebabnya belum dikenali (kode {})",
                     code.map_or("?".into(), |code| code.to_string())
                 ),
             },
-            "Buka log untuk melihat baris galatnya. Bila ada mod tambahan, matikan dulu lalu coba lagi.",
+            t(
+                "Open the log to see the error. If you have extra mods, turn them off first, then try again.",
+                "Buka log untuk melihat baris galatnya. Bila ada mod tambahan, matikan dulu lalu coba lagi.",
+            ),
         ),
     };
     Some(Crash {

@@ -12,13 +12,18 @@ impl Launcher {
         };
         let status = match (self.status.as_str(), self.players) {
             ("Online", Some((online, max))) if max > 0 => {
-                format!("{online} dari {max} pemain sedang bermain")
+                tr!(
+                    "{online} of {max} players online",
+                    "{online} dari {max} pemain sedang bermain"
+                )
             }
-            ("Online", _) => "Server menyala".into(),
-            ("Offline", _) => "Server sedang mati".into(),
-            ("Pemeliharaan", _) => "Server dalam pemeliharaan".into(),
-            ("Memeriksa…", _) => "Memeriksa server…".into(),
-            _ => "Status server belum diketahui".into(),
+            ("Online", _) => t("Server is online", "Server menyala").into(),
+            ("Offline", _) => t("Server is offline", "Server sedang mati").into(),
+            ("Pemeliharaan", _) => {
+                t("Server is under maintenance", "Server dalam pemeliharaan").into()
+            }
+            ("Memeriksa…", _) => t("Checking the server…", "Memeriksa server…").into(),
+            _ => t("Server status unknown", "Status server belum diketahui").into(),
         };
         let hero = col()
             .gap_3()
@@ -40,7 +45,8 @@ impl Launcher {
                 d.child(label(text, 15., LANTERN_HOT).max_w(px(460.)))
             })
             .child(label(
-                format!(
+                tr!(
+                    "Minecraft {} with NeoForge {}",
                     "Minecraft {} dengan NeoForge {}",
                     crate::setup::VERSION,
                     crate::setup::LOADER.trim_start_matches("neoforge-")
@@ -109,7 +115,7 @@ impl Launcher {
                         .border_1()
                         .border_color(rgba(0xffffff1c))
                         .bg(rgba(0x15111ae0))
-                        .child(strong("Kabar terbaru", 14.).px_3().pt_2())
+                        .child(strong(t("Latest news", "Kabar terbaru"), 14.).px_3().pt_2())
                         .child(list),
                 )
             })

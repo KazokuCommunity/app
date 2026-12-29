@@ -27,6 +27,17 @@ WizardSmallImageFile=zoku-launcher.png
 UninstallDisplayIcon={app}\zoku-launcher.exe
 OutputDir=..\..\out
 OutputBaseFilename=ZokuLauncher-windows-x86_64
+; Bawaannya Inggris, apa pun bahasa Windows. Pilihan pemain diingat untuk pemasangan berikutnya.
+LanguageDetectionMethod=none
+ShowLanguageDialog=yes
+
+[Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "id"; MessagesFile: "compiler:Default.isl"
+
+[LangOptions]
+id.LanguageName=Bahasa Indonesia
+id.LanguageID=$0421
 
 [Files]
 Source: "..\..\zoku-launcher\target\release\zoku-launcher.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -35,7 +46,7 @@ Source: "..\..\zoku-launcher\target\release\zoku-launcher.exe"; DestDir: "{app}"
 Name: "{userprograms}\ZokuLauncher"; Filename: "{app}\zoku-launcher.exe"
 
 [Run]
-Filename: "{app}\zoku-launcher.exe"; Description: "Buka ZokuLauncher sekarang"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\zoku-launcher.exe"; Description: "{cm:OpenNow}"; Flags: postinstall nowait skipifsilent
 ; Pembaruan dari dalam launcher berjalan tanpa halaman, lalu launcher dibuka lagi.
 Filename: "{app}\zoku-launcher.exe"; Flags: nowait; Check: OpenAgain
 
@@ -44,60 +55,87 @@ Filename: "{app}\zoku-launcher.exe"; Flags: nowait; Check: OpenAgain
 Type: files; Name: "{userdesktop}\ZokuLauncher.lnk"
 
 [Messages]
-SetupAppTitle=Pasang ZokuLauncher
-SetupWindowTitle=Pasang %1
-UninstallAppTitle=Hapus ZokuLauncher
-UninstallAppFullTitle=Hapus %1
-ButtonBack=< &Kembali
-ButtonNext=&Lanjut >
-ButtonInstall=&Pasang
-ButtonCancel=Batal
-ButtonYes=&Ya
-ButtonNo=&Tidak
-ButtonFinish=&Selesai
-ButtonBrowse=&Pilih...
-ButtonWizardBrowse=&Pilih...
-ButtonNewFolder=&Buat folder baru
-BrowseDialogTitle=Pilih folder
-BrowseDialogLabel=Pilih folder di bawah ini, lalu klik OK.
-NewFolderName=Folder baru
-ExitSetupTitle=Keluar dari pemasangan
-ExitSetupMessage=ZokuLauncher belum terpasang. Keluar sekarang?
-WizardSelectDir=Pilih folder pemasangan
-SelectDirDesc=Di mana ZokuLauncher dipasang?
-SelectDirLabel3=ZokuLauncher akan dipasang di folder ini.
-SelectDirBrowseLabel=Klik Pilih untuk memakai folder atau drive lain.
-DiskSpaceMBLabel=Launcher memerlukan [mb] MB. Data game (sekitar 2 GB) disimpan terpisah di folder AppData Anda.
-DiskSpaceGBLabel=Launcher memerlukan [gb] GB. Data game (sekitar 2 GB) disimpan terpisah di folder AppData Anda.
-DiskSpaceWarningTitle=Ruang disk kurang
-DiskSpaceWarning=Pemasangan memerlukan %1 KB, tetapi drive ini hanya punya %2 KB.%n%nTetap lanjutkan?
-DirExistsTitle=Folder sudah ada
-DirExists=Folder ini sudah ada:%n%n%1%n%nTetap pasang di sini?
-WizardPreparing=Menyiapkan pemasangan
-PreparingDesc=ZokuLauncher sedang disiapkan.
-ApplicationsFound=ZokuLauncher masih terbuka dan perlu ditutup supaya bisa diperbarui.
-ApplicationsFound2=ZokuLauncher masih terbuka dan perlu ditutup supaya bisa diperbarui. Setelah selesai, aplikasi dibuka lagi.
-CloseApplications=&Tutup otomatis
-DontCloseApplications=&Jangan ditutup
-WizardInstalling=Memasang
-InstallingLabel=Tunggu sebentar, ZokuLauncher sedang dipasang.
-FinishedHeadingLabel=ZokuLauncher sudah terpasang
-FinishedLabel=Pilih yang ingin dilakukan, lalu klik Selesai.
-FinishedLabelNoIcons=Pilih yang ingin dilakukan, lalu klik Selesai.
-ClickFinish=
-StatusClosingApplications=Menutup aplikasi...
-StatusCreateDirs=Membuat folder...
-StatusExtractFiles=Menyalin berkas...
-StatusCreateIcons=Membuat shortcut...
-StatusSavingUninstall=Menyimpan data penghapusan...
-StatusRollback=Membatalkan perubahan...
-ConfirmUninstall=Hapus %1 dari komputer ini?%n%nModpack, dunia, dan setelan game di folder AppData tidak ikut dihapus.
-UninstallStatusLabel=Tunggu sebentar, %1 sedang dihapus.
-StatusUninstalling=Menghapus %1...
-UninstalledAll=%1 sudah dihapus.
+en.SetupAppTitle=Install ZokuLauncher
+en.SetupWindowTitle=Install %1
+en.ExitSetupMessage=ZokuLauncher isn't installed yet. Exit now?
+en.WizardSelectDir=Choose the install folder
+en.SelectDirDesc=Where should ZokuLauncher be installed?
+en.SelectDirLabel3=ZokuLauncher will be installed in this folder.
+en.SelectDirBrowseLabel=Click Browse to use another folder or drive.
+en.DiskSpaceMBLabel=The launcher needs [mb] MB. Game data (about 2 GB) is stored separately in your AppData folder.
+en.DiskSpaceGBLabel=The launcher needs [gb] GB. Game data (about 2 GB) is stored separately in your AppData folder.
+en.WizardPreparing=Preparing to install
+en.PreparingDesc=ZokuLauncher is being prepared.
+en.ApplicationsFound=ZokuLauncher is still open and has to close before it can be updated.
+en.ApplicationsFound2=ZokuLauncher is still open and has to close before it can be updated. It reopens when the update is done.
+en.WizardInstalling=Installing
+en.InstallingLabel=Please wait while ZokuLauncher is installed.
+en.FinishedHeadingLabel=ZokuLauncher is installed
+en.FinishedLabel=Choose what to do next, then click Finish.
+en.FinishedLabelNoIcons=Choose what to do next, then click Finish.
+en.ClickFinish=
+en.ConfirmUninstall=Remove %1 from this computer?%n%nThe modpack, worlds, and game settings in your AppData folder are not removed.
+
+id.SetupAppTitle=Pasang ZokuLauncher
+id.SetupWindowTitle=Pasang %1
+id.UninstallAppTitle=Hapus ZokuLauncher
+id.UninstallAppFullTitle=Hapus %1
+id.ButtonBack=< &Kembali
+id.ButtonNext=&Lanjut >
+id.ButtonInstall=&Pasang
+id.ButtonCancel=Batal
+id.ButtonYes=&Ya
+id.ButtonNo=&Tidak
+id.ButtonFinish=&Selesai
+id.ButtonBrowse=&Pilih...
+id.ButtonWizardBrowse=&Pilih...
+id.ButtonNewFolder=&Buat folder baru
+id.BrowseDialogTitle=Pilih folder
+id.BrowseDialogLabel=Pilih folder di bawah ini, lalu klik OK.
+id.NewFolderName=Folder baru
+id.ExitSetupTitle=Keluar dari pemasangan
+id.ExitSetupMessage=ZokuLauncher belum terpasang. Keluar sekarang?
+id.WizardSelectDir=Pilih folder pemasangan
+id.SelectDirDesc=Di mana ZokuLauncher dipasang?
+id.SelectDirLabel3=ZokuLauncher akan dipasang di folder ini.
+id.SelectDirBrowseLabel=Klik Pilih untuk memakai folder atau drive lain.
+id.DiskSpaceMBLabel=Launcher memerlukan [mb] MB. Data game (sekitar 2 GB) disimpan terpisah di folder AppData Anda.
+id.DiskSpaceGBLabel=Launcher memerlukan [gb] GB. Data game (sekitar 2 GB) disimpan terpisah di folder AppData Anda.
+id.DiskSpaceWarningTitle=Ruang disk kurang
+id.DiskSpaceWarning=Pemasangan memerlukan %1 KB, tetapi drive ini hanya punya %2 KB.%n%nTetap lanjutkan?
+id.DirExistsTitle=Folder sudah ada
+id.DirExists=Folder ini sudah ada:%n%n%1%n%nTetap pasang di sini?
+id.WizardPreparing=Menyiapkan pemasangan
+id.PreparingDesc=ZokuLauncher sedang disiapkan.
+id.ApplicationsFound=ZokuLauncher masih terbuka dan perlu ditutup supaya bisa diperbarui.
+id.ApplicationsFound2=ZokuLauncher masih terbuka dan perlu ditutup supaya bisa diperbarui. Setelah selesai, aplikasi dibuka lagi.
+id.CloseApplications=&Tutup otomatis
+id.DontCloseApplications=&Jangan ditutup
+id.WizardInstalling=Memasang
+id.InstallingLabel=Tunggu sebentar, ZokuLauncher sedang dipasang.
+id.FinishedHeadingLabel=ZokuLauncher sudah terpasang
+id.FinishedLabel=Pilih yang ingin dilakukan, lalu klik Selesai.
+id.FinishedLabelNoIcons=Pilih yang ingin dilakukan, lalu klik Selesai.
+id.ClickFinish=
+id.StatusClosingApplications=Menutup aplikasi...
+id.StatusCreateDirs=Membuat folder...
+id.StatusExtractFiles=Menyalin berkas...
+id.StatusCreateIcons=Membuat shortcut...
+id.StatusSavingUninstall=Menyimpan data penghapusan...
+id.StatusRollback=Membatalkan perubahan...
+id.ConfirmUninstall=Hapus %1 dari komputer ini?%n%nModpack, dunia, dan setelan game di folder AppData tidak ikut dihapus.
+id.UninstallStatusLabel=Tunggu sebentar, %1 sedang dihapus.
+id.StatusUninstalling=Menghapus %1...
+id.UninstalledAll=%1 sudah dihapus.
 
 [CustomMessages]
 NameAndVersion=%1 %2
+en.OpenNow=Open ZokuLauncher now
+id.OpenNow=Buka ZokuLauncher sekarang
+en.DesktopShortcut=Create a desktop shortcut
+id.DesktopShortcut=Buat shortcut di desktop
+en.CannotWrite=This folder can't be written to without administrator rights.%n%nChoose another folder, for example D:\ZokuLauncher.
+id.CannotWrite=Folder ini tidak bisa ditulisi tanpa hak administrator.%n%nPilih folder lain, misalnya D:\ZokuLauncher.
 
 [Code]
 var
@@ -115,10 +153,10 @@ end;
 
 procedure InitializeWizard;
 begin
-  { Pilihan shortcut ada di halaman terakhir, di atas "Buka ZokuLauncher sekarang". }
+  { Pilihan shortcut ada di halaman terakhir, di atas pilihan membuka launcher. }
   DesktopBox := TNewCheckBox.Create(WizardForm);
   DesktopBox.Parent := WizardForm.FinishedPage;
-  DesktopBox.Caption := 'Buat shortcut di desktop';
+  DesktopBox.Caption := CustomMessage('DesktopShortcut');
   DesktopBox.Checked := True;
 end;
 
@@ -156,8 +194,7 @@ begin
   Result := True;
   if (CurPageID = wpSelectDir) and not CanWrite(WizardDirValue) then
   begin
-    SuppressibleMsgBox('Folder ini tidak bisa ditulisi tanpa hak administrator.' + #13#10#13#10 +
-      'Pilih folder lain, misalnya D:\ZokuLauncher.', mbError, MB_OK, IDOK);
+    SuppressibleMsgBox(CustomMessage('CannotWrite'), mbError, MB_OK, IDOK);
     Result := False;
   end;
   if CurPageID = wpFinished then

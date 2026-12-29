@@ -1,4 +1,5 @@
 //! Pekerjaan latar tombol utama: memasang, bermain, login, dan memperbarui launcher.
+use crate::lang::{t, tr};
 use crate::{
     Action, VERSION_LABEL, account,
     account::{Client, Game},
@@ -81,18 +82,27 @@ impl Job {
 
     /// Memastikan token Minecraft masih berlaku sebelum game dijalankan.
     fn player(&self, tx: &mpsc::Sender<Update>) -> Result<Game> {
-        let game = self.game.clone().context("Pilih akun game dulu")?;
+        let game = self
+            .game
+            .clone()
+            .context(t("Choose a game account first", "Pilih akun game dulu"))?;
         if game.fresh() {
             return Ok(game);
         }
         let Some(refresh) = &game.refresh else {
             return Err(Problem::new(
-                "Masuk Microsoft lagi",
-                "Login yang tersimpan tidak ditemukan di komputer ini. Masuk sekali lagi, atau mainkan dengan nama offline.",
+                t("Sign in with Microsoft again", "Masuk Microsoft lagi"),
+                t("The saved sign-in wasn't found on this computer. Sign in once more, or play with an offline name.", "Login yang tersimpan tidak ditemukan di komputer ini. Masuk sekali lagi, atau mainkan dengan nama offline."),
             )
             .into());
         };
-        let _ = tx.send(Update::Progress("Memperbarui login Microsoft…".into()));
+        let _ = tx.send(Update::Progress(
+            t(
+                "Refreshing your Microsoft sign-in…",
+                "Memperbarui login Microsoft…",
+            )
+            .into(),
+        ));
         match Game::resume(refresh) {
             Ok(renewed) => {
                 let _ = tx.send(Update::Renewed(Box::new(renewed.clone())));
@@ -121,11 +131,20 @@ impl Job {
             }
             Action::Upgrade => {
                 let folder = data_dir()
-                    .context("Folder data tidak ditemukan")?
+                    .context(t(
+                        "The data folder wasn't found",
+                        "Folder data tidak ditemukan",
+                    ))?
                     .join("Kazoku/pembaruan");
                 return Ok(match update::download(&folder, stop, report)? {
                     Some(path) => Update::Ready(path),
-                    None => Update::Done("ZokuLauncher sudah versi terbaru".into()),
+                    None => Update::Done(
+                        t(
+                            "ZokuLauncher is up to date",
+                            "ZokuLauncher sudah versi terbaru",
+                        )
+                        .into(),
+                    ),
                 });
             }
             Action::Login => return Ok(Update::Login(Client::login(stop, report)?)),
@@ -137,7 +156,9 @@ impl Job {
                     Some(java) => minecraft::check_java(java)?,
                     None => drop(minecraft::java()?),
                 }
-                return Ok(Update::Done("Java 21 x64 siap dipakai".into()));
+                return Ok(Update::Done(
+                    t("Java 21 x64 is ready", "Java 21 x64 siap dipakai").into(),
+                ));
             }
             _ => {}
         }
@@ -146,7 +167,10 @@ impl Job {
             _ => None,
         };
         let base = data_dir()
-            .context("Folder data tidak ditemukan")?
+            .context(t(
+                "The data folder wasn't found",
+                "Folder data tidak ditemukan",
+            ))?
             .join("Kazoku");
         let custom = selected != 0;
         let manage = matches!(
@@ -155,16 +179,28 @@ impl Job {
         );
         anyhow::ensure!(
             SUPPORT || !(custom || manage),
-            "Profil kustom dinonaktifkan sementara"
+            t(
+                "Custom profiles are turned off for now",
+                "Profil kustom dinonaktifkan sementara"
+            )
         );
         let root = match &self.session {
             Session::Account(c) => {
                 let me = c.api("me", None)?;
-                anyhow::ensure!(me["account_id"] == c.id, "Akun berubah. Masuk kembali.");
+                anyhow::ensure!(
+                    me["account_id"] == c.id,
+                    t(
+                        "The account changed. Sign in again.",
+                        "Akun berubah. Masuk kembali."
+                    )
+                );
                 if custom || manage {
                     anyhow::ensure!(
                         me["support_active"] == true,
-                        "Support tidak aktif. Pilih profil resmi."
+                        t(
+                            "Support isn't active. Choose the official profile.",
+                            "Support tidak aktif. Pilih profil resmi."
+                        )
                     );
                 }
                 if manage {
@@ -172,7 +208,10 @@ impl Job {
                 }
                 if custom {
                     let path = profiles::folder(c)?.join(selected.to_string());
-                    anyhow::ensure!(path.is_dir(), "Profil sudah diarsipkan");
+                    anyhow::ensure!(
+                        path.is_dir(),
+                        t("This profile has been archived", "Profil sudah diarsipkan")
+                    );
                     path
                 } else {
                     base.join("original")
@@ -186,7 +225,10 @@ impl Job {
                         let path = std::path::PathBuf::from(path);
                         anyhow::ensure!(
                             path.is_absolute(),
-                            "ZOKU_TEST_ROOT harus berupa jalur absolut"
+                            t(
+                                "ZOKU_TEST_ROOT must be an absolute path",
+                                "ZOKU_TEST_ROOT harus berupa jalur absolut"
+                            )
                         );
                         path.join("uji-lokal")
                     }
@@ -220,9 +262,15 @@ impl Job {
             }
             #[cfg(debug_assertions)]
             Session::Local => {
-                report("Memasang zokuLoginSystem dari build lokal…".into());
+                report(
+                    t(
+                        "Installing zokuLoginSystem from the local build…",
+                        "Memasang zokuLoginSystem dari build lokal…",
+                    )
+                    .into(),
+                );
                 pack::install_local(&root, stop, custom)?;
-                Ok("uji lokal".into())
+                Ok(t("local test", "uji lokal").into())
             }
         };
         let mut version = install()?;
@@ -230,12 +278,16 @@ impl Job {
         if !custom {
             let off = extras::disable_duplicates(&root).unwrap_or_default();
             if !off.is_empty() {
-                notes.push(format!("{} dimatikan", off.join(", ")));
+                notes.push(tr!("{} turned off", "{} dimatikan", off.join(", ")));
                 version = install()?;
             }
             let gone = crate::packs::banish_xray(&root).unwrap_or_default();
             if !gone.is_empty() {
-                notes.push(format!("{} disingkirkan karena X-ray", gone.join(", ")));
+                notes.push(tr!(
+                    "{} removed because of X-ray",
+                    "{} disingkirkan karena X-ray",
+                    gone.join(", ")
+                ));
             }
             // Dibaca tombol utama dan Pengaturan untuk membandingkan versi.
             let record = format!("{version}\n{}", self.variant.name());
@@ -243,15 +295,15 @@ impl Job {
         }
         setup::prepare(thorough, stop, &report)?;
         if let Some(player) = player {
-            anyhow::ensure!(!stop.load(Ordering::Relaxed), "Dibatalkan");
+            anyhow::ensure!(!stop.load(Ordering::Relaxed), t("Cancelled", "Dibatalkan"));
             minecraft::play(&root, &player, &self.launch, &self.quit, || {
                 let _ = tx.send(Update::Started);
             })?;
             return Ok(Update::Installed(
                 if self.quit.load(Ordering::Relaxed) {
-                    "Minecraft dihentikan"
+                    t("Minecraft was stopped", "Minecraft dihentikan")
                 } else {
-                    "Sampai jumpa lagi"
+                    t("See you next time", "Sampai jumpa lagi")
                 }
                 .into(),
             ));
@@ -259,9 +311,16 @@ impl Job {
         notes.insert(
             0,
             if thorough {
-                "Semua berkas sudah diperiksa".into()
+                t(
+                    "Every file has been checked",
+                    "Semua berkas sudah diperiksa",
+                )
+                .into()
             } else {
-                format!("Modpack {version} siap dimainkan")
+                tr!(
+                    "Modpack {version} is ready to play",
+                    "Modpack {version} siap dimainkan"
+                )
             },
         );
         Ok(Update::Installed(notes.join(" · ")))

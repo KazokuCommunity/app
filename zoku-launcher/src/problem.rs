@@ -1,5 +1,6 @@
 //! Galat yang ditampilkan sebagai popup: apa yang terjadi, dan apa yang bisa dilakukan.
 use crate::Action;
+use crate::lang::t;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Problem {
@@ -49,9 +50,17 @@ impl std::error::Error for Problem {}
 
 /// Pembatalan oleh pemain sendiri bukan masalah, jadi tidak perlu popup.
 pub fn cancelled(text: &str) -> bool {
-    ["Dibatalkan", "dibatalkan", "dijeda", "Dihentikan"]
-        .iter()
-        .any(|word| text.contains(word))
+    let text = text.to_lowercase();
+    [
+        "dibatalkan",
+        "dijeda",
+        "dihentikan",
+        "cancelled",
+        "paused",
+        "stopped",
+    ]
+    .iter()
+    .any(|word| text.contains(word))
 }
 
 /// Judul menurut pekerjaan yang gagal; rinciannya berasal dari galat itu sendiri.
@@ -61,14 +70,23 @@ pub fn explain(action: Action, error: anyhow::Error) -> Problem {
         Err(error) => error,
     };
     let title = match action {
-        Action::Microsoft => "Login Microsoft gagal",
-        Action::Play => "Minecraft tidak bisa dijalankan",
-        Action::Install | Action::Verify => "Modpack gagal dipasang",
-        Action::Upgrade => "Launcher gagal diperbarui",
-        Action::AddMod => "Tidak bisa dipasang",
-        Action::Java => "Java tidak bisa dipakai",
-        Action::Upload => "Log gagal diunggah",
-        _ => "Terjadi masalah",
+        Action::Microsoft => t("Microsoft sign-in failed", "Login Microsoft gagal"),
+        Action::Play => t(
+            "Minecraft couldn't be started",
+            "Minecraft tidak bisa dijalankan",
+        ),
+        Action::Install | Action::Verify => t(
+            "The modpack couldn't be installed",
+            "Modpack gagal dipasang",
+        ),
+        Action::Upgrade => t(
+            "The launcher couldn't be updated",
+            "Launcher gagal diperbarui",
+        ),
+        Action::AddMod => t("Couldn't install this", "Tidak bisa dipasang"),
+        Action::Java => t("This Java can't be used", "Java tidak bisa dipakai"),
+        Action::Upload => t("The log couldn't be uploaded", "Log gagal diunggah"),
+        _ => t("Something went wrong", "Terjadi masalah"),
     };
     let detail = error.to_string();
     // Penyebab di baliknya berguna bagi admin, tetapi membingungkan bila jadi pesan utama.
@@ -107,5 +125,7 @@ mod tests {
         assert!(cancelled("Unduhan dijeda. Yang sudah selesai aman."));
         assert!(cancelled("Login dibatalkan atau kedaluwarsa"));
         assert!(!cancelled("Koneksi gagal. Coba lagi."));
+        assert!(cancelled("Download paused") && cancelled("Sign-in cancelled"));
+        assert!(!cancelled("The download was interrupted"));
     }
 }

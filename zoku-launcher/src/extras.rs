@@ -1,6 +1,7 @@
 //! Mod tambahan milik pemain: daftar, pemasangan, dan pencabutan.
 //! Tiap profil punya daftarnya sendiri. Berkasnya disimpan bersama di `tambahan/`; yang
 //! aktif disalin ke `game/mods` saat bermain.
+use crate::lang::{t, tr};
 use crate::{
     catalog::{Kind, Need, Release, Source, Store, best, xray},
     jar, pack,
@@ -145,7 +146,7 @@ fn resolve(
     let mut chosen: Vec<Release> = Vec::new();
     let mut seen = HashSet::new();
     while let Some(need) = queue.pop() {
-        ensure!(!stop.load(Ordering::Relaxed), "Dibatalkan");
+        ensure!(!stop.load(Ordering::Relaxed), t("Cancelled", "Dibatalkan"));
         if let Some(id) = &need.project {
             if seen.contains(id) || official.contains(id) {
                 continue;
@@ -162,12 +163,16 @@ fn resolve(
         let release = match exact {
             Some(release) => release,
             None => {
-                let project = need
-                    .project
-                    .as_deref()
-                    .context("Mod yang dibutuhkan tidak punya versi yang cocok")?;
+                let project = need.project.as_deref().context(t(
+                    "A required mod has no matching version",
+                    "Mod yang dibutuhkan tidak punya versi yang cocok",
+                ))?;
                 best(store.releases(project, Kind::Mod)?).with_context(|| {
-                    format!("Belum ada versi untuk NeoForge {}", crate::setup::VERSION)
+                    tr!(
+                        "There's no version for NeoForge {} yet",
+                        "Belum ada versi untuk NeoForge {}",
+                        crate::setup::VERSION
+                    )
                 })?
             }
         };
@@ -182,10 +187,22 @@ fn resolve(
         let clash = release.clashes.iter().any(|other| {
             official.contains(other) || list.iter().any(|e| e.enabled && &e.project == other)
         });
-        ensure!(!clash, "Tidak cocok dengan mod yang sudah terpasang");
+        ensure!(
+            !clash,
+            t(
+                "Not compatible with a mod you already have",
+                "Tidak cocok dengan mod yang sudah terpasang"
+            )
+        );
         queue.extend(release.requires.iter().cloned());
         chosen.push(release);
-        ensure!(chosen.len() <= 32, "Terlalu banyak mod yang dibutuhkan");
+        ensure!(
+            chosen.len() <= 32,
+            t(
+                "Too many required mods",
+                "Terlalu banyak mod yang dibutuhkan"
+            )
+        );
     }
     Ok(chosen)
 }
@@ -193,8 +210,11 @@ fn resolve(
 pub fn refuse_xray(names: &[&str]) -> Result<()> {
     if names.iter().any(|name| xray(name)) {
         return Err(Problem::new(
-            "X-ray dilarang di Kazoku",
-            "Mod, shader, dan resource pack X-ray tidak bisa dipasang lewat ZokuLauncher.",
+            t("X-ray is banned on Kazoku", "X-ray dilarang di Kazoku"),
+            t(
+                "X-ray mods, shaders, and resource packs can't be installed with ZokuLauncher.",
+                "Mod, shader, dan resource pack X-ray tidak bisa dipasang lewat ZokuLauncher.",
+            ),
         )
         .into());
     }
@@ -212,19 +232,25 @@ pub fn add(
     let official_names = official_jars(root);
     ensure!(
         !official_names.is_empty(),
-        "Pasang modpack dulu lewat tombol UNDUH."
+        t(
+            "Install the modpack first with the DOWNLOAD button.",
+            "Pasang modpack dulu lewat tombol UNDUH."
+        )
     );
     let mut list = load(root);
     ensure!(
         !list.iter().any(|e| e.project == wanted.project),
-        "Mod ini sudah terpasang"
+        t("This mod is already installed", "Mod ini sudah terpasang")
     );
-    progress("Memeriksa mod yang dibutuhkan…".into());
+    progress(t("Checking required mods…", "Memeriksa mod yang dibutuhkan…").into());
     // Dilewati bila situsnya tidak menjawab; ID di dalam JAR tetap diperiksa di bawah.
     let official = official_projects(root, store).unwrap_or_default();
     ensure!(
         !official.contains(wanted.project),
-        "Mod ini sudah ada di modpack resmi"
+        t(
+            "This mod is already in the official modpack",
+            "Mod ini sudah ada di modpack resmi"
+        )
     );
     let mut ids = official_ids(root);
     ids.extend(
@@ -244,10 +270,13 @@ pub fn add(
     let mut ready = Vec::new();
     for release in &releases {
         let main = release.project == wanted.project;
-        let name = local_name(&release.file.name).context("Nama berkas mod tidak bisa dipakai")?;
+        let name = local_name(&release.file.name).context(t(
+            "The mod's file name can't be used",
+            "Nama berkas mod tidak bisa dipakai",
+        ))?;
         let title = store.detail(&release.project, Kind::Mod)?.card;
         refuse_xray(&[&title.title, &title.slug, &title.summary, &name])?;
-        progress(format!("Mengunduh {}…", title.title));
+        progress(tr!("Downloading {}…", "Mengunduh {}…", title.title));
         let downloaded = store.download(&release.file, &folder, stop)?;
         let own = jar::mod_ids(downloaded.path()).unwrap_or_default();
         refuse_xray(&own.iter().map(String::as_str).collect::<Vec<_>>())?;
@@ -255,15 +284,23 @@ pub fn add(
             // Dependensi yang sudah dibawa modpack dari situs lain tidak perlu dipasang.
             ensure!(
                 !main,
-                "{} sudah ada di modpack atau daftar mod Anda",
-                title.title
+                "{}",
+                tr!(
+                    "{} is already in the modpack or your mod list",
+                    "{} sudah ada di modpack atau daftar mod Anda",
+                    title.title
+                )
             );
             continue;
         }
         ids.extend(own);
         ensure!(
             taken.insert(name.to_ascii_lowercase()),
-            "Berkas {name} bentrok dengan mod yang sudah ada"
+            "{}",
+            tr!(
+                "The file {name} clashes with a mod you already have",
+                "Berkas {name} bentrok dengan mod yang sudah ada"
+            )
         );
         let extra = Extra {
             file: name,
@@ -291,7 +328,7 @@ pub fn add(
         list.push(extra);
     }
     save(root, &list)?;
-    Ok(format!("Terpasang: {}", titles.join(", ")))
+    Ok(tr!("Installed: {}", "Terpasang: {}", titles.join(", ")))
 }
 
 /// Salinan di folder game dicabut agar tidak terbaca sebagai mod modpack.
@@ -312,7 +349,11 @@ fn needed_by(list: &[Extra], project: &str) -> String {
     if titles.is_empty() {
         String::new()
     } else {
-        format!(" Masih dibutuhkan oleh {}.", titles.join(", "))
+        tr!(
+            " Still needed by {}.",
+            " Masih dibutuhkan oleh {}.",
+            titles.join(", ")
+        )
     }
 }
 
@@ -321,15 +362,19 @@ pub fn set_enabled(root: &Path, project: &str, enabled: bool) -> Result<String> 
     let found = list
         .iter_mut()
         .find(|e| e.project == project)
-        .context("Mod tidak ditemukan")?;
+        .context(t("Mod not found", "Mod tidak ditemukan"))?;
     let (title, file) = (found.title.clone(), found.file.clone());
     let note = if enabled {
         enable(&mut list, project);
-        format!("{title} dinyalakan.")
+        tr!("{title} turned on.", "{title} dinyalakan.")
     } else {
         found.enabled = false;
         take_out(root, &file)?;
-        format!("{title} dimatikan.{}", needed_by(&list, project))
+        tr!(
+            "{title} turned off.{}",
+            "{title} dimatikan.{}",
+            needed_by(&list, project)
+        )
     };
     save(root, &list)?;
     Ok(note)
@@ -340,7 +385,7 @@ pub fn remove(root: &Path, project: &str) -> Result<String> {
     let at = list
         .iter()
         .position(|e| e.project == project)
-        .context("Mod tidak ditemukan")?;
+        .context(t("Mod not found", "Mod tidak ditemukan"))?;
     let gone = list.remove(at);
     take_out(root, &gone.file)?;
     // Berkasnya tetap disimpan bila profil lain masih memakainya.
@@ -354,7 +399,8 @@ pub fn remove(root: &Path, project: &str) -> Result<String> {
         }
     }
     save(root, &list)?;
-    Ok(format!(
+    Ok(tr!(
+        "{} removed.{}",
         "{} dihapus.{}",
         gone.title,
         needed_by(&list, project)
@@ -368,7 +414,11 @@ pub fn disable_all(root: &Path) -> Result<String> {
         extra.enabled = false;
     }
     save(root, &list)?;
-    Ok("Semua mod tambahan dimatikan. Coba MAIN lagi.".into())
+    Ok(t(
+        "All extra mods are off. Try PLAY again.",
+        "Semua mod tambahan dimatikan. Coba MAIN lagi.",
+    )
+    .into())
 }
 
 /// Mematikan mod tambahan yang ternyata sudah masuk modpack resmi, dan mod X-ray.

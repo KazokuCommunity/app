@@ -1,3 +1,4 @@
+use crate::lang::{t, tr};
 use crate::problem::Problem;
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -30,15 +31,25 @@ fn response(r: Result<ureq::Response, ureq::Error>) -> Result<Value> {
     match r {
         Ok(res) => Ok(res.into_json()?),
         Err(ureq::Error::Status(code, _)) => {
-            bail!("HTTP {code}. Periksa sesi, hak akses dan rilis aktif.")
+            bail!(
+                "{}",
+                tr!(
+                    "HTTP {code}. Check your session, access, and the active release.",
+                    "HTTP {code}. Periksa sesi, hak akses dan rilis aktif."
+                )
+            )
         }
-        Err(_) => bail!("Koneksi gagal. Coba lagi."),
+        Err(_) => bail!(t(
+            "Connection failed. Try again.",
+            "Koneksi gagal. Coba lagi."
+        )),
     }
 }
 fn text<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
-    v[k].as_str()
-        .filter(|s| !s.is_empty())
-        .context("Respons identitas tidak lengkap")
+    v[k].as_str().filter(|s| !s.is_empty()).context(t(
+        "The identity response is incomplete",
+        "Respons identitas tidak lengkap",
+    ))
 }
 #[derive(Clone)]
 pub struct Client {
@@ -105,9 +116,16 @@ impl Client {
                 && link.password().is_none()
                 && link.query().is_none()
                 && link.fragment().is_none(),
-            "Alamat verifikasi ZokuAccount tidak aman"
+            t(
+                "The ZokuAccount verification address is not safe",
+                "Alamat verifikasi ZokuAccount tidak aman"
+            )
         );
-        report(format!("Masukkan kode {} di {uri}", text(&d, "user_code")?));
+        report(tr!(
+            "Enter code {} at {uri}",
+            "Masukkan kode {} di {uri}",
+            text(&d, "user_code")?
+        ));
         #[cfg(not(test))]
         let _ = open::that(uri);
         let mut interval = d["interval"].as_u64().unwrap_or(5).clamp(1, 60);
@@ -115,7 +133,10 @@ impl Client {
             Instant::now() + Duration::from_secs(d["expires_in"].as_u64().unwrap_or(300).min(900));
         while Instant::now() < expiry {
             for _ in 0..interval * 4 {
-                ensure!(!stop.load(Ordering::Relaxed), "Login dibatalkan");
+                ensure!(
+                    !stop.load(Ordering::Relaxed),
+                    t("Sign-in cancelled", "Login dibatalkan")
+                );
                 thread::sleep(Duration::from_millis(250));
             }
             let res = http.post(&endpoint).send_form(&[
@@ -131,7 +152,10 @@ impl Client {
                         interval += 5;
                         continue;
                     }
-                    _ => bail!("Login ditolak atau kedaluwarsa"),
+                    _ => bail!(t(
+                        "Sign-in was rejected or has expired",
+                        "Login ditolak atau kedaluwarsa"
+                    )),
                 }
             }
             let token = response(res)?;
@@ -141,15 +165,16 @@ impl Client {
                 support: false,
                 id: String::new(),
             };
-            let profile = result
-                .api("me", None)
-                .context("Sesi ZokuAccount tidak tersedia")?;
+            let profile = result.api("me", None).context(t(
+                "ZokuAccount session is not available",
+                "Sesi ZokuAccount tidak tersedia",
+            ))?;
             result.id = text(&profile, "account_id")?.into();
             result.name = text(&profile, "display_name")?.into();
             result.support = profile["support_active"].as_bool().unwrap_or(false);
             return Ok(result);
         }
-        bail!("Kode kedaluwarsa")
+        bail!(t("The code has expired", "Kode kedaluwarsa"))
     }
 }
 
@@ -178,6 +203,12 @@ impl std::fmt::Debug for Game {
         write!(f, "Game({}, microsoft: {})", self.name, self.microsoft)
     }
 }
+pub fn name_rule() -> &'static str {
+    t(
+        "Names must be 3–16 letters, numbers, or _",
+        "Nama harus 3–16 huruf, angka, atau _",
+    )
+}
 pub fn valid_name(name: &str) -> bool {
     (3..=16).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
@@ -196,7 +227,9 @@ const LOGIN: Login = Login {
     minecraft: "https://api.minecraftservices.com",
 };
 const SCOPE: &str = "XboxLive.signin offline_access";
-const TITLE: &str = "Login Microsoft gagal";
+fn failed() -> &'static str {
+    t("Microsoft sign-in failed", "Login Microsoft gagal")
+}
 
 /// Jawaban HTTP apa adanya, supaya tiap langkah bisa menjelaskan penolakannya.
 fn send(reply: Result<ureq::Response, ureq::Error>) -> Result<(u16, Value)> {
@@ -204,8 +237,8 @@ fn send(reply: Result<ureq::Response, ureq::Error>) -> Result<(u16, Value)> {
         Ok(res) | Err(ureq::Error::Status(_, res)) => res,
         Err(ureq::Error::Transport(e)) => {
             return Err(Problem::new(
-                "Tidak ada koneksi",
-                "Layanan login Microsoft tidak bisa dihubungi. Periksa internet, lalu coba lagi.",
+                t("No connection", "Tidak ada koneksi"),
+                t("Microsoft's sign-in service can't be reached. Check your internet connection, then try again.", "Layanan login Microsoft tidak bisa dihubungi. Periksa internet, lalu coba lagi."),
             )
             .technical(e.kind().to_string())
             .into());
@@ -221,31 +254,31 @@ fn xbox_problem(status: u16, reply: &Value) -> Problem {
     let code = reply["XErr"].as_u64().unwrap_or(0);
     let problem = match code {
         2_148_916_233 => Problem::new(
-            "Akun belum punya profil Xbox",
-            "Buat profil Xbox gratis dengan akun Microsoft yang sama, lalu login lagi.",
+            t("This account has no Xbox profile", "Akun belum punya profil Xbox"),
+            t("Create a free Xbox profile with the same Microsoft account, then sign in again.", "Buat profil Xbox gratis dengan akun Microsoft yang sama, lalu login lagi."),
         )
-        .link("Buat profil Xbox", "https://www.xbox.com/live"),
+        .link(t("Create Xbox profile", "Buat profil Xbox"), "https://www.xbox.com/live"),
         2_148_916_235 => Problem::new(
-            "Xbox Live tidak tersedia di negara akun ini",
-            "Periksa negara yang tercantum di akun Microsoft Anda.",
+            t("Xbox Live isn't available in this account's country", "Xbox Live tidak tersedia di negara akun ini"),
+            t("Check the country listed on your Microsoft account.", "Periksa negara yang tercantum di akun Microsoft Anda."),
         )
-        .link("Buka akun Microsoft", "https://account.microsoft.com/profile"),
+        .link(t("Open Microsoft account", "Buka akun Microsoft"), "https://account.microsoft.com/profile"),
         2_148_916_236 | 2_148_916_237 => Problem::new(
-            "Akun perlu verifikasi usia",
-            "Selesaikan verifikasi usia di halaman Xbox, lalu login lagi.",
+            t("This account needs age verification", "Akun perlu verifikasi usia"),
+            t("Finish age verification on the Xbox site, then sign in again.", "Selesaikan verifikasi usia di halaman Xbox, lalu login lagi."),
         )
-        .link("Buka Xbox", "https://www.xbox.com/live"),
+        .link(t("Open Xbox", "Buka Xbox"), "https://www.xbox.com/live"),
         2_148_916_238 => Problem::new(
-            "Akun anak harus masuk keluarga",
-            "Akun ini terdaftar di bawah 18 tahun. Minta orang tua menambahkannya ke Microsoft Family, lalu login lagi.",
+            t("Child accounts must be in a family", "Akun anak harus masuk keluarga"),
+            t("This account is registered as under 18. Ask a parent to add it to Microsoft Family, then sign in again.", "Akun ini terdaftar di bawah 18 tahun. Minta orang tua menambahkannya ke Microsoft Family, lalu login lagi."),
         )
-        .link("Buka Microsoft Family", "https://family.microsoft.com"),
+        .link(t("Open Microsoft Family", "Buka Microsoft Family"), "https://family.microsoft.com"),
         2_148_916_227 => Problem::new(
-            "Akun Xbox diblokir",
-            "Xbox Live menangguhkan akun ini. Lihat alasannya di halaman penegakan Xbox.",
+            t("This Xbox account is banned", "Akun Xbox diblokir"),
+            t("Xbox Live has suspended this account. See the reason on the Xbox enforcement page.", "Xbox Live menangguhkan akun ini. Lihat alasannya di halaman penegakan Xbox."),
         )
-        .link("Buka Xbox", "https://enforcement.xbox.com"),
-        _ => Problem::new(TITLE, "Xbox Live menolak akun ini. Coba lagi beberapa menit lagi."),
+        .link(t("Open Xbox", "Buka Xbox"), "https://enforcement.xbox.com"),
+        _ => Problem::new(failed(), t("Xbox Live rejected this account. Try again in a few minutes.", "Xbox Live menolak akun ini. Coba lagi beberapa menit lagi.")),
     };
     problem.technical(format!("Xbox HTTP {status}, XErr {code}"))
 }
@@ -259,20 +292,41 @@ fn minecraft_problem(status: u16, reply: &Value) -> Problem {
         .join(" · ");
     let problem = match status {
         403 => Problem::new(
-            "ZokuLauncher belum disetujui Mojang",
-            "Akun Anda tidak bermasalah. Mojang masih harus menyetujui ZokuLauncher sebelum login Microsoft bisa dipakai. Sementara ini, mainkan dengan nama offline.",
+            t(
+                "Mojang hasn't approved ZokuLauncher yet",
+                "ZokuLauncher belum disetujui Mojang",
+            ),
+            t(
+                "Your account is fine. Mojang still has to approve ZokuLauncher before Microsoft sign-in works. For now, play with an offline name.",
+                "Akun Anda tidak bermasalah. Mojang masih harus menyetujui ZokuLauncher sebelum login Microsoft bisa dipakai. Sementara ini, mainkan dengan nama offline.",
+            ),
         ),
         429 => Problem::new(
-            "Terlalu banyak percobaan login",
-            "Mojang membatasi login untuk sementara. Tunggu beberapa menit, lalu coba lagi.",
+            t(
+                "Too many sign-in attempts",
+                "Terlalu banyak percobaan login",
+            ),
+            t(
+                "Mojang is limiting sign-ins for now. Wait a few minutes, then try again.",
+                "Mojang membatasi login untuk sementara. Tunggu beberapa menit, lalu coba lagi.",
+            ),
         ),
         500.. => Problem::new(
-            "Layanan Minecraft sedang terganggu",
-            "Gangguan ada di Mojang, bukan di komputer Anda. Coba lagi nanti.",
+            t(
+                "Minecraft services are having problems",
+                "Layanan Minecraft sedang terganggu",
+            ),
+            t(
+                "The problem is at Mojang, not on your computer. Try again later.",
+                "Gangguan ada di Mojang, bukan di komputer Anda. Coba lagi nanti.",
+            ),
         ),
         _ => Problem::new(
-            TITLE,
-            "Layanan Minecraft menolak login ini. Coba login ulang.",
+            failed(),
+            t(
+                "Minecraft services rejected this sign-in. Try signing in again.",
+                "Layanan Minecraft menolak login ini. Coba login ulang.",
+            ),
         ),
     };
     problem.technical(format!("Minecraft HTTP {status} {reason}"))
@@ -280,17 +334,34 @@ fn minecraft_problem(status: u16, reply: &Value) -> Problem {
 
 /// Penolakan Microsoft saat menukar kode atau memperbarui sesi.
 fn microsoft_problem(status: u16, reply: &Value) -> Problem {
-    let code = reply["error"].as_str().unwrap_or("tanpa kode");
+    let code = reply["error"]
+        .as_str()
+        .unwrap_or(t("no code", "tanpa kode"));
     let problem = match code {
         "invalid_grant" => Problem::new(
-            "Sesi Microsoft berakhir",
-            "Login yang tersimpan sudah tidak berlaku, misalnya karena kata sandi diganti. Masuk sekali lagi.",
+            t(
+                "Your Microsoft session has ended",
+                "Sesi Microsoft berakhir",
+            ),
+            t(
+                "The saved sign-in is no longer valid, for example because the password changed. Sign in once more.",
+                "Login yang tersimpan sudah tidak berlaku, misalnya karena kata sandi diganti. Masuk sekali lagi.",
+            ),
         ),
         "unauthorized_client" | "invalid_client" => Problem::new(
-            "Aplikasi ditolak Microsoft",
-            "Pengaturan aplikasi ZokuLauncher di Microsoft tidak cocok. Beri tahu admin.",
+            t("Microsoft rejected the app", "Aplikasi ditolak Microsoft"),
+            t(
+                "ZokuLauncher's app settings at Microsoft don't match. Let an admin know.",
+                "Pengaturan aplikasi ZokuLauncher di Microsoft tidak cocok. Beri tahu admin.",
+            ),
         ),
-        _ => Problem::new(TITLE, "Microsoft menolak login ini. Coba lagi."),
+        _ => Problem::new(
+            failed(),
+            t(
+                "Microsoft rejected this sign-in. Try again.",
+                "Microsoft menolak login ini. Coba lagi.",
+            ),
+        ),
     };
     problem.technical(format!("Microsoft HTTP {status}, {code}"))
 }
@@ -304,7 +375,7 @@ pub fn session_ended(error: &anyhow::Error) -> bool {
 
 impl Game {
     pub fn offline(name: &str) -> Result<Self> {
-        ensure!(valid_name(name), "Nama harus 3–16 huruf, angka, atau _");
+        ensure!(valid_name(name), name_rule());
         let mut id: [u8; 16] = md5::Md5::digest(format!("OfflinePlayer:{name}")).into();
         id[6] = (id[6] & 15) | 48;
         id[8] = (id[8] & 63) | 128;
@@ -342,7 +413,10 @@ impl Game {
             env::var("MICROSOFT_CLIENT_ID").ok(),
             option_env!("MICROSOFT_CLIENT_ID"),
         )
-        .context("Aplikasi Microsoft Kazoku belum didaftarkan")?;
+        .context(t(
+            "Kazoku's Microsoft app isn't registered yet",
+            "Aplikasi Microsoft Kazoku belum didaftarkan",
+        ))?;
         let listener = TcpListener::bind("127.0.0.1:0")?;
         listener.set_nonblocking(true)?;
         let redirect = format!(
@@ -369,8 +443,11 @@ impl Game {
         ]);
         open::that(url.as_str()).map_err(|_| {
             Problem::new(
-                "Browser tidak bisa dibuka",
-                "Atur browser bawaan di setelan Windows atau Linux, lalu coba lagi.",
+                t("Couldn't open a browser", "Browser tidak bisa dibuka"),
+                t(
+                    "Set a default browser in your Windows or Linux settings, then try again.",
+                    "Atur browser bawaan di setelan Windows atau Linux, lalu coba lagi.",
+                ),
             )
         })?;
         let code = callback(&listener, &state, stop)?;
@@ -388,7 +465,10 @@ impl Game {
             env::var("MICROSOFT_CLIENT_ID").ok(),
             option_env!("MICROSOFT_CLIENT_ID"),
         )
-        .context("Aplikasi Microsoft Kazoku belum didaftarkan")?;
+        .context(t(
+            "Kazoku's Microsoft app isn't registered yet",
+            "Aplikasi Microsoft Kazoku belum didaftarkan",
+        ))?;
         LOGIN.renew(&id, refresh)
     }
 }
@@ -396,7 +476,12 @@ impl Game {
 /// Halaman yang dilihat pemain di browser setelah login.
 fn callback_page(title: &str, text: &str) -> String {
     let body = format!(
-        "<!doctype html><html lang=\"id\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>{title}</title><body style=\"margin:0;display:grid;place-content:center;min-height:100vh;background:#15111a;color:#f7ecee;font:18px/1.5 'Segoe UI',sans-serif;text-align:center\"><h1 style=\"margin:0;font-size:28px\">{title}</h1><p style=\"color:#bfb0be\">{text}</p></body></html>"
+        "<!doctype html><html lang=\"{}\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>{title}</title><body style=\"margin:0;display:grid;place-content:center;min-height:100vh;background:#15111a;color:#f7ecee;font:18px/1.5 'Segoe UI',sans-serif;text-align:center\"><h1 style=\"margin:0;font-size:28px\">{title}</h1><p style=\"color:#bfb0be\">{text}</p></body></html>",
+        if crate::lang::indonesian() {
+            "id"
+        } else {
+            "en"
+        }
     );
     format!(
         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -408,11 +493,17 @@ fn callback_page(title: &str, text: &str) -> String {
 fn callback(listener: &TcpListener, state: &str, stop: &AtomicBool) -> Result<String> {
     let until = Instant::now() + Duration::from_secs(300);
     loop {
-        ensure!(!stop.load(Ordering::Relaxed), "Login dibatalkan");
+        ensure!(
+            !stop.load(Ordering::Relaxed),
+            t("Sign-in cancelled", "Login dibatalkan")
+        );
         if Instant::now() >= until {
             return Err(Problem::new(
-                "Login belum selesai",
-                "Launcher sudah menunggu 5 menit. Tekan Masuk Microsoft untuk mencoba lagi.",
+                t("Sign-in wasn't finished", "Login belum selesai"),
+                t(
+                    "The launcher waited 5 minutes. Press Sign in with Microsoft to try again.",
+                    "Launcher sudah menunggu 5 menit. Tekan Masuk Microsoft untuk mencoba lagi.",
+                ),
             )
             .into());
         }
@@ -454,24 +545,36 @@ fn callback(listener: &TcpListener, state: &str, stop: &AtomicBool) -> Result<St
         let code = args.get("code").map(ToString::to_string);
         let page = if code.is_some() {
             callback_page(
-                "Login diterima",
-                "Kembali ke ZokuLauncher. Halaman ini boleh ditutup.",
+                t("Signed in", "Login diterima"),
+                t(
+                    "Go back to ZokuLauncher. You can close this page.",
+                    "Kembali ke ZokuLauncher. Halaman ini boleh ditutup.",
+                ),
             )
         } else {
             callback_page(
-                "Login dibatalkan",
-                "Kembali ke ZokuLauncher untuk mencoba lagi.",
+                t("Sign-in cancelled", "Login dibatalkan"),
+                t(
+                    "Go back to ZokuLauncher to try again.",
+                    "Kembali ke ZokuLauncher untuk mencoba lagi.",
+                ),
             )
         };
         let _ = stream.write_all(page.as_bytes());
         return code.ok_or_else(|| {
             let reason = args.get("error").map(|v| v.to_string()).unwrap_or_default();
             if reason == "access_denied" {
-                anyhow::anyhow!("Login dibatalkan")
+                anyhow::anyhow!(t("Sign-in cancelled", "Login dibatalkan"))
             } else {
-                Problem::new(TITLE, "Microsoft menolak login ini. Coba lagi.")
-                    .technical(format!("Microsoft {reason}"))
-                    .into()
+                Problem::new(
+                    failed(),
+                    t(
+                        "Microsoft rejected this sign-in. Try again.",
+                        "Microsoft menolak login ini. Coba lagi.",
+                    ),
+                )
+                .technical(format!("Microsoft {reason}"))
+                .into()
             }
         });
     }
@@ -547,10 +650,10 @@ impl Login {
         )?;
         if status == 404 {
             return Err(Problem::new(
-                "Akun ini belum punya Minecraft Java",
-                "Login Microsoft berhasil, tetapi akun ini belum membeli Minecraft Java Edition atau belum membuat nama pemain.",
+                t("This account doesn't own Minecraft Java", "Akun ini belum punya Minecraft Java"),
+                t("Microsoft sign-in worked, but this account hasn't bought Minecraft Java Edition or hasn't created a player name yet.", "Login Microsoft berhasil, tetapi akun ini belum membeli Minecraft Java Edition atau belum membuat nama pemain."),
             )
-            .link("Buka minecraft.net", "https://www.minecraft.net/msaprofile/mygames/editprofile")
+            .link(t("Open minecraft.net", "Buka minecraft.net"), "https://www.minecraft.net/msaprofile/mygames/editprofile")
             .technical("Minecraft HTTP 404 profil")
             .into());
         }
@@ -558,7 +661,10 @@ impl Login {
             return Err(minecraft_problem(status, &profile).into());
         }
         let name = text(&profile, "name")?;
-        ensure!(valid_name(name), "Profil Java tidak valid");
+        ensure!(
+            valid_name(name),
+            t("The Java profile is not valid", "Profil Java tidak valid")
+        );
         let seconds = mc["expires_in"].as_u64().unwrap_or(86_400).min(86_400);
         Ok(Game {
             name: name.to_owned(),
@@ -766,7 +872,7 @@ pub fn origin() -> Result<&'static str> {
                 || (u.scheme() == "http"
                     && u.host_str() == Some("127.0.0.1")
                     && u.port().is_some())),
-        "Alamat API tidak valid"
+        t("The API address is not valid", "Alamat API tidak valid")
     );
     Ok(origin)
 }
@@ -778,9 +884,18 @@ fn public_data(path: &str) -> Result<Value> {
     {
         Ok(res) => Ok(res.into_json()?),
         Err(ureq::Error::Status(code, _)) => {
-            bail!("Layanan Kazoku tidak tersedia (HTTP {code}). Coba lagi nanti.")
+            bail!(
+                "{}",
+                tr!(
+                    "Kazoku's service is unavailable (HTTP {code}). Try again later.",
+                    "Layanan Kazoku tidak tersedia (HTTP {code}). Coba lagi nanti."
+                )
+            )
         }
-        Err(_) => bail!("Tidak dapat terhubung ke layanan Kazoku. Periksa koneksi lalu coba lagi."),
+        Err(_) => bail!(t(
+            "Can't connect to Kazoku's service. Check your connection, then try again.",
+            "Tidak dapat terhubung ke layanan Kazoku. Periksa koneksi lalu coba lagi."
+        )),
     }
 }
 

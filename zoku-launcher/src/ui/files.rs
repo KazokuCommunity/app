@@ -53,13 +53,13 @@ impl Launcher {
         };
         let actions = row()
             .child(
-                button("files-folder", "Buka folder", Tone::Plain)
+                button("files-folder", t("Open folder", "Buka folder"), Tone::Plain)
                     .on_click(cx.listener(move |ui, _, _, cx| ui.open_folder(folder, cx))),
             )
             .child(
                 button(
                     "files-more",
-                    format!("Cari {}", kind.name().to_lowercase()),
+                    tr!("Find {}", "Cari {}", kind.name().to_lowercase()),
                     Tone::Primary,
                 )
                 .on_click(cx.listener(move |ui, _, _, cx| {
@@ -78,7 +78,7 @@ impl Launcher {
             .size_full()
             .flex()
             .flex_col()
-            .child(self.heading("Terpasang").child(actions))
+            .child(self.heading(t("Installed", "Terpasang")).child(actions))
             .child(row().flex_shrink_0().pb_2().child(self.segments(
                 "files-kind",
                 tabs,
@@ -101,21 +101,29 @@ impl Launcher {
         if self.mods.is_empty() && self.extras.is_empty() {
             return page.child(empty(
                 "cube",
-                format!(
+                tr!(
+                    "The {} profile has no mods yet. Press DOWNLOAD to install the modpack.",
                     "Profil {} belum punya mod. Tekan UNDUH untuk memasang modpack.",
                     self.variant.title()
                 ),
             ));
         }
         page = page.child(group(
-            "Tambahan Anda",
-            format!("Hanya untuk profil {}", self.variant.title()),
+            t("Your extras", "Tambahan Anda"),
+            tr!(
+                "Only for the {} profile",
+                "Hanya untuk profil {}",
+                self.variant.title()
+            ),
         ));
         if self.extras.is_empty() {
             page = page.child(
                 sheet().child(
                     label(
-                        "Belum ada. Mod yang Anda pasang dari Pustaka muncul di sini.",
+                        t(
+                            "Nothing yet. Mods you install from the Library appear here.",
+                            "Belum ada. Mod yang Anda pasang dari Pustaka muncul di sini.",
+                        ),
                         13.,
                         MUTED,
                     )
@@ -150,14 +158,21 @@ impl Launcher {
             page = page.child(list);
         }
         page = page.child(group(
-            format!("Bawaan modpack ({})", self.mods.len()),
-            "Diatur admin server",
+            tr!(
+                "From the modpack ({})",
+                "Bawaan modpack ({})",
+                self.mods.len()
+            ),
+            t("Managed by the server admins", "Diatur admin server"),
         ));
         let mut list = sheet();
         if self.mods.is_empty() {
             list = list.child(
                 label(
-                    "Belum terpasang. Tekan UNDUH untuk memasangnya.",
+                    t(
+                        "Not installed. Press DOWNLOAD to install it.",
+                        "Belum terpasang. Tekan UNDUH untuk memasangnya.",
+                    ),
                     13.,
                     MUTED,
                 )
@@ -187,7 +202,8 @@ impl Launcher {
                 } else {
                     "picture"
                 },
-                format!(
+                tr!(
+                    "No {} yet. Install some from the Library, or put the ZIP in this folder.",
                     "Belum ada {}. Pasang dari Pustaka, atau taruh ZIP-nya di folder ini.",
                     kind.name().to_lowercase()
                 ),
@@ -198,9 +214,15 @@ impl Launcher {
         }
         page = page.child(label(
             if kind == Kind::Shader {
-                "Hanya satu shader yang bisa dipakai. Berlaku untuk semua profil."
+                t(
+                    "Only one shader can be used at a time. Applies to every profile.",
+                    "Hanya satu shader yang bisa dipakai. Berlaku untuk semua profil.",
+                )
             } else {
-                "Yang menyala dipakai saat game dibuka. Berlaku untuk semua profil."
+                t(
+                    "Packs that are on load with the game. Applies to every profile.",
+                    "Yang menyala dipakai saat game dibuka. Berlaku untuk semua profil.",
+                )
             },
             13.,
             MUTED,
@@ -221,9 +243,12 @@ impl Launcher {
                                 |root| {
                                     packs::set_active(root, kind, &file, !on)?;
                                     Ok(if on {
-                                        "Tidak dipakai lagi"
+                                        t("No longer in use", "Tidak dipakai lagi")
                                     } else {
-                                        "Dipakai saat game dibuka"
+                                        t(
+                                            "Will be used when the game opens",
+                                            "Dipakai saat game dibuka",
+                                        )
                                     }
                                     .into())
                                 },
@@ -247,10 +272,18 @@ impl Launcher {
     fn custom_profiles(&self, cx: &mut Ui) -> Div {
         let mut actions = row().pt_4().flex_wrap();
         for (id, name, action) in [
-            ("custom-next", "Profil berikutnya", Action::Next),
-            ("custom-add", "Buat kustom", Action::Add),
-            ("custom-folder", "Mod tambahan", Action::Folder),
-            ("custom-archive", "Arsipkan", Action::Archive),
+            (
+                "custom-next",
+                t("Next profile", "Profil berikutnya"),
+                Action::Next,
+            ),
+            ("custom-add", t("Create custom", "Buat kustom"), Action::Add),
+            (
+                "custom-folder",
+                t("Extra mods", "Mod tambahan"),
+                Action::Folder,
+            ),
+            ("custom-archive", t("Archive", "Arsipkan"), Action::Archive),
         ] {
             actions = actions.child(
                 button(id, name, Tone::Plain)
@@ -258,10 +291,14 @@ impl Launcher {
             );
         }
         let account = match &self.session {
-            crate::work::Session::Account(client) => {
-                (format!("Keluar dari {}", client.name), Action::Logout)
-            }
-            _ => ("Masuk ZokuAccount".into(), Action::Login),
+            crate::work::Session::Account(client) => (
+                tr!("Sign out of {}", "Keluar dari {}", client.name),
+                Action::Logout,
+            ),
+            _ => (
+                t("Sign in to ZokuAccount", "Masuk ZokuAccount").into(),
+                Action::Login,
+            ),
         };
         actions.child(
             button("custom-account", account.0, Tone::Plain)

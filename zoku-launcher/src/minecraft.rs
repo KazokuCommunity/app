@@ -1,3 +1,4 @@
+use crate::lang::{t, tr};
 use crate::{account::Game, crash, setup};
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
@@ -68,11 +69,14 @@ fn java_settings(java: &Path) -> Result<String> {
     let check = java_command(java)
         .args(["-XshowSettings:properties", "-version"])
         .output()
-        .context("Java 21 tidak bisa dijalankan")?;
+        .context(t(
+            "Java 21 couldn't be started",
+            "Java 21 tidak bisa dijalankan",
+        ))?;
     let settings = String::from_utf8_lossy(&check.stderr).into_owned();
     ensure!(
         check.status.success() && java_ok(&settings),
-        "Diperlukan Java 21 x64"
+        t("Java 21 x64 is required", "Diperlukan Java 21 x64")
     );
     Ok(settings)
 }
@@ -91,7 +95,10 @@ fn find_java() -> Result<PathBuf> {
         return Ok(java);
     }
     let managed = setup::java_path_in(&setup::home()?);
-    check_java(&managed).context("Java 21 belum ada. Tekan UNDUH.")?;
+    check_java(&managed).context(t(
+        "Java 21 isn't installed. Press DOWNLOAD.",
+        "Java 21 belum ada. Tekan UNDUH.",
+    ))?;
     Ok(managed)
 }
 pub fn scrub(command: &mut Command) {
@@ -156,7 +163,8 @@ fn args(doc: &Value, kind: &str) -> Vec<String> {
     out
 }
 fn path_str(p: &Path) -> Result<&str> {
-    p.to_str().context("Jalur bukan UTF-8")
+    p.to_str()
+        .context(t("The path isn't UTF-8", "Jalur bukan UTF-8"))
 }
 
 fn java_path(path: &Path) -> Result<PathBuf> {
@@ -268,20 +276,31 @@ pub fn play(
     quit: &AtomicBool,
     started: impl FnOnce(),
 ) -> Result<()> {
-    ensure!((2..=32).contains(&launch.ram), "Batas memori tidak valid");
+    ensure!(
+        (2..=32).contains(&launch.ram),
+        t("The memory limit is not valid", "Batas memori tidak valid")
+    );
     let java = match &launch.java {
         Some(java) => {
-            check_java(java).context("Java pilihan Anda di Pengaturan profil bukan Java 21 x64")?;
+            check_java(java).context(t(
+                "The Java you chose in Profile settings isn't Java 21 x64",
+                "Java pilihan Anda di Pengaturan profil bukan Java 21 x64",
+            ))?;
             java.clone()
         }
         None => java()?,
     };
-    let home = java_path(&setup::home()?).context("Minecraft belum dipasang. Tekan UNDUH.")?;
+    let home = java_path(&setup::home()?).context(t(
+        "Minecraft isn't installed. Press DOWNLOAD.",
+        "Minecraft belum dipasang. Tekan UNDUH.",
+    ))?;
     let game = java_path(&root.join("game"))?;
     let read = |id: &str| -> Result<Value> {
         Ok(serde_json::from_slice(
-            &fs::read(home.join(format!("versions/{id}/{id}.json")))
-                .context("Metadata Minecraft atau NeoForge belum tersedia")?,
+            &fs::read(home.join(format!("versions/{id}/{id}.json"))).context(t(
+                "Minecraft or NeoForge metadata is missing",
+                "Metadata Minecraft atau NeoForge belum tersedia",
+            ))?,
         )?)
     };
     let loader_id = "neoforge-21.1.268";
@@ -291,7 +310,10 @@ pub fn play(
         loader["inheritsFrom"] == "1.21.1"
             && loader["id"] == loader_id
             && vanilla["id"] == "1.21.1",
-        "Versi NeoForge tidak sesuai"
+        t(
+            "The NeoForge version doesn't match",
+            "Versi NeoForge tidak sesuai"
+        )
     );
     let libs = home.join("libraries");
     let assets = home.join("assets");
@@ -299,24 +321,32 @@ pub fn play(
     fs::create_dir_all(&natives)?;
     let index = vanilla["assetIndex"]["id"]
         .as_str()
-        .context("Indeks aset kosong")?;
+        .context(t("The asset index is empty", "Indeks aset kosong"))?;
     ensure!(
         assets.join(format!("indexes/{index}.json")).is_file(),
-        "Instal aset Minecraft 1.21.1 dahulu"
+        t(
+            "Install the Minecraft 1.21.1 assets first",
+            "Instal aset Minecraft 1.21.1 dahulu"
+        )
     );
     let mut seen = HashSet::new();
     let mut paths = vec![];
     for doc in [&loader, &vanilla] {
         for lib in doc["libraries"]
             .as_array()
-            .context("Metadata pustaka hilang")?
+            .context(t("Library metadata is missing", "Metadata pustaka hilang"))?
         {
             if !allowed(lib) {
                 continue;
             }
-            let name = lib["name"].as_str().context("Pustaka tanpa nama")?;
+            let name = lib["name"]
+                .as_str()
+                .context(t("A library without a name", "Pustaka tanpa nama"))?;
             let parts: Vec<_> = name.split(':').collect();
-            ensure!(parts.len() >= 3, "Koordinat pustaka salah");
+            ensure!(
+                parts.len() >= 3,
+                t("Wrong library coordinates", "Koordinat pustaka salah")
+            );
             let suffix = parts.get(3).map(|v| format!("-{v}")).unwrap_or_default();
             if !seen.insert((parts[0], parts[1], suffix.clone())) {
                 continue;
@@ -335,22 +365,38 @@ pub fn play(
                     .as_str()
                     .unwrap_or(&default),
             );
-            ensure!(file.is_file(), "Pustaka belum dipasang: {name}");
+            ensure!(
+                file.is_file(),
+                "{}",
+                tr!(
+                    "Library not installed: {name}",
+                    "Pustaka belum dipasang: {name}"
+                )
+            );
             paths.push(file);
         }
     }
     let jar = home.join("versions/1.21.1/1.21.1.jar");
-    ensure!(jar.is_file(), "Minecraft 1.21.1 belum dipasang");
+    ensure!(
+        jar.is_file(),
+        t(
+            "Minecraft 1.21.1 isn't installed",
+            "Minecraft 1.21.1 belum dipasang"
+        )
+    );
     // NeoForge loads the patched client through its production client provider.
     // The vanilla client on the classpath would export the same packages twice.
     let cp = env::join_paths(paths)?
         .into_string()
-        .map_err(|_| anyhow::anyhow!("Classpath tidak valid"))?;
+        .map_err(|_| anyhow::anyhow!(t("The classpath is not valid", "Classpath tidak valid")))?;
     let mut command = java_command(&java);
     // Keluaran Java disimpan supaya penyebab crash bisa dibaca.
     let output = game.join(crash::OUTPUT);
     fs::create_dir_all(game.join("logs"))?;
-    let file = fs::File::create(&output).context("Log game tidak bisa ditulis")?;
+    let file = fs::File::create(&output).context(t(
+        "The game log couldn't be written",
+        "Log game tidak bisa ditulis",
+    ))?;
     command
         .current_dir(&game)
         .stdout(Stdio::from(file.try_clone()?))
@@ -365,7 +411,7 @@ pub fn play(
     let extra = launch.args.iter().map(|arg| (arg.clone(), false));
     let rest = [loader["mainClass"]
         .as_str()
-        .context("Main class tidak ada")?
+        .context(t("The main class is missing", "Main class tidak ada"))?
         .to_string()]
     .into_iter()
     .chain(args(&vanilla, "game"))
@@ -411,12 +457,17 @@ pub fn play(
         }
         ensure!(
             !arg.contains("\u{24}{"),
-            "Metadata memerlukan parameter yang belum didukung"
+            t(
+                "The metadata needs an unsupported parameter",
+                "Metadata memerlukan parameter yang belum didukung"
+            )
         );
         command.arg(arg);
     }
     let since = SystemTime::now();
-    let mut child = command.spawn().context("Gagal memulai Java")?;
+    let mut child = command
+        .spawn()
+        .context(t("Java couldn't be started", "Gagal memulai Java"))?;
     started();
     let status = wait(&mut child, quit, Duration::from_secs(20))?;
     if quit.load(Ordering::Relaxed) {

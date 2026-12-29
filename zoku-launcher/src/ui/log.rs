@@ -24,12 +24,19 @@ impl Launcher {
             .log_path
             .as_deref()
             .and_then(|path| path.file_name())
-            .map(|name| format!("{} · {} baris", name.to_string_lossy(), self.log.len()))
+            .map(|name| {
+                tr!(
+                    "{} · {} lines",
+                    "{} · {} baris",
+                    name.to_string_lossy(),
+                    self.log.len()
+                )
+            })
             .unwrap_or_default();
         let actions = row()
             .child(label(name, 12., MUTED).pr_2())
             .child(
-                button("log-refresh", "Segarkan", Tone::Plain).on_click(cx.listener(
+                button("log-refresh", t("Refresh", "Segarkan"), Tone::Plain).on_click(cx.listener(
                     |ui, _, _, cx| {
                         ui.load_log();
                         cx.notify()
@@ -37,25 +44,30 @@ impl Launcher {
                 )),
             )
             .child(
-                button("log-copy", "Salin", Tone::Plain).on_click(cx.listener(|ui, _, _, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(ui.log.join("\n")));
-                    ui.message = "Log disalin".into();
-                    cx.notify()
-                })),
+                button("log-copy", t("Copy", "Salin"), Tone::Plain).on_click(cx.listener(
+                    |ui, _, _, cx| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(ui.log.join("\n")));
+                        ui.message = t("Log copied", "Log disalin").into();
+                        cx.notify()
+                    },
+                )),
             )
             .child(
-                button("log-folder", "Buka folder", Tone::Plain)
+                button("log-folder", t("Open folder", "Buka folder"), Tone::Plain)
                     .on_click(cx.listener(|ui, _, _, cx| ui.open_folder("game/logs", cx))),
             )
             .child(
-                button("log-upload", "Bagikan log", Tone::Primary)
+                button("log-upload", t("Share log", "Bagikan log"), Tone::Primary)
                     .on_click(cx.listener(|ui, _, w, cx| ui.open(Popup::Upload, w, cx))),
             );
         let lines = self.log.clone();
         let content = if lines.is_empty() {
             empty(
                 "log",
-                "Belum ada log. Log muncul setelah Minecraft dijalankan.",
+                t(
+                    "No log yet. It appears after Minecraft has been started.",
+                    "Belum ada log. Log muncul setelah Minecraft dijalankan.",
+                ),
             )
             .into_any_element()
         } else {
@@ -82,7 +94,10 @@ impl Launcher {
             .flex()
             .flex_col()
             .pb_5()
-            .child(self.heading("Log Minecraft").child(actions))
+            .child(
+                self.heading(t("Minecraft log", "Log Minecraft"))
+                    .child(actions),
+            )
             .child(
                 div()
                     .flex_1()

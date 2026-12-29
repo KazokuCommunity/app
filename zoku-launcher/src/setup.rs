@@ -1,4 +1,5 @@
 //! Memasang Java 21, Minecraft, dan NeoForge ke folder yang dikelola launcher.
+use crate::lang::{t, tr};
 use crate::{minecraft, pack};
 use anyhow::{Context, Result, bail, ensure};
 use ring::digest;
@@ -47,10 +48,24 @@ pub struct Item {
 impl Item {
     /// Membaca objek `{url, sha1, size}` seperti yang dipakai metadata Mojang.
     fn new(meta: &Value, path: PathBuf) -> Result<Self> {
-        let url = meta["url"].as_str().context("Metadata tanpa alamat")?;
-        let sha1 = meta["sha1"].as_str().context("Metadata tanpa SHA-1")?;
-        ensure!(secure(url), "Alamat unduhan harus HTTPS: {url}");
-        ensure!(is_sha1(sha1), "SHA-1 tidak valid");
+        let url = meta["url"]
+            .as_str()
+            .context(t("Metadata without an address", "Metadata tanpa alamat"))?;
+        let sha1 = meta["sha1"]
+            .as_str()
+            .context(t("Metadata without a SHA-1", "Metadata tanpa SHA-1"))?;
+        ensure!(
+            secure(url),
+            "{}",
+            tr!(
+                "Download addresses must use HTTPS: {url}",
+                "Alamat unduhan harus HTTPS: {url}"
+            )
+        );
+        ensure!(
+            is_sha1(sha1),
+            t("The SHA-1 is not valid", "SHA-1 tidak valid")
+        );
         Ok(Self {
             url: url.into(),
             path,
@@ -88,7 +103,8 @@ fn safe_join(root: &Path, relative: &str) -> Result<PathBuf> {
             && relative
                 .split('/')
                 .all(|part| !matches!(part, "" | "." | "..")),
-        "Jalur tidak aman: {relative}"
+        "{}",
+        tr!("Unsafe path: {relative}", "Jalur tidak aman: {relative}")
     );
     Ok(relative
         .split('/')
@@ -145,7 +161,10 @@ fn download(agent: &ureq::Agent, item: &Item, checked: Checked, stop: &AtomicBoo
     if valid() {
         return Ok(());
     }
-    let parent = item.path.parent().context("Jalur berkas tidak valid")?;
+    let parent = item
+        .path
+        .parent()
+        .context(t("A file path is not valid", "Jalur berkas tidak valid"))?;
     fs::create_dir_all(parent)?;
     let limit = if item.size > 0 { item.size } else { 64 << 20 };
     let attempt = || -> Result<()> {
@@ -153,28 +172,39 @@ fn download(agent: &ureq::Agent, item: &Item, checked: Checked, stop: &AtomicBoo
             .get(&item.url)
             .set("Accept-Encoding", "identity")
             .call()
-            .context("Gagal mengunduh. Periksa internet lalu coba lagi.")?;
+            .context(t(
+                "Download failed. Check your internet connection, then try again.",
+                "Gagal mengunduh. Periksa internet lalu coba lagi.",
+            ))?;
         let mut source = response.into_reader().take(limit + 1);
         let mut temp = tempfile::NamedTempFile::new_in(parent)?;
         let mut buf = [0; 65536];
         loop {
             ensure!(
                 !stop.load(Ordering::Relaxed),
-                "Unduhan dijeda. Pilih Lanjutkan."
+                t(
+                    "Download paused. Press DOWNLOAD to continue.",
+                    "Unduhan dijeda. Pilih Lanjutkan."
+                )
             );
-            let n = source.read(&mut buf).context("Unduhan terputus")?;
+            let n = source
+                .read(&mut buf)
+                .context(t("The download was interrupted", "Unduhan terputus"))?;
             if n == 0 {
                 break;
             }
-            temp.write_all(&buf[..n])
-                .context("Gagal menulis. Periksa ruang disk.")?;
+            temp.write_all(&buf[..n]).context(t(
+                "Couldn't write to disk. Check your free space.",
+                "Gagal menulis. Periksa ruang disk.",
+            ))?;
         }
         ensure!(
             file_sha1(temp.path())? == item.sha1,
-            "SHA-1 tidak cocok: {}",
-            item.url
+            "{}",
+            tr!("SHA-1 mismatch: {}", "SHA-1 tidak cocok: {}", item.url)
         );
-        temp.persist(&item.path).context("Gagal menyimpan berkas")?;
+        temp.persist(&item.path)
+            .context(t("Couldn't save a file", "Gagal menyimpan berkas"))?;
         Ok(())
     };
     retry(stop, attempt)
@@ -204,7 +234,10 @@ fn fetch_all(
                     while !failed.load(Ordering::Relaxed) {
                         ensure!(
                             !stop.load(Ordering::Relaxed),
-                            "Unduhan dijeda. Pilih Lanjutkan."
+                            t(
+                                "Download paused. Press DOWNLOAD to continue.",
+                                "Unduhan dijeda. Pilih Lanjutkan."
+                            )
                         );
                         let Some(item) = items.get(next.fetch_add(1, Ordering::Relaxed)) else {
                             break;
@@ -228,22 +261,29 @@ fn fetch_all(
             })
             .collect();
         for worker in workers {
-            worker
-                .join()
-                .map_err(|_| anyhow::anyhow!("Unduhan berhenti"))??;
+            worker.join().map_err(|_| {
+                anyhow::anyhow!(t("The download ended unexpectedly", "Unduhan berhenti"))
+            })??;
         }
         Ok(())
     })
 }
 
 fn get_json(url: &str) -> Result<Vec<u8>> {
-    ensure!(secure(url), "Alamat unduhan harus HTTPS: {url}");
+    ensure!(
+        secure(url),
+        "{}",
+        tr!(
+            "Download addresses must use HTTPS: {url}",
+            "Alamat unduhan harus HTTPS: {url}"
+        )
+    );
     // Daftar berkasnya kecil, jadi jeda percobaan ulang tidak perlu bisa dibatalkan.
     retry(&AtomicBool::new(false), || {
-        let response = http()
-            .get(url)
-            .call()
-            .context("Gagal mengambil daftar berkas. Periksa internet.")?;
+        let response = http().get(url).call().context(t(
+            "Couldn't get the file list. Check your internet connection.",
+            "Gagal mengambil daftar berkas. Periksa internet.",
+        ))?;
         let mut data = Vec::new();
         response
             .into_reader()
@@ -256,11 +296,14 @@ fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_slice(&fs::read(path).ok()?).ok()
 }
 fn write_file(path: &Path, data: &[u8]) -> Result<()> {
-    let parent = path.parent().context("Jalur berkas tidak valid")?;
+    let parent = path
+        .parent()
+        .context(t("A file path is not valid", "Jalur berkas tidak valid"))?;
     fs::create_dir_all(parent)?;
     let mut temp = tempfile::NamedTempFile::new_in(parent)?;
     temp.write_all(data)?;
-    temp.persist(path).context("Gagal menyimpan berkas")?;
+    temp.persist(path)
+        .context(t("Couldn't save a file", "Gagal menyimpan berkas"))?;
     Ok(())
 }
 
@@ -274,9 +317,19 @@ fn version_doc(sources: &Sources, home: &Path) -> Result<Value> {
     let entry = manifest["versions"]
         .as_array()
         .and_then(|list| list.iter().find(|v| v["id"] == VERSION))
-        .context("Versi Minecraft tidak ada di daftar Mojang")?;
-    let data = get_json(entry["url"].as_str().context("Alamat versi kosong")?)?;
-    ensure!(entry["sha1"] == sha1_hex(&data), "Metadata Minecraft rusak");
+        .context(t(
+            "This Minecraft version isn't in Mojang's list",
+            "Versi Minecraft tidak ada di daftar Mojang",
+        ))?;
+    let data = get_json(
+        entry["url"]
+            .as_str()
+            .context(t("The version address is empty", "Alamat versi kosong"))?,
+    )?;
+    ensure!(
+        entry["sha1"] == sha1_hex(&data),
+        t("Minecraft metadata is damaged", "Metadata Minecraft rusak")
+    );
     write_file(&path, &data)?;
     Ok(serde_json::from_slice(&data)?)
 }
@@ -285,14 +338,16 @@ fn library_items(home: &Path, doc: &Value) -> Result<Vec<Item>> {
     let mut items = vec![];
     for library in doc["libraries"]
         .as_array()
-        .context("Metadata pustaka hilang")?
+        .context(t("Library metadata is missing", "Metadata pustaka hilang"))?
     {
         let artifact = &library["downloads"]["artifact"];
         // Alamat kosong berarti berkas dibuat oleh installer, bukan diunduh.
         if !minecraft::allowed(library) || artifact["url"].as_str().is_none_or(str::is_empty) {
             continue;
         }
-        let relative = artifact["path"].as_str().context("Pustaka tanpa jalur")?;
+        let relative = artifact["path"]
+            .as_str()
+            .context(t("A library without a path", "Pustaka tanpa jalur"))?;
         let path = safe_join(&home.join("libraries"), relative)?;
         items.push(Item::new(artifact, path)?);
     }
@@ -312,26 +367,51 @@ fn minecraft_files(
         &doc["downloads"]["client"],
         home.join(format!("versions/{VERSION}/{VERSION}.jar")),
     )?);
-    fetch_all(&items, "Mengunduh Minecraft", checked, stop, report)?;
+    fetch_all(
+        &items,
+        t("Downloading Minecraft", "Mengunduh Minecraft"),
+        checked,
+        stop,
+        report,
+    )?;
 
     let id = doc["assetIndex"]["id"]
         .as_str()
-        .context("Indeks aset kosong")?;
+        .context(t("The asset index is empty", "Indeks aset kosong"))?;
     let index_path = safe_join(&home.join("assets/indexes"), &format!("{id}.json"))?;
     let index = Item::new(&doc["assetIndex"], index_path.clone())?;
-    fetch_all(&[index], "Mengunduh daftar aset", checked, stop, report)?;
-    let index = read_json(&index_path).context("Indeks aset rusak")?;
+    fetch_all(
+        &[index],
+        t("Downloading the asset list", "Mengunduh daftar aset"),
+        checked,
+        stop,
+        report,
+    )?;
+    let index =
+        read_json(&index_path).context(t("The asset index is damaged", "Indeks aset rusak"))?;
     let objects = home.join("assets/objects");
     let mut items = vec![];
     for object in index["objects"]
         .as_object()
-        .context("Indeks aset rusak")?
+        .context(t("The asset index is damaged", "Indeks aset rusak"))?
         .values()
     {
-        let hash = object["hash"].as_str().context("Aset tanpa hash")?;
-        ensure!(is_sha1(hash), "Hash aset tidak valid");
+        let hash = object["hash"]
+            .as_str()
+            .context(t("An asset without a hash", "Aset tanpa hash"))?;
+        ensure!(
+            is_sha1(hash),
+            t("An asset hash is not valid", "Hash aset tidak valid")
+        );
         let url = format!("{}/{}/{hash}", sources.assets, &hash[..2]);
-        ensure!(secure(&url), "Alamat unduhan harus HTTPS: {url}");
+        ensure!(
+            secure(&url),
+            "{}",
+            tr!(
+                "Download addresses must use HTTPS: {url}",
+                "Alamat unduhan harus HTTPS: {url}"
+            )
+        );
         items.push(Item {
             url,
             path: objects.join(&hash[..2]).join(hash),
@@ -339,7 +419,13 @@ fn minecraft_files(
             size: object["size"].as_u64().unwrap_or(0),
         });
     }
-    fetch_all(&items, "Mengunduh aset", checked, stop, report)
+    fetch_all(
+        &items,
+        t("Downloading assets", "Mengunduh aset"),
+        checked,
+        stop,
+        report,
+    )
 }
 
 /// Lokasi Java yang dipasang launcher di dalam folder `home`.
@@ -367,14 +453,21 @@ fn java_runtime(
             };
             let index: Value = serde_json::from_slice(&get_json(sources.runtimes)?)?;
             let manifest = &index[platform]["java-runtime-delta"][0]["manifest"];
-            let url = manifest["url"].as_str().context("Java 21 tidak tersedia")?;
+            let url = manifest["url"]
+                .as_str()
+                .context(t("Java 21 isn't available", "Java 21 tidak tersedia"))?;
             let data = get_json(url)?;
-            ensure!(manifest["sha1"] == sha1_hex(&data), "Daftar Java rusak");
+            ensure!(
+                manifest["sha1"] == sha1_hex(&data),
+                t("The Java file list is damaged", "Daftar Java rusak")
+            );
             write_file(&saved, &data)?;
             serde_json::from_slice(&data)?
         }
     };
-    let files = listing["files"].as_object().context("Daftar Java rusak")?;
+    let files = listing["files"]
+        .as_object()
+        .context(t("The Java file list is damaged", "Daftar Java rusak"))?;
     let mut items = vec![];
     for (name, entry) in files {
         let path = safe_join(&root, name)?;
@@ -382,10 +475,22 @@ fn java_runtime(
             Some("directory") => fs::create_dir_all(&path)?,
             Some("file") => items.push(Item::new(&entry["downloads"]["raw"], path)?),
             Some("link") => {}
-            _ => bail!("Jenis berkas Java tidak dikenal: {name}"),
+            _ => bail!(
+                "{}",
+                tr!(
+                    "Unknown Java file type: {name}",
+                    "Jenis berkas Java tidak dikenal: {name}"
+                )
+            ),
         }
     }
-    fetch_all(&items, "Mengunduh Java 21", checked, stop, report)?;
+    fetch_all(
+        &items,
+        t("Downloading Java 21", "Mengunduh Java 21"),
+        checked,
+        stop,
+        report,
+    )?;
     #[cfg(unix)]
     for (name, entry) in files {
         use std::os::unix::fs::PermissionsExt;
@@ -394,8 +499,13 @@ fn java_runtime(
             fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
         }
         if entry["type"] == "link" {
-            let target = entry["target"].as_str().context("Tautan tanpa tujuan")?;
-            ensure!(link_stays_inside(name, target), "Tautan Java tidak aman");
+            let target = entry["target"]
+                .as_str()
+                .context(t("A link without a target", "Tautan tanpa tujuan"))?;
+            ensure!(
+                link_stays_inside(name, target),
+                t("A Java link is not safe", "Tautan Java tidak aman")
+            );
             if fs::symlink_metadata(&path).is_err() {
                 std::os::unix::fs::symlink(target, &path)?;
             }
@@ -445,7 +555,7 @@ fn neoforge(
     let meta = serde_json::json!({"url": installer.0, "sha1": installer.1});
     fetch_all(
         &[Item::new(&meta, jar.clone())?],
-        "Mengunduh NeoForge",
+        t("Downloading NeoForge", "Mengunduh NeoForge"),
         checked,
         stop,
         report,
@@ -458,7 +568,13 @@ fn neoforge(
     if marker.is_file() {
         fs::remove_file(&marker)?;
     }
-    report("Memasang NeoForge (beberapa menit)…".into());
+    report(
+        t(
+            "Installing NeoForge (a few minutes)…",
+            "Memasang NeoForge (beberapa menit)…",
+        )
+        .into(),
+    );
     let log = cache.join("neoforge-install.log");
     let output = fs::File::create(&log)?;
     let mut command = minecraft::java_command(java);
@@ -471,12 +587,14 @@ fn neoforge(
         .stdout(output.try_clone()?)
         .stderr(output);
     minecraft::scrub(&mut command);
-    let mut child = command.spawn().context("Gagal memulai Java")?;
+    let mut child = command
+        .spawn()
+        .context(t("Java couldn't be started", "Gagal memulai Java"))?;
     let status = loop {
         if stop.load(Ordering::Relaxed) {
             let _ = child.kill();
             let _ = child.wait();
-            bail!("Pemasangan dibatalkan");
+            bail!(t("Installation cancelled", "Pemasangan dibatalkan"));
         }
         if let Some(status) = child.try_wait()? {
             break status;
@@ -485,8 +603,12 @@ fn neoforge(
     };
     ensure!(
         status.success() && loader.is_file() && client.is_file(),
-        "Pemasangan NeoForge gagal. Lihat {}",
-        log.display()
+        "{}",
+        tr!(
+            "NeoForge couldn't be installed. See {}",
+            "Pemasangan NeoForge gagal. Lihat {}",
+            log.display()
+        )
     );
     write_file(&marker, file_sha1(&client)?.as_bytes())
 }
@@ -499,7 +621,10 @@ pub fn home() -> Result<PathBuf> {
     match external_home() {
         Some(path) => Ok(path),
         None => Ok(crate::data_dir()
-            .context("Folder data tidak ditemukan")?
+            .context(t(
+                "The data folder wasn't found",
+                "Folder data tidak ditemukan",
+            ))?
             .join("Kazoku/minecraft")),
     }
 }
@@ -536,10 +661,10 @@ pub fn prepare(thorough: bool, stop: &AtomicBool, report: &(impl Fn(String) + Sy
     minecraft_files(&OFFICIAL, &home, checked, stop, report)?;
     neoforge(&java, &home, NEOFORGE, checked, stop, report)?;
     let loader = read_json(&home.join(format!("versions/{LOADER}/{LOADER}.json")))
-        .context("Metadata NeoForge rusak")?;
+        .context(t("NeoForge metadata is damaged", "Metadata NeoForge rusak"))?;
     fetch_all(
         &library_items(&home, &loader)?,
-        "Memeriksa NeoForge",
+        t("Checking NeoForge", "Memeriksa NeoForge"),
         checked,
         stop,
         report,

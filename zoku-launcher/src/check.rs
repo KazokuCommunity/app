@@ -1,4 +1,5 @@
 //! Cek pembaruan launcher dan modpack tanpa memasang apa pun.
+use crate::lang::{t, tr};
 use crate::{account, pack, prefs::Variant, update};
 use anyhow::{Context, Result};
 use serde_json::Value;
@@ -25,9 +26,18 @@ pub struct Check {
 
 pub fn summary(installed: Option<&str>, latest: &str) -> String {
     match installed {
-        None => format!("Belum terpasang. Versi terbaru {latest}."),
-        Some(current) if current == latest => format!("Sudah versi terbaru ({latest})."),
-        Some(current) => format!("Versi {latest} tersedia (terpasang {current})."),
+        None => tr!(
+            "Not installed. The latest version is {latest}.",
+            "Belum terpasang. Versi terbaru {latest}."
+        ),
+        Some(current) if current == latest => tr!(
+            "You have the latest version ({latest}).",
+            "Sudah versi terbaru ({latest})."
+        ),
+        Some(current) => tr!(
+            "Version {latest} is available (installed: {current}).",
+            "Versi {latest} tersedia (terpasang {current})."
+        ),
     }
 }
 
@@ -79,9 +89,10 @@ pub fn launcher() -> Result<Check> {
 
 pub fn modpack(installed: Option<String>, wanted: Variant) -> Result<Check> {
     let (active, variant) = pack::active_release(&account::Client::public(), wanted)?;
-    let latest = active["pack_version"]
-        .as_str()
-        .context("Belum ada rilis modpack")?;
+    let latest = active["pack_version"].as_str().context(t(
+        "No modpack has been released yet",
+        "Belum ada rilis modpack",
+    ))?;
     let label = pack::version_label(latest, variant);
     Ok(Check {
         summary: summary(installed.as_deref(), &label),

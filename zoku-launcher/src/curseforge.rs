@@ -1,5 +1,6 @@
 //! CurseForge lewat server Kazoku, karena kunci API-nya tidak boleh ada di launcher.
 //! Berkasnya sendiri diunduh langsung dari CurseForge.
+use crate::lang::t;
 use crate::{
     account::origin,
     catalog::{Card, Detail, Download, Hash, Kind, Need, Picture, Release, Sort, Source, Store},
@@ -121,7 +122,13 @@ fn kind_name(kind: Kind) -> &'static str {
     }
 }
 fn known_id(id: &str) -> Result<&str> {
-    ensure!(id.parse::<u32>().is_ok(), "ID CurseForge tidak valid");
+    ensure!(
+        id.parse::<u32>().is_ok(),
+        t(
+            "The CurseForge ID is not valid",
+            "ID CurseForge tidak valid"
+        )
+    );
     Ok(id)
 }
 fn day(date: &str) -> String {
@@ -206,21 +213,21 @@ impl Api {
         }
         match request.call() {
             Err(ureq::Error::Status(503, _)) => Err(Problem::new(
-                "CurseForge belum dinyalakan",
-                "Admin Kazoku belum memasang kunci CurseForge di server. Pakai Modrinth dulu.",
+                t("CurseForge isn't turned on yet", "CurseForge belum dinyalakan"),
+                t("Kazoku's admins haven't added a CurseForge key to the server. Use Modrinth for now.", "Admin Kazoku belum memasang kunci CurseForge di server. Pakai Modrinth dulu."),
             )
             .into()),
             // Server Kazoku yang belum diperbarui tidak mengenal alamat ini.
             Err(ureq::Error::Status(404, reply)) if !reply.content_type().contains("problem") => {
                 Err(Problem::new(
-                    "CurseForge belum tersedia",
-                    "Server Kazoku perlu diperbarui lebih dulu. Pakai Modrinth dulu.",
+                    t("CurseForge isn't available yet", "CurseForge belum tersedia"),
+                    t("Kazoku's server needs an update first. Use Modrinth for now.", "Server Kazoku perlu diperbarui lebih dulu. Pakai Modrinth dulu."),
                 )
                 .into())
             }
             other => fetch::reply(other, SITE)?
                 .into_json()
-                .context("Jawaban CurseForge tidak bisa dibaca"),
+                .context(t("CurseForge's reply couldn't be read", "Jawaban CurseForge tidak bisa dibaca")),
         }
     }
 }
@@ -272,8 +279,14 @@ impl Store for Api {
                 .filter(|url| url.starts_with("https://www.curseforge.com/"))
                 .unwrap_or_else(|| format!("https://www.curseforge.com/projects/{id}")),
             links: [
-                pick("Kode sumber", links.map(|l| &l.source_url)),
-                pick("Laporkan masalah", links.map(|l| &l.issues_url)),
+                pick(
+                    t("Source code", "Kode sumber"),
+                    links.map(|l| &l.source_url),
+                ),
+                pick(
+                    t("Report an issue", "Laporkan masalah"),
+                    links.map(|l| &l.issues_url),
+                ),
                 pick("Wiki", links.map(|l| &l.wiki_url)),
             ]
             .into_iter()
@@ -306,7 +319,10 @@ impl Store for Api {
     }
 
     fn release(&self, project: Option<&str>, id: &str) -> Result<Option<Release>> {
-        let project = project.context("Versi CurseForge tanpa proyek")?;
+        let project = project.context(t(
+            "A CurseForge version without a project",
+            "Versi CurseForge tanpa proyek",
+        ))?;
         Ok(self
             .releases(project, Kind::Mod)?
             .into_iter()
@@ -321,14 +337,17 @@ impl Store for Api {
     ) -> Result<tempfile::NamedTempFile> {
         let Some(url) = &file.url else {
             return Err(Problem::new(
-                "Pembuatnya melarang unduhan lewat launcher",
-                "Berkas ini hanya boleh diunduh di situs CurseForge. Pilih mod lain, atau cari mod yang sama di Modrinth.",
+                t("The author doesn't allow launcher downloads", "Pembuatnya melarang unduhan lewat launcher"),
+                t("This file can only be downloaded from the CurseForge site. Pick another mod, or look for the same one on Modrinth.", "Berkas ini hanya boleh diunduh di situs CurseForge. Pilih mod lain, atau cari mod yang sama di Modrinth."),
             )
             .into());
         };
         ensure!(
             self.files.iter().any(|prefix| url.starts_with(prefix)),
-            "Alamat unduhan ditolak"
+            t(
+                "The download address was rejected",
+                "Alamat unduhan ditolak"
+            )
         );
         // Nama berkas CurseForge boleh berisi spasi dan tanda lain.
         let url = url::Url::parse(url)?;
@@ -348,12 +367,16 @@ fn redirected(url: &str, allowed: &[String]) -> Result<ureq::Request> {
     if !(300..400).contains(&reply.status()) {
         return Ok(fetch::get(url));
     }
-    let next = reply
-        .header("Location")
-        .context("Pengalihan tanpa tujuan")?;
+    let next = reply.header("Location").context(t(
+        "A redirect without a destination",
+        "Pengalihan tanpa tujuan",
+    ))?;
     ensure!(
         allowed.iter().any(|prefix| next.starts_with(prefix)),
-        "Alamat unduhan ditolak"
+        t(
+            "The download address was rejected",
+            "Alamat unduhan ditolak"
+        )
     );
     Ok(fetch::get(next))
 }

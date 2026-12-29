@@ -1,10 +1,14 @@
+use crate::lang::t;
 use crate::{Action, Update, account::Client, pack};
 use anyhow::{Context, Result, ensure};
 use std::{fs, path::PathBuf};
 
 pub fn folder(c: &Client) -> Result<PathBuf> {
     let account = uuid::Uuid::parse_str(&c.id)?;
-    let mut path = dirs::data_local_dir().context("Folder data tidak ditemukan")?;
+    let mut path = dirs::data_local_dir().context(t(
+        "The data folder wasn't found",
+        "Folder data tidak ditemukan",
+    ))?;
     for part in ["Kazoku", "profiles", &account.to_string()] {
         path.push(part);
         pack::directory(&path)?;
@@ -15,8 +19,14 @@ pub fn folder(c: &Client) -> Result<PathBuf> {
 // Acquire locks in the same order as manage. While the base is locked,
 // archiving can close the child handle before renaming on Windows.
 pub fn lock_custom(root: &std::path::Path) -> Result<fs::File> {
-    let _base = pack::lock(root.parent().context("Folder profil tidak ditemukan")?)?;
-    ensure!(root.is_dir(), "Profil sudah diarsipkan");
+    let _base = pack::lock(root.parent().context(t(
+        "The profile folder wasn't found",
+        "Folder profil tidak ditemukan",
+    ))?)?;
+    ensure!(
+        root.is_dir(),
+        t("This profile has been archived", "Profil sudah diarsipkan")
+    );
     pack::lock(root)
 }
 
@@ -50,14 +60,14 @@ pub fn manage(base: PathBuf, action: Action, selected: u64) -> Result<Update> {
             next = last_archived
                 .max(*ids.last().unwrap())
                 .checked_add(1)
-                .context("Nomor profil habis")?;
+                .context(t("No profile numbers left", "Nomor profil habis"))?;
             fs::create_dir(base.join(next.to_string()))?;
             fs::create_dir(base.join(next.to_string()).join("tambahan"))?;
         }
         Action::Archive | Action::Folder => {
             ensure!(
                 selected != 0 && ids.contains(&selected),
-                "Pilih profil kustom"
+                t("Choose a custom profile", "Pilih profil kustom")
             );
             let root = base.join(selected.to_string());
             let guard = pack::lock(&root)?;

@@ -45,15 +45,15 @@ impl Launcher {
             .pb_3()
             .child(div().flex_1().child(self.fields.query.clone()))
             .child(
-                button("search", "Cari", Tone::Primary)
+                button("search", t("Search", "Cari"), Tone::Primary)
                     .h(px(38.))
                     .on_click(cx.listener(|ui, _, _, cx| ui.search(0, cx))),
             );
         let content = match &library.hits {
             Load::Done(hits) if hits.is_empty() => empty(
                 "search",
-                format!(
-                    "Tidak ada {} yang cocok untuk Minecraft {}. Coba kata lain, atau ganti situsnya.",
+                tr!(
+                    "No {} found for Minecraft {}. Try other words, or switch sites.", "Tidak ada {} yang cocok untuk Minecraft {}. Coba kata lain, atau ganti situsnya.",
                     library.kind.name().to_lowercase(),
                     crate::setup::VERSION
                 ),
@@ -83,7 +83,7 @@ impl Launcher {
             .size_full()
             .flex()
             .flex_col()
-            .child(self.heading("Pustaka"))
+            .child(self.heading(t("Library", "Pustaka")))
             .child(search)
             .child(filters)
             .child(content)
@@ -98,7 +98,7 @@ impl Launcher {
             .child(icon("sun", 18., LANTERN_HOT))
             .child(
                 label(
-                    "Shader baru terlihat di game bila mod Iris terpasang. Cari Iris di tab Mod, atau pakai profil yang sudah membawanya.",
+                    t("Shaders only show in the game with the Iris mod installed. Find Iris in the Mods tab, or use a profile that includes it.", "Shader baru terlihat di game bila mod Iris terpasang. Cari Iris di tab Mod, atau pakai profil yang sudah membawanya."),
                     13.,
                     0xffd9ae,
                 )
@@ -210,13 +210,15 @@ impl Launcher {
     /// Tombol pasang, atau alasan kenapa tidak perlu dipasang.
     fn install_button(&self, id: ElementId, card: &Card, cx: &mut Ui) -> AnyElement {
         match self.owned(card) {
-            Owned::Installed => unavailable("Terpasang").into_any_element(),
-            Owned::InPack => unavailable("Di modpack").into_any_element(),
-            Owned::No if self.playing => unavailable("Tutup game dulu").into_any_element(),
-            Owned::No if self.busy.is_some() => unavailable("Tunggu").into_any_element(),
+            Owned::Installed => unavailable(t("Installed", "Terpasang")).into_any_element(),
+            Owned::InPack => unavailable(t("In modpack", "Di modpack")).into_any_element(),
+            Owned::No if self.playing => {
+                unavailable(t("Close the game first", "Tutup game dulu")).into_any_element()
+            }
+            Owned::No if self.busy.is_some() => unavailable(t("Wait", "Tunggu")).into_any_element(),
             Owned::No => {
                 let card = card.clone();
-                button(id, "Pasang", Tone::Primary)
+                button(id, t("Install", "Pasang"), Tone::Primary)
                     .on_click(cx.listener(move |ui, _, _, cx| {
                         cx.stop_propagation();
                         ui.add_from_library(&card, None, cx)
@@ -248,7 +250,7 @@ impl Launcher {
                         row()
                             .child(strong(card.title.clone(), 15.).truncate())
                             .child(
-                                label(format!("oleh {}", card.author), 12., MUTED)
+                                label(tr!("by {}", "oleh {}", card.author), 12., MUTED)
                                     .flex_shrink_0()
                                     .max_w(px(180.))
                                     .truncate(),
@@ -259,12 +261,16 @@ impl Launcher {
                         row()
                             .gap_3()
                             .child(label(
-                                format!("{} unduhan", view::compact(card.downloads)),
+                                tr!("{} downloads", "{} unduhan", view::compact(card.downloads)),
                                 12.,
                                 MUTED,
                             ))
                             .child(label(
-                                format!("Diperbarui {}", view::short_date(&card.updated)),
+                                tr!(
+                                    "Updated {}",
+                                    "Diperbarui {}",
+                                    view::short_date(&card.updated)
+                                ),
                                 12.,
                                 MUTED,
                             )),
@@ -281,14 +287,25 @@ impl Launcher {
             .justify_center()
             .pt_2()
             .when(page > 1, |d| {
-                d.child(button("page-back", "Sebelumnya", Tone::Plain).on_click(
-                    cx.listener(move |ui, _, _, cx| ui.search(offset.saturating_sub(PER_PAGE), cx)),
-                ))
+                d.child(
+                    button("page-back", t("Previous", "Sebelumnya"), Tone::Plain).on_click(
+                        cx.listener(move |ui, _, _, cx| {
+                            ui.search(offset.saturating_sub(PER_PAGE), cx)
+                        }),
+                    ),
+                )
             })
-            .child(label(format!("Halaman {page} dari {pages}"), 13., MUTED).px_3())
+            .child(
+                label(
+                    tr!("Page {page} of {pages}", "Halaman {page} dari {pages}"),
+                    13.,
+                    MUTED,
+                )
+                .px_3(),
+            )
             .when(page < pages, |d| {
                 d.child(
-                    button("page-next", "Berikutnya", Tone::Plain).on_click(
+                    button("page-next", t("Next", "Berikutnya"), Tone::Plain).on_click(
                         cx.listener(move |ui, _, _, cx| ui.search(offset + PER_PAGE, cx)),
                     ),
                 )
@@ -321,15 +338,19 @@ impl Launcher {
                         row()
                             .gap_3()
                             .when(!card.author.is_empty(), |d| {
-                                d.child(label(format!("oleh {}", card.author), 12., MUTED))
+                                d.child(label(tr!("by {}", "oleh {}", card.author), 12., MUTED))
                             })
                             .child(label(
-                                format!("{} unduhan", view::compact(card.downloads)),
+                                tr!("{} downloads", "{} unduhan", view::compact(card.downloads)),
                                 12.,
                                 MUTED,
                             ))
                             .child(label(
-                                format!("Diperbarui {}", view::short_date(&card.updated)),
+                                tr!(
+                                    "Updated {}",
+                                    "Diperbarui {}",
+                                    view::short_date(&card.updated)
+                                ),
                                 12.,
                                 MUTED,
                             )),
@@ -341,18 +362,21 @@ impl Launcher {
             .justify_between()
             .h(px(48.))
             .child(
-                button("project-back", "Kembali ke hasil", Tone::Plain).on_click(cx.listener(
-                    |ui, _, _, cx| {
-                        ui.library.open = None;
-                        cx.notify()
-                    },
-                )),
+                button(
+                    "project-back",
+                    t("Back to results", "Kembali ke hasil"),
+                    Tone::Plain,
+                )
+                .on_click(cx.listener(|ui, _, _, cx| {
+                    ui.library.open = None;
+                    cx.notify()
+                })),
             )
             .when_some(page_url, |d, url| {
                 d.child(
                     button(
                         "project-web",
-                        format!("Buka di {}", card.source.name()),
+                        tr!("Open on {}", "Buka di {}", card.source.name()),
                         Tone::Plain,
                     )
                     .on_click(cx.listener(move |ui, _, _, cx| ui.open_link(&url, cx))),
@@ -382,15 +406,22 @@ impl Launcher {
 
     fn project_body(&self, project: &Project, cx: &mut Ui) -> Div {
         let shots = project.detail.gallery.len();
-        let mut tabs = vec![(Tab::About, "Deskripsi".into())];
+        let mut tabs = vec![(Tab::About, t("Description", "Deskripsi").into())];
         if shots > 0 {
-            tabs.push((Tab::Gallery, format!("Galeri ({shots})").into()));
+            tabs.push((
+                Tab::Gallery,
+                tr!("Gallery ({shots})", "Galeri ({shots})").into(),
+            ));
         }
-        tabs.push((Tab::Versions, "Versi".into()));
+        tabs.push((Tab::Versions, t("Versions", "Versi").into()));
         let content = match self.library.tab {
-            Tab::About if project.blocks.is_empty() => {
-                empty("log", "Pembuatnya belum menulis penjelasan.")
-            }
+            Tab::About if project.blocks.is_empty() => empty(
+                "log",
+                t(
+                    "The author hasn't written a description yet.",
+                    "Pembuatnya belum menulis penjelasan.",
+                ),
+            ),
             Tab::About => self.blocks("body", &project.blocks),
             Tab::Gallery => self.gallery(project),
             Tab::Versions => self.versions(project, cx),
@@ -401,10 +432,12 @@ impl Launcher {
             for name in project.detail.card.categories.iter().take(8) {
                 tags = tags.child(chip(name.replace('-', " "), MUTED));
             }
-            side = side.child(strong("Kategori", 13.)).child(tags);
+            side = side
+                .child(strong(t("Categories", "Kategori"), 13.))
+                .child(tags);
         }
         if !project.detail.links.is_empty() {
-            side = side.child(strong("Tautan", 13.));
+            side = side.child(strong(t("Links", "Tautan"), 13.));
             for (index, (name, url)) in project.detail.links.iter().enumerate() {
                 let url = url.clone();
                 side = side.child(
@@ -419,11 +452,9 @@ impl Launcher {
             }
         }
         if !project.detail.license.is_empty() {
-            side = side.child(strong("Lisensi", 13.)).child(label(
-                project.detail.license.clone(),
-                13.,
-                MUTED,
-            ));
+            side = side
+                .child(strong(t("License", "Lisensi"), 13.))
+                .child(label(project.detail.license.clone(), 13., MUTED));
         }
         div()
             .flex()
@@ -484,7 +515,8 @@ impl Launcher {
             Load::Done(list) if list.is_empty() => {
                 return empty(
                     "cube",
-                    format!(
+                    tr!(
+                        "There's no version for Minecraft {}{} yet.",
                         "Belum ada versi untuk Minecraft {}{}.",
                         crate::setup::VERSION,
                         if project.detail.card.kind == Kind::Mod {
@@ -497,7 +529,7 @@ impl Launcher {
             }
             Load::Done(list) => list,
             Load::Failed(error) => return empty("warning", error.clone()),
-            _ => return empty("refresh", "Memuat versi…"),
+            _ => return empty("refresh", t("Loading versions…", "Memuat versi…")),
         };
         let mut rows = col().gap_0();
         for (index, release) in list.iter().take(40).enumerate() {
@@ -517,14 +549,14 @@ impl Launcher {
         let blocked = card.kind == Kind::Mod && self.owned(card) != Owned::No;
         let action =
             if saved {
-                unavailable("Dipakai").into_any_element()
+                unavailable(t("In use", "Dipakai")).into_any_element()
             } else if release.file.url.is_none() {
-                unavailable("Hanya di situsnya").into_any_element()
+                unavailable(t("Website only", "Hanya di situsnya")).into_any_element()
             } else if blocked || self.busy.is_some() {
                 div().into_any_element()
             } else {
                 let (card, id) = (card.clone(), release.id.clone());
-                button(("version", index), "Pasang", Tone::Plain)
+                button(("version", index), t("Install", "Pasang"), Tone::Plain)
                     .on_click(cx.listener(move |ui, _, _, cx| {
                         ui.add_from_library(&card, Some(id.clone()), cx)
                     }))
@@ -543,7 +575,9 @@ impl Launcher {
                     .child(strong(release.name.clone(), 14.).truncate())
                     .child(label(release.file.name.clone(), 12., MUTED).truncate()),
             )
-            .when(!release.stable, |d| d.child(chip("Uji coba", LANTERN_HOT)))
+            .when(!release.stable, |d| {
+                d.child(chip(t("Beta", "Uji coba"), LANTERN_HOT))
+            })
             .child(label(view::short_date(&release.date), 12., MUTED).flex_shrink_0())
             .child(
                 label(view::size(release.file.size), 12., MUTED)

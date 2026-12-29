@@ -1,4 +1,5 @@
 //! Keadaan pustaka: pencarian, halaman proyek, dan gambar yang dimuat di latar.
+use crate::lang::{t, tr};
 use crate::{
     Action, Launcher, Page, Update,
     catalog::{Card, Detail, Kind, PER_PAGE, Release, Sort, Source},
@@ -185,7 +186,11 @@ impl Launcher {
                 match found {
                     Ok((detail, _)) if detail.card.banned() => {
                         ui.library.project = Load::Failed(
-                            "X-ray dilarang di Kazoku, jadi halaman ini ditutup.".into(),
+                            t(
+                                "X-ray is banned on Kazoku, so this page is closed.",
+                                "X-ray dilarang di Kazoku, jadi halaman ini ditutup.",
+                            )
+                            .into(),
                         );
                     }
                     Ok((detail, blocks)) => {
@@ -250,7 +255,7 @@ impl Launcher {
             return;
         };
         self.busy = Some(Action::AddMod);
-        self.message = format!("Menyiapkan {}…", card.title);
+        self.message = tr!("Preparing {}…", "Menyiapkan {}…", card.title);
         self.stop = Arc::new(AtomicBool::new(false));
         let stop = self.stop.clone();
         let (source, kind, project) = (card.source, card.kind, card.id.clone());
@@ -289,12 +294,19 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         if self.busy.is_some() {
-            self.message = "Tunggu sampai selesai, atau tutup Minecraft dulu.".into();
+            self.message = t(
+                "Wait until this finishes, or close Minecraft first.",
+                "Tunggu sampai selesai, atau tutup Minecraft dulu.",
+            )
+            .into();
             cx.notify();
             return;
         }
         let result = official_root()
-            .context("Folder data tidak ditemukan")
+            .context(t(
+                "The data folder wasn't found",
+                "Folder data tidak ditemukan",
+            ))
             .and_then(|root| {
                 let _lock = pack::lock(&root)?;
                 change(&root)

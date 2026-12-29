@@ -104,6 +104,10 @@ impl Field {
             allowed,
         }
     }
+    pub fn set_placeholder(&mut self, text: &'static str, cx: &mut Context<Self>) {
+        self.placeholder = text.into();
+        cx.notify();
+    }
     pub fn text(&self) -> &str {
         &self.content
     }

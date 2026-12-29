@@ -1,4 +1,5 @@
 //! Akses baca ke API publik Modrinth.
+use crate::lang::t;
 use crate::{
     catalog::{
         Card, Detail, Download, Hash, Kind, Need, PER_PAGE, Picture, Release, Sort, Source, Store,
@@ -108,7 +109,7 @@ fn known_id(id: &str) -> Result<&str> {
             && id
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)),
-        "ID Modrinth tidak valid"
+        t("The Modrinth ID is not valid", "ID Modrinth tidak valid")
     );
     Ok(id)
 }
@@ -266,8 +267,8 @@ impl Store for Api {
             Kind::Resource => "resourcepack",
         };
         let links = [
-            ("Kode sumber", project.source_url),
-            ("Laporkan masalah", project.issues_url),
+            (t("Source code", "Kode sumber"), project.source_url),
+            (t("Report an issue", "Laporkan masalah"), project.issues_url),
             ("Wiki", project.wiki_url),
             ("Discord", project.discord_url),
         ]
@@ -341,7 +342,10 @@ impl Store for Api {
             "Modrinth",
         )?
         .into_json()
-        .context("Jawaban Modrinth tidak bisa dibaca")?;
+        .context(t(
+            "Modrinth's reply couldn't be read",
+            "Jawaban Modrinth tidak bisa dibaca",
+        ))?;
         Ok(found.into_values().map(|v| v.project_id).collect())
     }
 
@@ -351,11 +355,17 @@ impl Store for Api {
         dir: &Path,
         stop: &AtomicBool,
     ) -> Result<tempfile::NamedTempFile> {
-        let url = file
-            .url
-            .as_deref()
-            .context("Versi ini tidak punya berkas")?;
-        ensure!(url.starts_with(&self.files), "Alamat unduhan ditolak");
+        let url = file.url.as_deref().context(t(
+            "This version has no file",
+            "Versi ini tidak punya berkas",
+        ))?;
+        ensure!(
+            url.starts_with(&self.files),
+            t(
+                "The download address was rejected",
+                "Alamat unduhan ditolak"
+            )
+        );
         fetch::verified(fetch::get(url), file, dir, stop, "Modrinth")
     }
 }

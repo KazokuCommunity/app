@@ -3,6 +3,7 @@
 //! Minecraft membaca `game/mods`, jadi folder itu selalu milik profil yang sedang dipakai.
 //! Folder profil lain menunggu di `profil/<nama>/mods`. Berganti profil hanya memindahkan
 //! folder, tanpa mengunduh atau menyalin. Setelan, dunia, dan config tetap satu.
+use crate::lang::t;
 use crate::{pack, prefs::Variant};
 use anyhow::{Context, Result};
 use std::{
@@ -96,17 +97,20 @@ fn migrate(root: &Path, wanted: Variant) -> Result<Variant> {
 
 /// Menyelesaikan perpindahan yang sudah dicatat; aman diulang bila sempat terputus.
 fn finish(root: &Path, from: Variant, to: Variant) -> Result<()> {
-    const BUSY: &str = "Folder mod sedang dipakai. Tutup Minecraft lalu coba lagi.";
+    let busy = t(
+        "The mods folder is in use. Close Minecraft, then try again.",
+        "Folder mod sedang dipakai. Tutup Minecraft lalu coba lagi.",
+    );
     let live = root.join("game/mods");
     let stash = home(root, from).join("mods");
     let next = home(root, to).join("mods");
     if !stash.try_exists()? {
         pack::directory(&live)?;
-        fs::rename(&live, &stash).context(BUSY)?;
+        fs::rename(&live, &stash).context(busy)?;
     }
     if !live.try_exists()? {
         if next.try_exists()? {
-            fs::rename(&next, &live).context(BUSY)?;
+            fs::rename(&next, &live).context(busy)?;
         } else {
             pack::directory(&live)?;
         }

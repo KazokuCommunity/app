@@ -4,30 +4,52 @@ use crate::{
     Document,
     check::Note,
     crash::Crash,
+    lang::{Lang, indonesian},
     markup::{Block, markdown},
     problem::Problem,
 };
 use std::sync::LazyLock;
 
-static TERMS: LazyLock<Vec<Block>> =
-    LazyLock::new(|| markdown(include_str!("../../../kazoku-website/legal/ketentuan.md")));
-static PRIVACY: LazyLock<Vec<Block>> =
-    LazyLock::new(|| markdown(include_str!("../../../kazoku-website/legal/privasi.md")));
+type Doc = LazyLock<Vec<Block>>;
+macro_rules! document {
+    ($name:literal) => {
+        LazyLock::new(|| {
+            markdown(include_str!(concat!(
+                "../../../kazoku-website/legal/",
+                $name,
+                ".md"
+            )))
+        })
+    };
+}
+static TERMS: [Doc; 2] = [document!("terms.en"), document!("terms.id")];
+static PRIVACY: [Doc; 2] = [document!("privacy.en"), document!("privacy.id")];
 
-const VARIANTS: [(Variant, &str); 3] = [
-    (
-        Variant::Minimal,
-        "Hanya mod yang diperlukan. Ringan untuk PC dengan RAM kecil.",
-    ),
-    (
-        Variant::Regular,
-        "Lengkap dengan mod opsional untuk tampilan dan kenyamanan.",
-    ),
-    (
-        Variant::HighEnd,
-        "Tampilan paling lengkap. Untuk RAM 16 GB dan kartu grafis khusus.",
-    ),
-];
+fn variants() -> [(Variant, &'static str); 3] {
+    [
+        (
+            Variant::Minimal,
+            t(
+                "Only the mods you need. Light enough for PCs with little RAM.",
+                "Hanya mod yang diperlukan. Ringan untuk PC dengan RAM kecil.",
+            ),
+        ),
+        (
+            Variant::Regular,
+            t(
+                "Adds optional mods for looks and convenience.",
+                "Lengkap dengan mod opsional untuk tampilan dan kenyamanan.",
+            ),
+        ),
+        (
+            Variant::HighEnd,
+            t(
+                "The full visual experience. For 16 GB of RAM and a dedicated graphics card.",
+                "Tampilan paling lengkap. Untuk RAM 16 GB dan kartu grafis khusus.",
+            ),
+        ),
+    ]
+}
 
 impl Launcher {
     pub(super) fn popup_layer(&self, window: &Window, cx: &mut Ui) -> Option<AnyElement> {
@@ -108,8 +130,8 @@ impl Launcher {
         self.blocks(
             "document",
             match document {
-                Document::Terms => &TERMS,
-                Document::Privacy => &PRIVACY,
+                Document::Terms => &TERMS[usize::from(indonesian())],
+                Document::Privacy => &PRIVACY[usize::from(indonesian())],
             },
         )
     }
@@ -124,30 +146,46 @@ impl Launcher {
         };
         row()
             .gap_4()
-            .child(link("read-terms", "Ketentuan Layanan", Document::Terms, cx))
+            .child(link(
+                "read-terms",
+                t("Terms of Service", "Ketentuan Layanan"),
+                Document::Terms,
+                cx,
+            ))
             .child(link(
                 "read-privacy",
-                "Kebijakan Privasi",
+                t("Privacy Policy", "Kebijakan Privasi"),
                 Document::Privacy,
                 cx,
             ))
     }
 
+    fn language_picker(&self, cx: &mut Ui) -> Div {
+        self.segments(
+            "language",
+            Lang::ALL.map(|lang| (lang, lang.name().into())),
+            self.prefs.language,
+            |ui, lang, _, cx| ui.set_language(lang, cx),
+            cx,
+        )
+    }
+
     fn agree_popup(&self, cx: &mut Ui) -> Div {
         col()
             .gap_4()
-            .child(title("Sebelum mulai", 26.))
+            .child(row().child(self.language_picker(cx)))
+            .child(title(t("Before you start", "Sebelum mulai"), 26.))
             .child(label(
-                "Dengan melanjutkan, Anda menyetujui Ketentuan Layanan dan Kebijakan Privasi Kazoku. Ringkasnya:",
+                t("By continuing, you agree to Kazoku's Terms of Service and Privacy Policy. In short:", "Dengan melanjutkan, Anda menyetujui Ketentuan Layanan dan Kebijakan Privasi Kazoku. Ringkasnya:"),
                 14.,
                 0xdccfdb,
             ))
             .children(
                 [
-                    "Cheat dan X-ray dilarang, termasuk mod, shader, dan resource pack-nya.",
-                    "Login Microsoft disimpan di komputer Anda, bukan di server Kazoku.",
-                    "Log hanya diunggah kalau Anda menekan tombolnya.",
-                    "Kazoku tidak berafiliasi dengan Mojang atau Microsoft.",
+                    t("Cheats and X-ray are banned, including X-ray mods, shaders, and resource packs.", "Cheat dan X-ray dilarang, termasuk mod, shader, dan resource pack-nya."),
+                    t("Your Microsoft sign-in is saved on your computer, not on Kazoku's server.", "Login Microsoft disimpan di komputer Anda, bukan di server Kazoku."),
+                    t("Logs are only uploaded when you press the button.", "Log hanya diunggah kalau Anda menekan tombolnya."),
+                    t("Kazoku is not affiliated with Mojang or Microsoft.", "Kazoku tidak berafiliasi dengan Mojang atau Microsoft."),
                 ]
                 .map(|text| {
                     row()
@@ -162,11 +200,11 @@ impl Launcher {
                     .justify_end()
                     .pt_2()
                     .child(
-                        button("disagree", "Tutup launcher", Tone::Plain)
+                        button("disagree", t("Close launcher", "Tutup launcher"), Tone::Plain)
                             .on_click(cx.listener(|_, _, _, cx| cx.quit())),
                     )
                     .child(
-                        button("agree", "Saya setuju", Tone::Primary).on_click(cx.listener(
+                        button("agree", t("I agree", "Saya setuju"), Tone::Primary).on_click(cx.listener(
                             |ui, _, _, cx| {
                                 ui.prefs.terms = crate::TERMS;
                                 ui.save_prefs();
@@ -194,16 +232,16 @@ impl Launcher {
                         .child(strong(game.name.clone(), 15.))
                         .child(label(
                             if game.microsoft {
-                                "Akun Microsoft"
+                                t("Microsoft account", "Akun Microsoft")
                             } else {
-                                "Nama offline"
+                                t("Offline name", "Nama offline")
                             },
                             12.,
                             MUTED,
                         )),
                 )
                 .child(
-                    button("sign-out", "Keluar", Tone::Plain)
+                    button("sign-out", t("Sign out", "Keluar"), Tone::Plain)
                         .on_click(cx.listener(|ui, _, _, cx| ui.sign_out(cx))),
                 )
         });
@@ -211,54 +249,71 @@ impl Launcher {
         let microsoft = if waiting {
             col()
                 .gap_3()
-                .child(label("Lanjutkan login di browser yang terbuka.", 14., TEXT))
+                .child(label(
+                    t(
+                        "Continue signing in in the browser window that opened.",
+                        "Lanjutkan login di browser yang terbuka.",
+                    ),
+                    14.,
+                    TEXT,
+                ))
                 .child(
-                    button("ms-cancel", "Batalkan", Tone::Plain)
+                    button("ms-cancel", t("Cancel", "Batalkan"), Tone::Plain)
                         .on_click(cx.listener(|ui, _, w, cx| ui.act(Action::Pause, w, cx))),
                 )
         } else if self.busy.is_some() {
             col().child(unavailable(if self.playing {
-                "Tutup Minecraft dulu untuk masuk Microsoft"
+                t(
+                    "Close Minecraft first to sign in with Microsoft",
+                    "Tutup Minecraft dulu untuk masuk Microsoft",
+                )
             } else {
-                "Masuk Microsoft bisa setelah unduhan selesai"
+                t(
+                    "You can sign in with Microsoft after the download",
+                    "Masuk Microsoft bisa setelah unduhan selesai",
+                )
             }))
         } else {
             col().child(
-                button("ms", "Masuk dengan Microsoft", Tone::Primary)
-                    .h(px(42.))
-                    .on_click(cx.listener(|ui, _, w, cx| ui.act(Action::Microsoft, w, cx))),
+                button(
+                    "ms",
+                    t("Sign in with Microsoft", "Masuk dengan Microsoft"),
+                    Tone::Primary,
+                )
+                .h(px(42.))
+                .on_click(cx.listener(|ui, _, w, cx| ui.act(Action::Microsoft, w, cx))),
             )
         };
         let hint = Some(self.message.clone())
-            .filter(|text| text.starts_with("Nama harus"))
+            .filter(|text| text == crate::account::name_rule())
             .map(|text| label(text, 13., 0xff9d8f));
         col()
             .gap_4()
-            .child(title("Akun Minecraft", 24.))
+            .child(title(t("Minecraft account", "Akun Minecraft"), 24.))
             .children(current)
             .child(microsoft)
             .child(
                 row()
                     .gap_3()
                     .child(rule().flex_1())
-                    .child(label("atau", 13., MUTED))
+                    .child(label(t("or", "atau"), 13., MUTED))
                     .child(rule().flex_1()),
             )
             .child(
                 col()
-                    .child(strong("Main dengan nama offline", 14.))
+                    .child(strong(t("Play with an offline name", "Main dengan nama offline"), 14.))
                     .child(
                         row()
                             .child(div().flex_1().child(self.fields.name.clone()))
                             .child(
-                                button("offline", "Pakai nama", Tone::Plain)
+                                button("offline", t("Use name", "Pakai nama"), Tone::Plain)
                                     .h(px(38.))
                                     .on_click(cx.listener(|ui, _, _, cx| ui.use_offline(cx))),
                             ),
                     )
                     .children(hint)
                     .child(label(
-                        "3 sampai 16 huruf, angka, atau garis bawah. Nama ini dijaga dengan password di server.",
+                        t("3 to 16 letters, numbers, or underscores. A password on the server protects this name.", "3 sampai 16 huruf, angka, atau garis bawah. Nama ini dijaga dengan password di server."),
                         13.,
                         MUTED,
                     )),
@@ -270,12 +325,17 @@ impl Launcher {
         let mut choices = div().flex().gap_3();
         // Bila hanya satu yang terbit, itulah yang disorot.
         let only = self.offers.as_ref().is_some_and(|list| list.len() == 1);
-        for (index, (variant, about)) in VARIANTS.into_iter().enumerate() {
+        for (index, (variant, about)) in variants().into_iter().enumerate() {
             let offer = self.offer(variant);
             let missing = matches!(offer, Some(None));
             let detail = match offer {
                 Some(Some(offer)) => {
-                    format!("Versi {} · {}", offer.version, view::size(offer.size_bytes))
+                    tr!(
+                        "Version {} · {}",
+                        "Versi {} · {}",
+                        offer.version,
+                        view::size(offer.size_bytes)
+                    )
                 }
                 _ => String::new(),
             };
@@ -295,17 +355,17 @@ impl Launcher {
                             .justify_between()
                             .child(title(variant.title(), 19.))
                             .when(suggested && !only, |d| {
-                                d.child(chip("Disarankan", LANTERN_HOT))
+                                d.child(chip(t("Recommended", "Disarankan"), LANTERN_HOT))
                             }),
                     )
                     .child(label(about, 13., MUTED).flex_1())
                     .child(label(detail, 12., MUTED).h(px(18.)))
                     .child(if missing {
-                        unavailable("Belum terbit").into_any_element()
+                        unavailable(t("Not released", "Belum terbit")).into_any_element()
                     } else {
                         button(
                             ("pick", index),
-                            "Unduh",
+                            t("Download", "Unduh"),
                             if suggested {
                                 Tone::Primary
                             } else {
@@ -323,23 +383,29 @@ impl Launcher {
         }
         let memory = self
             .memory
-            .map(|bytes| format!("RAM komputer ini {} GB. ", bytes.div_ceil(1 << 30)))
+            .map(|bytes| {
+                tr!(
+                    "This computer has {} GB of RAM. ",
+                    "RAM komputer ini {} GB. ",
+                    bytes.div_ceil(1 << 30)
+                )
+            })
             .unwrap_or_default();
         col()
             .gap_4()
             .child(
                 col()
                     .gap_1()
-                    .child(title("Pilih versi modpack", 24.))
+                    .child(title(t("Choose a modpack version", "Pilih versi modpack"), 24.))
                     .child(label(
-                        format!("{memory}Semuanya masuk ke server yang sama, dan bisa diganti kapan saja."),
+                        tr!("{memory}They all join the same server, and you can switch at any time.", "{memory}Semuanya masuk ke server yang sama, dan bisa diganti kapan saja."),
                         14.,
                         MUTED,
                     )),
             )
             .child(choices)
             .child(label(
-                "Unduhan pertama juga menyiapkan Java dan Minecraft, sekitar 1 GB.",
+                t("The first download also sets up Java and Minecraft, about 1 GB.", "Unduhan pertama juga menyiapkan Java dan Minecraft, sekitar 1 GB."),
                 13.,
                 MUTED,
             ))
@@ -347,8 +413,8 @@ impl Launcher {
 
     fn lookup(&self, state: &Load<crate::check::Check>) -> String {
         match state {
-            Load::Idle => "Belum diperiksa hari ini.".into(),
-            Load::Busy => "Memeriksa…".into(),
+            Load::Idle => t("Not checked today.", "Belum diperiksa hari ini.").into(),
+            Load::Busy => t("Checking…", "Memeriksa…").into(),
             Load::Failed(error) => error.clone(),
             Load::Done(found) => found.summary.clone(),
         }
@@ -374,23 +440,32 @@ impl Launcher {
                 format!(
                     "{} {}",
                     self.lookup(&self.modpack_check),
-                    "Versi baru dipasang saat Anda menekan UNDUH atau MAIN."
+                    t(
+                        "New versions are installed when you press DOWNLOAD or PLAY.",
+                        "Versi baru dipasang saat Anda menekan UNDUH atau MAIN."
+                    )
                 ),
             ))
             .child(
                 row().child(
-                    button("check-now", "Cek sekarang", Tone::Plain)
+                    button("check-now", t("Check now", "Cek sekarang"), Tone::Plain)
                         .on_click(cx.listener(|ui, _, _, cx| ui.check_updates(cx))),
                 ),
             );
         col()
             .gap_4()
-            .child(title("Pengaturan launcher", 24.))
+            .child(title(t("Launcher settings", "Pengaturan launcher"), 24.))
             .child(updates)
             .child(
                 setting(
-                    "Kecilkan launcher saat bermain",
-                    "Launcher muncul lagi setelah Minecraft ditutup.",
+                    t(
+                        "Minimize the launcher while playing",
+                        "Kecilkan launcher saat bermain",
+                    ),
+                    t(
+                        "The launcher comes back after Minecraft closes.",
+                        "Launcher muncul lagi setelah Minecraft ditutup.",
+                    ),
                 )
                 .child(switch("minimize", minimize).on_click(cx.listener(
                     move |ui, _, _, cx| {
@@ -402,17 +477,33 @@ impl Launcher {
             )
             .child(
                 setting(
-                    "Memori, Java, dan jendela game",
-                    "Diatur terpisah untuk tiap profil.",
+                    t(
+                        "Memory, Java, and game window",
+                        "Memori, Java, dan jendela game",
+                    ),
+                    t(
+                        "Set separately for each profile.",
+                        "Diatur terpisah untuk tiap profil.",
+                    ),
                 )
                 .child(
-                    button("to-profile", "Pengaturan profil", Tone::Plain).on_click(cx.listener(
-                        |ui, _, w, cx| {
-                            ui.close_popup(cx);
-                            ui.open(Popup::Profile(ProfileTab::Memory), w, cx)
-                        },
-                    )),
+                    button(
+                        "to-profile",
+                        t("Profile settings", "Pengaturan profil"),
+                        Tone::Plain,
+                    )
+                    .on_click(cx.listener(|ui, _, w, cx| {
+                        ui.close_popup(cx);
+                        ui.open(Popup::Profile(ProfileTab::Memory), w, cx)
+                    })),
                 ),
+            )
+            .child(
+                setting(
+                    t("Language", "Bahasa"),
+                    t("Changes right away.", "Langsung berganti."),
+                )
+                .child(self.language_picker(cx)),
             )
             .child(rule())
             .child(self.document_links(cx))
@@ -420,12 +511,13 @@ impl Launcher {
 
     fn upgrade_button(&self, id: &'static str, cx: &mut Ui) -> AnyElement {
         if self.playing {
-            return unavailable("Tutup game dulu").into_any_element();
+            return unavailable(t("Close the game first", "Tutup game dulu")).into_any_element();
         }
         if self.busy.is_some() && self.busy != Some(Action::Upgrade) {
-            return unavailable("Tunggu unduhan selesai").into_any_element();
+            return unavailable(t("Wait for the download", "Tunggu unduhan selesai"))
+                .into_any_element();
         }
-        button(id, "Perbarui sekarang", Tone::Primary)
+        button(id, t("Update now", "Perbarui sekarang"), Tone::Primary)
             .on_click(cx.listener(|ui, _, w, cx| {
                 // Kemajuannya ditampilkan di popup pembaruan.
                 ui.popups.clear();
@@ -458,12 +550,12 @@ impl Launcher {
                 .child(
                     col()
                         .gap_1()
-                        .child(title(format!("ZokuLauncher {version} sudah ada"), 24.))
+                        .child(title(tr!("ZokuLauncher {version} is out", "ZokuLauncher {version} sudah ada"), 24.))
                         .child(label(
-                            concat!(
-                                "Anda memakai versi ",
-                                env!("CARGO_PKG_VERSION"),
-                                ". Pembaruan dipasang otomatis, lalu launcher terbuka lagi."
+                            tr!(
+                                "You have version {}. The update installs by itself, then the launcher reopens.",
+                                "Anda memakai versi {}. Pembaruan dipasang otomatis, lalu launcher terbuka lagi.",
+                                env!("CARGO_PKG_VERSION")
                             ),
                             14.,
                             MUTED,
@@ -476,7 +568,11 @@ impl Launcher {
             _ => None,
         };
         if let Some((version, notes)) = modpack.filter(|_| !running) {
-            let heading = format!("Modpack {} {version} sudah ada", self.variant.title());
+            let heading = tr!(
+                "Modpack {} {version} is out",
+                "Modpack {} {version} sudah ada",
+                self.variant.title()
+            );
             page = page
                 .when(launcher.is_some(), |d| d.child(rule()))
                 .child(
@@ -484,7 +580,7 @@ impl Launcher {
                         .gap_1()
                         .child(title(heading, if launcher.is_some() { 18. } else { 24. }))
                         .child(label(
-                            "Hanya berkas yang berubah yang diunduh. Setelan dan dunia Anda tetap.",
+                            t("Only changed files are downloaded. Your settings and worlds stay as they are.", "Hanya berkas yang berubah yang diunduh. Setelan dan dunia Anda tetap."),
                             14.,
                             MUTED,
                         )),
@@ -508,25 +604,28 @@ impl Launcher {
                         .justify_between()
                         .child(label(self.message.clone(), 13., TEXT))
                         .child(
-                            button("upgrade-stop", "Batalkan", Tone::Plain)
+                            button("upgrade-stop", t("Cancel", "Batalkan"), Tone::Plain)
                                 .on_click(cx.listener(|ui, _, w, cx| ui.act(Action::Pause, w, cx))),
                         ),
                 );
         }
         let mut actions = row().justify_end().child(
-            button("update-later", "Nanti", Tone::Plain)
+            button("update-later", t("Later", "Nanti"), Tone::Plain)
                 .on_click(cx.listener(|ui, _, _, cx| ui.close_popup(cx))),
         );
         actions = if launcher.is_some() {
             actions.child(self.upgrade_button("upgrade", cx))
         } else {
             actions.child(
-                button("update-pack", "Perbarui modpack", Tone::Primary).on_click(cx.listener(
-                    |ui, _, w, cx| {
-                        ui.close_popup(cx);
-                        ui.act(Action::Install, w, cx)
-                    },
-                )),
+                button(
+                    "update-pack",
+                    t("Update modpack", "Perbarui modpack"),
+                    Tone::Primary,
+                )
+                .on_click(cx.listener(|ui, _, w, cx| {
+                    ui.close_popup(cx);
+                    ui.act(Action::Install, w, cx)
+                })),
             )
         };
         page.child(actions)
@@ -553,13 +652,16 @@ impl Launcher {
     fn problem_popup(&self, problem: &Problem, cx: &mut Ui) -> Div {
         let report = problem.report();
         let mut actions = row().justify_end().flex_wrap().child(
-            button("problem-copy", "Salin rincian", Tone::Plain).on_click(cx.listener(
-                move |ui, _, _, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(report.clone()));
-                    ui.message = "Rincian disalin".into();
-                    cx.notify()
-                },
-            )),
+            button(
+                "problem-copy",
+                t("Copy details", "Salin rincian"),
+                Tone::Plain,
+            )
+            .on_click(cx.listener(move |ui, _, _, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(report.clone()));
+                ui.message = t("Details copied", "Rincian disalin").into();
+                cx.notify()
+            })),
         );
         if let Some((name, url)) = problem.link {
             actions = actions.child(
@@ -568,7 +670,7 @@ impl Launcher {
             );
         } else {
             actions = actions.child(
-                button("problem-close", "Mengerti", Tone::Primary)
+                button("problem-close", t("Got it", "Mengerti"), Tone::Primary)
                     .on_click(cx.listener(|ui, _, _, cx| ui.close_popup(cx))),
             );
         }
@@ -603,13 +705,17 @@ impl Launcher {
                     .gap_3()
                     .pr_6()
                     .child(icon("warning", 24., TORII))
-                    .child(title("Minecraft berhenti", 24.)),
+                    .child(title(t("Minecraft stopped", "Minecraft berhenti"), 24.)),
             )
             .child(strong(crash.cause.clone(), 15.))
             .child(label(crash.advice.clone(), 14., 0xdccfdb));
         if !crash.suspects.is_empty() {
             page = page.child(label(
-                format!("Mod yang disebut: {}", crash.suspects.join(", ")),
+                tr!(
+                    "Mods mentioned: {}",
+                    "Mod yang disebut: {}",
+                    crash.suspects.join(", ")
+                ),
                 13.,
                 LANTERN_HOT,
             ));
@@ -631,38 +737,44 @@ impl Launcher {
         let mut actions = row().justify_end().flex_wrap().pt_2();
         if self.offer_disable {
             actions = actions.child(
-                button("crash-disable", "Matikan mod tambahan", Tone::Plain)
-                    .on_click(cx.listener(|ui, _, _, cx| ui.disable_extras(cx))),
+                button(
+                    "crash-disable",
+                    t("Turn off extra mods", "Matikan mod tambahan"),
+                    Tone::Plain,
+                )
+                .on_click(cx.listener(|ui, _, _, cx| ui.disable_extras(cx))),
             );
         }
         page.child(
             actions
                 .child(
-                    button("crash-log", "Lihat log", Tone::Plain).on_click(cx.listener(
-                        |ui, _, _, cx| {
+                    button("crash-log", t("View log", "Lihat log"), Tone::Plain).on_click(
+                        cx.listener(|ui, _, _, cx| {
                             ui.popups.clear();
                             ui.go(Page::Log, cx)
-                        },
-                    )),
+                        }),
+                    ),
                 )
                 .child(
-                    button("crash-share", "Bagikan log", Tone::Primary).on_click(cx.listener(
-                        |ui, _, w, cx| {
+                    button("crash-share", t("Share log", "Bagikan log"), Tone::Primary).on_click(
+                        cx.listener(|ui, _, w, cx| {
                             ui.upload = Load::Idle;
                             ui.open(Popup::Upload, w, cx)
-                        },
-                    )),
+                        }),
+                    ),
                 ),
         )
     }
 
     fn upload_popup(&self, cx: &mut Ui) -> Div {
-        let page = col().gap_4().child(title("Bagikan log", 24.));
+        let page = col()
+            .gap_4()
+            .child(title(t("Share log", "Bagikan log"), 24.));
         match &self.upload {
             Load::Done(url) => {
                 let (copy, open) = (url.clone(), url.clone());
                 page.child(label(
-                    "Tautannya sudah disalin. Tempelkan di Discord atau kirim ke admin.",
+                    t("The link is copied. Paste it in Discord or send it to an admin.", "Tautannya sudah disalin. Tempelkan di Discord atau kirim ke admin."),
                     14.,
                     0xdccfdb,
                 ))
@@ -677,12 +789,12 @@ impl Launcher {
                     row()
                         .justify_end()
                         .child(
-                            button("upload-open", "Buka", Tone::Plain).on_click(
+                            button("upload-open", t("Open", "Buka"), Tone::Plain).on_click(
                                 cx.listener(move |ui, _, _, cx| ui.open_link(&open, cx)),
                             ),
                         )
                         .child(
-                            button("upload-copy", "Salin lagi", Tone::Primary).on_click(
+                            button("upload-copy", t("Copy again", "Salin lagi"), Tone::Primary).on_click(
                                 cx.listener(move |_, _, _, cx| {
                                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(
                                         copy.clone(),
@@ -692,10 +804,10 @@ impl Launcher {
                         ),
                 )
             }
-            Load::Busy => page.child(label("Mengunggah ke mclo.gs…", 14., 0xdccfdb)),
+            Load::Busy => page.child(label(t("Uploading to mclo.gs…", "Mengunggah ke mclo.gs…"), 14., 0xdccfdb)),
             state => page
                 .child(label(
-                    "Log diunggah ke mclo.gs dan bisa dibaca siapa pun yang punya tautannya. Token akun dan nama folder pengguna Anda dihapus dulu.",
+                    t("The log is uploaded to mclo.gs, where anyone with the link can read it. Account tokens and your user folder name are removed first.", "Log diunggah ke mclo.gs dan bisa dibaca siapa pun yang punya tautannya. Token akun dan nama folder pengguna Anda dihapus dulu."),
                     14.,
                     0xdccfdb,
                 ))
@@ -710,11 +822,11 @@ impl Launcher {
                     row()
                         .justify_end()
                         .child(
-                            button("upload-cancel", "Batal", Tone::Plain)
+                            button("upload-cancel", t("Cancel", "Batal"), Tone::Plain)
                                 .on_click(cx.listener(|ui, _, _, cx| ui.close_popup(cx))),
                         )
                         .child(
-                            button("upload-go", "Unggah", Tone::Primary)
+                            button("upload-go", t("Upload", "Unggah"), Tone::Primary)
                                 .on_click(cx.listener(|ui, _, _, cx| ui.upload_log(cx))),
                         ),
                 ),

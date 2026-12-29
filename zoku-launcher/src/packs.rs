@@ -1,5 +1,6 @@
 //! Shader dan resource pack: daftar, pemasangan, dan pengaktifan.
 //! Dipakai bersama semua profil, karena setelan game juga bersama.
+use crate::lang::{t, tr};
 use crate::{
     catalog::{Kind, Source, Store, best, xray},
     extras::refuse_xray,
@@ -51,7 +52,9 @@ pub fn saved(root: &Path) -> Vec<Saved> {
         .unwrap_or_default()
 }
 fn store(path: &Path, bytes: &[u8]) -> Result<()> {
-    let dir = path.parent().context("Folder tidak valid")?;
+    let dir = path
+        .parent()
+        .context(t("The folder is not valid", "Folder tidak valid"))?;
     pack::directory(dir)?;
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
     file.write_all(bytes)?;
@@ -119,12 +122,19 @@ pub fn add(
         Some(id) => releases.into_iter().find(|r| r.id == id),
         None => best(releases),
     }
-    .with_context(|| format!("Belum ada versi untuk Minecraft {}", crate::setup::VERSION))?;
-    let name = local_name(&release.file.name).context("Berkas ini bukan ZIP")?;
+    .with_context(|| {
+        tr!(
+            "There's no version for Minecraft {} yet",
+            "Belum ada versi untuk Minecraft {}",
+            crate::setup::VERSION
+        )
+    })?;
+    let name = local_name(&release.file.name)
+        .context(t("This file isn't a ZIP", "Berkas ini bukan ZIP"))?;
     refuse_xray(&[&card.title, &card.slug, &card.summary, &name])?;
     let dir = folder(root, kind);
     pack::directory(&dir)?;
-    progress(format!("Mengunduh {}…", card.title));
+    progress(tr!("Downloading {}…", "Mengunduh {}…", card.title));
     let downloaded = site.download(&release.file, &dir, stop)?;
     let mut list = saved(root);
     // Versi lama diganti, dan tetap aktif bila tadinya aktif.
@@ -141,9 +151,10 @@ pub fn add(
         }
         let _ = fs::remove_file(dir.join(&old.file));
     }
-    downloaded
-        .persist(dir.join(&name))
-        .context("Berkasnya sedang dipakai. Tutup Minecraft lalu coba lagi.")?;
+    downloaded.persist(dir.join(&name)).context(t(
+        "The file is in use. Close Minecraft, then try again.",
+        "Berkasnya sedang dipakai. Tutup Minecraft lalu coba lagi.",
+    ))?;
     list.push(Saved {
         kind,
         source: site.source(),
@@ -155,16 +166,19 @@ pub fn add(
     save(root, &list)?;
     // Baru dipasang berarti ingin dipakai.
     set_active(root, kind, &name, true)?;
-    Ok(format!("{} terpasang", card.title))
+    Ok(tr!("{} installed", "{} terpasang", card.title))
 }
 
 fn known(root: &Path, kind: Kind, file: &str) -> Result<PathBuf> {
     ensure!(
         !file.contains(['/', '\\']) && file != ".." && file != ".",
-        "Nama paket tidak valid"
+        t("The pack name is not valid", "Nama paket tidak valid")
     );
     let path = folder(root, kind).join(file);
-    ensure!(path.try_exists()?, "Paket tidak ditemukan");
+    ensure!(
+        path.try_exists()?,
+        t("Pack not found", "Paket tidak ditemukan")
+    );
     Ok(path)
 }
 
@@ -180,13 +194,15 @@ pub fn remove(root: &Path, kind: Kind, file: &str) -> Result<String> {
             kept.join(format!("{file}-{}", uuid::Uuid::new_v4().simple())),
         )?;
     } else {
-        fs::remove_file(&path)
-            .context("Berkasnya sedang dipakai. Tutup Minecraft lalu coba lagi.")?;
+        fs::remove_file(&path).context(t(
+            "The file is in use. Close Minecraft, then try again.",
+            "Berkasnya sedang dipakai. Tutup Minecraft lalu coba lagi.",
+        ))?;
     }
     let mut list = saved(root);
     list.retain(|s| s.kind != kind || s.file != file);
     save(root, &list)?;
-    Ok("Paket dihapus".into())
+    Ok(t("Pack removed", "Paket dihapus").into())
 }
 
 /// Memindahkan paket X-ray ke `cadangan/` sebelum game dijalankan.

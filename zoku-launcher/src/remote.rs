@@ -1,4 +1,5 @@
 //! Membaca sebagian berkas lewat HTTP Range, supaya hanya isi ZIP yang perlu diunduh.
+use crate::lang::t;
 use anyhow::Result;
 use futures_lite::io::{AsyncBufRead, AsyncRead, AsyncSeek};
 use std::{
@@ -112,7 +113,7 @@ impl<'a> Remote<'a> {
         let mut failures = 0;
         while self.pos < self.size && self.available().is_empty() {
             if self.stop.load(Ordering::Relaxed) {
-                return Err(io::Error::other("Dihentikan"));
+                return Err(io::Error::other(t("Stopped", "Dihentikan")));
             }
             if let Err(error) = self.step() {
                 self.body = None;

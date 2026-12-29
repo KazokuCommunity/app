@@ -1,3 +1,4 @@
+use crate::lang::{t, tr};
 use crate::{
     account::Client,
     prefs::{Variant, offered},
@@ -82,17 +83,17 @@ fn parse(id: &str, v: Value) -> Result<Pack> {
             && m.java_major == 21
             && m.minecraft == "1.21.1"
             && m.neoforge == "21.1.268",
-        "Rilis tidak kompatibel"
+        t("This release isn't compatible", "Rilis tidak kompatibel")
     );
     ensure!(
         semver::Version::parse(&m.min_launcher)?
             <= semver::Version::parse(env!("CARGO_PKG_VERSION"))?,
-        "Perbarui ZokuLauncher"
+        t("Update ZokuLauncher", "Perbarui ZokuLauncher")
     );
     semver::Version::parse(&m.pack_version)?;
     ensure!(
         m.files.len() <= 10_000 && m.files.iter().any(|f| f.path.starts_with("mods/")),
-        "Daftar mod tidak valid"
+        t("The mod list is not valid", "Daftar mod tidak valid")
     );
     let mut paths = HashSet::new();
     let mut total = 0;
@@ -102,7 +103,10 @@ fn parse(id: &str, v: Value) -> Result<Pack> {
                 && paths.insert(f.path.to_ascii_lowercase())
                 && f.required
                 && matches!(f.side.as_str(), "both" | "client"),
-            "Jalur atau sisi berkas tidak valid"
+            t(
+                "A file path or side is not valid",
+                "Jalur atau sisi berkas tidak valid"
+            )
         );
         ensure!(
             f.size_bytes <= 512 << 20
@@ -111,11 +115,14 @@ fn parse(id: &str, v: Value) -> Result<Pack> {
                     .bytes()
                     .all(|x| x.is_ascii_hexdigit() && !x.is_ascii_uppercase())
                 && f.source_id == format!("packs/{id}/{}", f.sha256),
-            "Sumber berkas tidak valid"
+            t("A file source is not valid", "Sumber berkas tidak valid")
         );
         total += f.size_bytes
     }
-    ensure!(total <= 4u64 << 30, "Modpack terlalu besar");
+    ensure!(
+        total <= 4u64 << 30,
+        t("The modpack is too large", "Modpack terlalu besar")
+    );
     if let Some(zip) = &m.archive {
         ensure!(
             zip.size_bytes > 0
@@ -126,7 +133,7 @@ fn parse(id: &str, v: Value) -> Result<Pack> {
                     .bytes()
                     .all(|x| x.is_ascii_hexdigit() && !x.is_ascii_uppercase())
                 && zip.source_id == format!("packs/{id}/{}", zip.sha256),
-            "Sumber ZIP tidak valid"
+            t("The ZIP source is not valid", "Sumber ZIP tidak valid")
         );
     }
     Ok(m)
@@ -137,7 +144,10 @@ fn matches_file(p: &Path, entry: &Entry) -> Result<bool> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(e) => return Err(e.into()),
     };
-    ensure!(meta.is_file(), "Berkas bukan file biasa");
+    ensure!(
+        meta.is_file(),
+        t("Not a regular file", "Berkas bukan file biasa")
+    );
     if meta.len() != entry.size_bytes {
         return Ok(false);
     }
@@ -202,7 +212,10 @@ pub fn directory(p: &Path) -> Result<()> {
     }
     ensure!(
         fs::symlink_metadata(p)?.is_dir(),
-        "Direktori profil tidak aman"
+        t(
+            "The profile folder is not safe",
+            "Direktori profil tidak aman"
+        )
     );
     Ok(())
 }
@@ -213,7 +226,10 @@ pub fn lock(root: &Path) -> Result<File> {
         .truncate(false)
         .write(true)
         .open(root.join("profile.lock"))?;
-    file.try_lock().context("Profil resmi sedang digunakan")?;
+    file.try_lock().context(t(
+        "The official profile is in use",
+        "Profil resmi sedang digunakan",
+    ))?;
     Ok(file)
 }
 fn transfer(mut source: impl Read, mut out: impl Write, stop: &AtomicBool) -> Result<()> {
@@ -221,16 +237,22 @@ fn transfer(mut source: impl Read, mut out: impl Write, stop: &AtomicBool) -> Re
     loop {
         ensure!(
             !stop.load(Ordering::Relaxed),
-            "Unduhan dijeda. Pilih Lanjutkan."
+            t(
+                "Download paused. Press DOWNLOAD to continue.",
+                "Unduhan dijeda. Pilih Lanjutkan."
+            )
         );
-        let n = source
-            .read(&mut buf)
-            .context("Unduhan terputus. Pilih Lanjutkan.")?;
+        let n = source.read(&mut buf).context(t(
+            "The download was interrupted. Press DOWNLOAD to continue.",
+            "Unduhan terputus. Pilih Lanjutkan.",
+        ))?;
         if n == 0 {
             return Ok(());
         }
-        out.write_all(&buf[..n])
-            .context("Gagal menulis. Periksa ruang disk.")?;
+        out.write_all(&buf[..n]).context(t(
+            "Couldn't write to disk. Check your free space.",
+            "Gagal menulis. Periksa ruang disk.",
+        ))?;
     }
 }
 fn fetch(client: &Client, id: &str, entry: &Entry, path: &Path, stop: &AtomicBool) -> Result<()> {
@@ -247,16 +269,22 @@ fn fetch(client: &Client, id: &str, entry: &Entry, path: &Path, stop: &AtomicBoo
     )?;
     let link = data[&entry.sha256]
         .as_str()
-        .context("Tautan tidak tersedia")?;
+        .context(t("The link isn't available", "Tautan tidak tersedia"))?;
     let local_path = format!("/api/v1/releases/{id}/files/{}", entry.sha256);
-    ensure!(link == local_path, "Tautan unduhan ditolak");
+    ensure!(
+        link == local_path,
+        t("The download link was rejected", "Tautan unduhan ditolak")
+    );
     let mut req = client.get(&local_path)?.set("Accept-Encoding", "identity");
     if start > 0 {
         req = req.set("Range", &format!("bytes={start}-"))
     }
-    let res = req
-        .call()
-        .map_err(|_| anyhow::anyhow!("Unduhan terputus. Pilih Lanjutkan."))?;
+    let res = req.call().map_err(|_| {
+        anyhow::anyhow!(t(
+            "The download was interrupted. Press DOWNLOAD to continue.",
+            "Unduhan terputus. Pilih Lanjutkan."
+        ))
+    })?;
     if res.status() == 200 {
         start = 0
     } else {
@@ -271,7 +299,10 @@ fn fetch(client: &Client, id: &str, entry: &Entry, path: &Path, stop: &AtomicBoo
                         )
                         .as_str()
                     ),
-            "Rentang unduhan tidak cocok"
+            t(
+                "The download range doesn't match",
+                "Rentang unduhan tidak cocok"
+            )
         );
     }
     let mut out = OpenOptions::new()
@@ -290,9 +321,15 @@ fn fetch(client: &Client, id: &str, entry: &Entry, path: &Path, stop: &AtomicBoo
     if !matches_file(path, entry)? {
         if fs::metadata(path)?.len() >= entry.size_bytes {
             fs::remove_file(path)?;
-            bail!("SHA-256 salah. Rilis sebelumnya dipertahankan.")
+            bail!(t(
+                "Wrong SHA-256. The previous release was kept.",
+                "SHA-256 salah. Rilis sebelumnya dipertahankan."
+            ))
         }
-        bail!("Unduhan belum lengkap. Pilih Lanjutkan.")
+        bail!(t(
+            "The download is incomplete. Press DOWNLOAD to continue.",
+            "Unduhan belum lengkap. Pilih Lanjutkan."
+        ))
     }
     Ok(())
 }
@@ -301,7 +338,7 @@ fn matches_installed(game: &Path, entry: &Entry) -> Result<bool> {
     let mut parent = game.to_path_buf();
     for part in Path::new(&entry.path)
         .parent()
-        .context("Jalur berkas tidak valid")?
+        .context(t("A file path is not valid", "Jalur berkas tidak valid"))?
         .iter()
     {
         parent.push(part);
@@ -341,11 +378,14 @@ fn fetch_from_zip(
             };
             ensure!(
                 entry.uncompressed_size() == file.size_bytes,
-                "Isi ZIP tidak cocok"
+                t("The ZIP contents don't match", "Isi ZIP tidak cocok")
             );
             jobs.push((entry.header_offset(), index, *file));
         }
-        ensure!(jobs.len() == wanted.len(), "Isi ZIP tidak lengkap");
+        ensure!(
+            jobs.len() == wanted.len(),
+            t("The ZIP contents are incomplete", "Isi ZIP tidak lengkap")
+        );
         offsets.sort_unstable();
         jobs.sort_unstable_by_key(|job| job.0);
         // Tiap berkas berakhir di awal berkas berikutnya.
@@ -364,22 +404,29 @@ fn fetch_from_zip(
             let mut written = 0u64;
             let mut reader = zip.reader_without_entry(index).await?;
             loop {
-                ensure!(!stop.load(Ordering::Relaxed), "Dihentikan");
+                ensure!(!stop.load(Ordering::Relaxed), t("Stopped", "Dihentikan"));
                 let n = reader.read(&mut buffer).await?;
                 if n == 0 {
                     break;
                 }
                 written += n as u64;
-                ensure!(written <= file.size_bytes, "Isi ZIP melebihi manifest");
+                ensure!(
+                    written <= file.size_bytes,
+                    t(
+                        "The ZIP contents exceed the manifest",
+                        "Isi ZIP melebihi manifest"
+                    )
+                );
                 hash.update(&buffer[..n]);
-                output
-                    .write_all(&buffer[..n])
-                    .context("Gagal menulis. Periksa ruang disk.")?;
+                output.write_all(&buffer[..n]).context(t(
+                    "Couldn't write to disk. Check your free space.",
+                    "Gagal menulis. Periksa ruang disk.",
+                ))?;
             }
             ensure!(
                 hex::encode(hash.finalize()) == file.sha256,
-                "SHA-256 {} tidak cocok",
-                file.path
+                "{}",
+                tr!("SHA-256 mismatch: {}", "SHA-256 {} tidak cocok", file.path)
             );
             output.persist(cache.join(&file.sha256))?;
         }
@@ -543,7 +590,10 @@ fn provide(root: &Path, f: &Entry, saved: &Saved) -> Result<bool> {
         // Sisa unduhan yang terputus boleh ditimpa.
         let _ = fs::remove_file(&ready);
         if fs::hard_link(&source, &ready).is_err() {
-            fs::copy(&source, &ready).context("Gagal menulis. Periksa ruang disk.")?;
+            fs::copy(&source, &ready).context(t(
+                "Couldn't write to disk. Check your free space.",
+                "Gagal menulis. Periksa ruang disk.",
+            ))?;
         }
         return Ok(true);
     }
@@ -567,10 +617,18 @@ fn retire(root: &Path, path: &str, saved: &Installed) -> Result<()> {
         fs::remove_file(&file)
     } else {
         let dest = root.join("cadangan").join(path);
-        directory(dest.parent().context("Jalur berkas tidak valid")?)?;
+        directory(
+            dest.parent()
+                .context(t("A file path is not valid", "Jalur berkas tidak valid"))?,
+        )?;
         fs::rename(&file, dest)
     };
-    result.with_context(|| format!("{path} sedang dipakai. Tutup Minecraft lalu coba lagi."))
+    result.with_context(|| {
+        tr!(
+            "{path} is in use. Close Minecraft, then try again.",
+            "{path} sedang dipakai. Tutup Minecraft lalu coba lagi."
+        )
+    })
 }
 /// Menyamakan folder game dengan modpack. Semua berkas `fresh` sudah ada di `cache/`.
 fn apply(
@@ -648,14 +706,17 @@ fn apply(
         } else {
             fs::copy(source, dest).map(drop)
         }
-        .with_context(|| format!("Tidak bisa memasang {}", f.path))?;
+        .with_context(|| tr!("Couldn't install {}", "Tidak bisa memasang {}", f.path))?;
     }
     for f in extras {
         let dest = game.join(&f.path);
         if !matches_file(&dest, f)? {
             let temp = tempfile::NamedTempFile::new_in(root)?;
             fs::copy(root.join("tambahan").join(&f.path[5..]), temp.path())?;
-            ensure!(matches_file(temp.path(), f)?, "Mod tambahan berubah");
+            ensure!(
+                matches_file(temp.path(), f)?,
+                t("An extra mod changed", "Mod tambahan berubah")
+            );
             temp.persist(dest)?;
         }
     }
@@ -760,7 +821,9 @@ pub fn install_profile(
     directory(&game)?;
     recover(root)?;
     let (active, variant) = active_release(client, wanted)?;
-    let id = active["release_id"].as_str().context("Belum ada rilis")?;
+    let id = active["release_id"]
+        .as_str()
+        .context(t("There's no release yet", "Belum ada rilis"))?;
     uuid::Uuid::parse_str(id)?;
     let v = client.api(&format!("releases/{id}/manifest"), None)?;
     let m = parse(id, v)?;
@@ -789,7 +852,8 @@ pub fn install_profile(
         } else {
             (10, "KB")
         };
-        let line = format!(
+        let line = tr!(
+            "Downloading modpack {} · {}/{} {name}",
             "Mengunduh modpack {} · {}/{} {name}",
             m.pack_version,
             done >> unit,
@@ -814,23 +878,41 @@ pub fn install_profile(
                     res.status() == 206
                         && res.header("Content-Range")
                             == Some(format!("bytes {from}-{}/{size}", to - 1).as_str()),
-                    "Rentang unduhan tidak cocok"
+                    t(
+                        "The download range doesn't match",
+                        "Rentang unduhan tidak cocok"
+                    )
                 );
                 Ok(Box::new(res.into_reader().take(to - from)))
             };
-            progress("Memeriksa berkas yang berubah…".into());
+            progress(
+                t(
+                    "Checking for changed files…",
+                    "Memeriksa berkas yang berubah…",
+                )
+                .into(),
+            );
             let result = fetch_from_zip(open, size, &missing, &cache, stop, report);
             ensure!(
                 !stop.load(Ordering::Relaxed),
-                "Unduhan dijeda. Yang sudah selesai tidak diunduh ulang."
+                t(
+                    "Download paused. Finished files won't be downloaded again.",
+                    "Unduhan dijeda. Yang sudah selesai tidak diunduh ulang."
+                )
             );
-            result.context("Unduhan terputus. Periksa internet lalu coba lagi.")?;
+            result.context(t(
+                "The download was interrupted. Check your internet connection, then try again.",
+                "Unduhan terputus. Periksa internet lalu coba lagi.",
+            ))?;
         }
         _ => {
             let total = missing.iter().map(|f| f.size_bytes).sum();
             let mut done = 0;
             for f in missing {
-                ensure!(!stop.load(Ordering::Relaxed), "Unduhan dijeda");
+                ensure!(
+                    !stop.load(Ordering::Relaxed),
+                    t("Download paused", "Unduhan dijeda")
+                );
                 fetch(client, id, f, &cache.join(&f.sha256), stop)?;
                 done += f.size_bytes;
                 report(done, total);
@@ -839,9 +921,15 @@ pub fn install_profile(
     }
     ensure!(
         active_release(client, wanted)?.0["release_id"] == id,
-        "Rilis berubah. Coba lagi."
+        t(
+            "The release changed. Try again.",
+            "Rilis berubah. Coba lagi."
+        )
     );
-    ensure!(!stop.load(Ordering::Relaxed), "Unduhan dijeda");
+    ensure!(
+        !stop.load(Ordering::Relaxed),
+        t("Download paused", "Unduhan dijeda")
+    );
     apply(root, &m.files, &extras, &fresh, &saved.own)?;
     Ok(version_label(&m.pack_version, variant))
 }
@@ -1367,8 +1455,14 @@ mod tests {
 pub fn install_local(root: &Path, stop: &AtomicBool, custom: bool) -> Result<()> {
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../zoku-service/integrations/neoforge/build/libs/zokuLoginSystem-1.0.0.jar");
-    let bytes = fs::read(source).context("Bangun JAR zokuLoginSystem 1.0.0 terlebih dahulu")?;
-    ensure!(bytes.starts_with(b"PK"), "JAR lokal tidak valid");
+    let bytes = fs::read(source).context(t(
+        "Build the zokuLoginSystem 1.0.0 JAR first",
+        "Bangun JAR zokuLoginSystem 1.0.0 terlebih dahulu",
+    ))?;
+    ensure!(
+        bytes.starts_with(b"PK"),
+        t("The local JAR is not valid", "JAR lokal tidak valid")
+    );
     let game = root.join("game");
     directory(&game)?;
     let mods = game.join("mods");
@@ -1398,16 +1492,19 @@ pub fn install_local(root: &Path, stop: &AtomicBool, custom: bool) -> Result<()>
         for file in extras {
             let dest = stage.path().join(&file.path);
             fs::copy(root.join("tambahan").join(&file.path[5..]), &dest)?;
-            ensure!(matches_file(&dest, &file)?, "Mod tambahan berubah");
+            ensure!(
+                matches_file(&dest, &file)?,
+                t("An extra mod changed", "Mod tambahan berubah")
+            );
         }
-        ensure!(!stop.load(Ordering::Relaxed), "Dibatalkan");
+        ensure!(!stop.load(Ordering::Relaxed), t("Cancelled", "Dibatalkan"));
         return activate(root, stage.path());
     }
     let dest = mods.join("zokuLoginSystem.jar");
     if dest.try_exists()? {
         ensure!(
             fs::symlink_metadata(&dest)?.is_file(),
-            "Jalur mod tidak aman"
+            t("The mod path is not safe", "Jalur mod tidak aman")
         );
         if fs::read(&dest)? == bytes {
             return Ok(());
@@ -1418,7 +1515,10 @@ pub fn install_local(root: &Path, stop: &AtomicBool, custom: bool) -> Result<()>
     temp.as_file().sync_all()?;
     ensure!(
         fs::read(temp.path())? == bytes,
-        "Salinan mod lokal tidak cocok"
+        t(
+            "The local mod copy doesn't match",
+            "Salinan mod lokal tidak cocok"
+        )
     );
     temp.persist(dest)?;
     Ok(())
@@ -1464,14 +1564,17 @@ fn additional(root: &Path, custom: bool, core: &[Entry]) -> Result<Vec<Entry>> {
                     && safe_path(&path)
                     && crate::view::is_jar(&path)
                     && names.insert(path.to_ascii_lowercase()),
-                "Mod tambahan tidak valid atau bentrok dengan mod inti"
+                t(
+                    "An extra mod is not valid or clashes with a core mod",
+                    "Mod tambahan tidak valid atau bentrok dengan mod inti"
+                )
             );
             let mut hash = Sha256::new();
             let size_bytes = io::copy(&mut File::open(item.path())?, &mut hash)?;
             let sha256 = hex::encode(hash.finalize());
             ensure!(
                 size_bytes > 0 && hashes.insert(sha256.clone()),
-                "Mod kosong atau duplikat"
+                t("An empty or duplicate mod", "Mod kosong atau duplikat")
             );
             extras.push(Entry {
                 path,

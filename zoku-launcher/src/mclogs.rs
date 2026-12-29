@@ -1,5 +1,6 @@
 //! Mengunggah log ke mclo.gs supaya mudah dikirim ke admin.
 use crate::crash;
+use crate::lang::{t, tr};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::path::Path;
@@ -38,33 +39,45 @@ struct Reply {
 fn accepted(reply: Reply) -> Result<String> {
     ensure!(
         reply.success,
-        "mclo.gs menolak log ini: {}",
-        reply.error.unwrap_or_else(|| "tanpa alasan".into())
+        "{}",
+        tr!(
+            "mclo.gs rejected this log: {}",
+            "mclo.gs menolak log ini: {}",
+            reply
+                .error
+                .unwrap_or_else(|| t("no reason given", "tanpa alasan").into())
+        )
     );
     reply
         .url
         .filter(|url| url.starts_with("https://mclo.gs/"))
-        .context("Jawaban mclo.gs tidak lengkap")
+        .context(t(
+            "mclo.gs sent an incomplete reply",
+            "Jawaban mclo.gs tidak lengkap",
+        ))
 }
 
 /// Mengunggah satu berkas log dan mengembalikan tautannya.
 pub fn upload(path: &Path) -> Result<String> {
-    let bytes = crash::last_bytes(path, BYTES - (64 << 10)).context("Log tidak bisa dibaca")?;
+    let bytes = crash::last_bytes(path, BYTES - (64 << 10))
+        .context(t("The log couldn't be read", "Log tidak bisa dibaca"))?;
     let home = dirs::home_dir();
     let text = redact(
         &String::from_utf8_lossy(&bytes),
         home.as_deref().and_then(Path::to_str),
     );
-    ensure!(!text.trim().is_empty(), "Log ini masih kosong");
+    ensure!(
+        !text.trim().is_empty(),
+        t("This log is still empty", "Log ini masih kosong")
+    );
     let reply = crate::fetch::reply(
         crate::fetch::post(API).send_form(&[("content", &text)]),
         "mclo.gs",
     )?;
-    accepted(
-        reply
-            .into_json()
-            .context("Jawaban mclo.gs tidak bisa dibaca")?,
-    )
+    accepted(reply.into_json().context(t(
+        "The reply from mclo.gs couldn't be read",
+        "Jawaban mclo.gs tidak bisa dibaca",
+    ))?)
 }
 
 #[cfg(test)]

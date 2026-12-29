@@ -1,5 +1,6 @@
 //! Keputusan tampilan yang bisa diuji tanpa membuka jendela.
 use crate::Action;
+use crate::lang::{indonesian, t};
 
 /// Label dan aksi tombol utama di bilah bawah.
 pub fn primary(
@@ -9,24 +10,28 @@ pub fn primary(
     has_game: bool,
 ) -> (&'static str, Option<Action>) {
     match busy {
-        Some(_) if playing => ("BERHENTI", Some(Action::Stop)),
-        Some(_) => ("BATAL", Some(Action::Pause)),
-        None if !ready => ("UNDUH", Some(Action::Install)),
-        None if !has_game => ("MAIN", Some(Action::Account)),
-        None => ("MAIN", Some(Action::Play)),
+        Some(_) if playing => (t("STOP", "BERHENTI"), Some(Action::Stop)),
+        Some(_) => (t("CANCEL", "BATAL"), Some(Action::Pause)),
+        None if !ready => (t("DOWNLOAD", "UNDUH"), Some(Action::Install)),
+        None if !has_game => (t("PLAY", "MAIN"), Some(Action::Account)),
+        None => (t("PLAY", "MAIN"), Some(Action::Play)),
     }
 }
 
 /// "2026-12-29" menjadi "29 Des 2026".
 pub fn short_date(date: &str) -> String {
-    const MONTHS: [&str; 12] = [
+    const ENGLISH: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    const INDONESIAN: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
     ];
+    let months = if indonesian() { INDONESIAN } else { ENGLISH };
     let mut parts = date.split('-');
     let (year, month, day) = (parts.next(), parts.next(), parts.next());
     let month = month
         .and_then(|m| m.parse::<usize>().ok())
-        .and_then(|m| MONTHS.get(m.wrapping_sub(1)));
+        .and_then(|m| months.get(m.wrapping_sub(1)).copied());
     match (year, month, day.and_then(|d| d.parse::<u8>().ok())) {
         (Some(year), Some(month), Some(day)) => format!("{day} {month} {year}"),
         _ => date.to_owned(),
@@ -40,7 +45,7 @@ pub fn size(bytes: u64) -> String {
         match (tenths / 10, tenths % 10) {
             (whole, 0) => format!("{whole} {name}"),
             (whole, _) if whole >= 100 => format!("{whole} {name}"),
-            (whole, part) => format!("{whole},{part} {name}"),
+            (whole, part) => format!("{whole}{}{part} {name}", t(".", ",")),
         }
     };
     match bytes {
@@ -82,15 +87,15 @@ pub fn compact(count: u64) -> String {
     let short = |unit: u64, name: &str| {
         let tenths = count / (unit / 10);
         match (tenths / 10, tenths % 10) {
-            (whole, 0) => format!("{whole} {name}"),
-            (whole, part) if whole < 100 => format!("{whole},{part} {name}"),
-            (whole, _) => format!("{whole} {name}"),
+            (whole, 0) => format!("{whole}{name}"),
+            (whole, part) if whole < 100 => format!("{whole}{}{part}{name}", t(".", ",")),
+            (whole, _) => format!("{whole}{name}"),
         }
     };
     match count {
         0..1_000 => count.to_string(),
-        1_000..1_000_000 => short(1_000, "rb"),
-        _ => short(1_000_000, "jt"),
+        1_000..1_000_000 => short(1_000, t("K", " rb")),
+        _ => short(1_000_000, t("M", " jt")),
     }
 }
 

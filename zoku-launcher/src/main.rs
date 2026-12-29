@@ -10,6 +10,7 @@ mod extras;
 mod fetch;
 mod field;
 mod jar;
+mod lang;
 mod library;
 mod markup;
 mod mclogs;
@@ -28,6 +29,7 @@ mod update;
 mod view;
 mod work;
 
+use crate::lang::{t, tr};
 use account::{Client, Game};
 use catalog::Kind;
 use field::Field;
@@ -210,6 +212,7 @@ impl Launcher {
         focus.focus(window);
         let prefs_path = data_dir().map(|base| base.join("Kazoku/launcher.json"));
         let prefs = prefs_path.as_deref().map(prefs::load).unwrap_or_default();
+        lang::set(prefs.language);
         let memory = prefs::total_memory();
         let recommended = prefs::recommended(memory);
         let variant = prefs.variant.unwrap_or(recommended);
@@ -224,14 +227,9 @@ impl Launcher {
             cx.new(|cx| Field::new(hint, limit, allowed, cx))
         };
         let fields = Fields {
-            name: field(cx, "Nama pemain", 16, field::player_name),
-            query: field(
-                cx,
-                "Cari nama atau fungsi, misalnya minimap",
-                60,
-                field::any,
-            ),
-            java_args: field(cx, "Contoh: -XX:+AlwaysPreTouch", 2000, field::any),
+            name: field(cx, name_hint(), 16, field::player_name),
+            query: field(cx, query_hint(), 60, field::any),
+            java_args: field(cx, java_hint(), 2000, field::any),
             width: field(cx, "1280", 5, field::digit),
             height: field(cx, "720", 5, field::digit),
         };
@@ -368,8 +366,25 @@ impl Launcher {
         self.prefs.variant = (self.variant != self.recommended).then_some(self.variant);
         let Some(path) = &self.prefs_path else { return };
         if prefs::save(path, &self.prefs).is_err() {
-            self.message = "Setelan tidak dapat disimpan".into();
+            self.message = t("Settings couldn't be saved", "Setelan tidak dapat disimpan").into();
         }
+    }
+    fn set_language(&mut self, lang: lang::Lang, cx: &mut Context<Self>) {
+        lang::set(lang);
+        self.prefs.language = lang;
+        // Pesan lama masih dalam bahasa sebelumnya.
+        if self.busy.is_none() {
+            self.message.clear();
+        }
+        self.save_prefs();
+        for (field, hint) in [
+            (&self.fields.name, name_hint()),
+            (&self.fields.query, query_hint()),
+            (&self.fields.java_args, java_hint()),
+        ] {
+            field.update(cx, |field, cx| field.set_placeholder(hint, cx));
+        }
+        cx.notify();
     }
     /// Mengisi kolom teks dari profil yang sedang dibuka.
     fn fill_profile_fields(&mut self, cx: &mut Context<Self>) {
@@ -441,7 +456,11 @@ impl Launcher {
     fn choose(&mut self, variant: Variant, cx: &mut Context<Self>) {
         self.menu = None;
         if self.busy.is_some() {
-            self.message = "Tunggu sampai selesai, atau tutup Minecraft dulu.".into();
+            self.message = t(
+                "Wait until this finishes, or close Minecraft first.",
+                "Tunggu sampai selesai, atau tutup Minecraft dulu.",
+            )
+            .into();
         } else if self.variant != variant {
             self.variant = variant;
             self.modpack_check = Load::Idle;
@@ -449,9 +468,17 @@ impl Launcher {
             self.refresh_installed();
             self.save_prefs();
             self.message = if self.ready {
-                format!("Profil {} dipakai", self.variant.title())
+                tr!(
+                    "Using the {} profile",
+                    "Profil {} dipakai",
+                    self.variant.title()
+                )
             } else {
-                format!("Tekan UNDUH untuk memasang {}", self.variant.title())
+                tr!(
+                    "Press DOWNLOAD to install {}",
+                    "Tekan UNDUH untuk memasang {}",
+                    self.variant.title()
+                )
             };
             self.fill_profile_fields(cx);
         }
@@ -505,7 +532,7 @@ impl Launcher {
     }
     fn open_link(&mut self, link: &str, cx: &mut Context<Self>) {
         if !link.starts_with("https://") || open::that_detached(link).is_err() {
-            self.message = format!("Buka {link} di browser");
+            self.message = tr!("Open {link} in your browser", "Buka {link} di browser");
             cx.notify();
         }
     }
@@ -514,7 +541,7 @@ impl Launcher {
             .map(|root| root.join(folder))
             .is_some_and(|f| pack::directory(&f).is_ok() && open::that_detached(f).is_ok());
         if !opened {
-            self.message = "Folder tidak bisa dibuka".into();
+            self.message = t("The folder couldn't be opened", "Folder tidak bisa dibuka").into();
             cx.notify();
         }
     }
@@ -529,7 +556,7 @@ impl Launcher {
                 self.prefs.account = None;
                 self.game = Some(game);
                 self.popups.retain(|p| !matches!(p, Popup::Account));
-                self.message = "Nama offline dipakai".into();
+                self.message = t("Offline name set", "Nama offline dipakai").into();
                 self.forget_login(cx);
                 self.save_prefs();
             }
@@ -547,8 +574,11 @@ impl Launcher {
             cx.spawn(async move |this, cx| {
                 if saving.await.is_err() {
                     let _ = this.update(cx, |ui, cx| {
-                        ui.message =
-                            "Login tidak bisa disimpan, jadi Anda perlu masuk lagi nanti.".into();
+                        ui.message = t(
+                            "The sign-in couldn't be saved, so you'll have to sign in again later.",
+                            "Login tidak bisa disimpan, jadi Anda perlu masuk lagi nanti.",
+                        )
+                        .into();
                         cx.notify();
                     });
                 }
@@ -584,7 +614,11 @@ impl Launcher {
         self.fields.name.update(cx, |field, cx| field.set("", cx));
         self.forget_login(cx);
         self.save_prefs();
-        self.message = "Akun dihapus dari launcher ini".into();
+        self.message = t(
+            "Account removed from this launcher",
+            "Akun dihapus dari launcher ini",
+        )
+        .into();
         cx.notify();
     }
 
@@ -607,14 +641,14 @@ impl Launcher {
             Action::Stop => {
                 if self.playing {
                     self.quit.store(true, Ordering::Relaxed);
-                    self.message = "Menutup Minecraft…".into();
+                    self.message = t("Closing Minecraft…", "Menutup Minecraft…").into();
                     cx.notify();
                 }
                 return;
             }
             Action::Pause => {
                 self.stop.store(true, Ordering::Relaxed);
-                self.message = "Menghentikan…".into();
+                self.message = t("Stopping…", "Menghentikan…").into();
                 cx.notify();
                 return;
             }
@@ -637,7 +671,10 @@ impl Launcher {
             Err(error) if action == Action::Play => {
                 self.fail(
                     action,
-                    error.context("Argumen Java di Pengaturan profil salah"),
+                    error.context(t(
+                        "The Java arguments in Profile settings are wrong",
+                        "Argumen Java di Pengaturan profil salah",
+                    )),
                 );
                 cx.notify();
                 return;
@@ -647,12 +684,15 @@ impl Launcher {
         self.busy = Some(action);
         self.offer_disable = false;
         self.message = match action {
-            Action::Microsoft => "Lanjutkan login di browser",
-            Action::Login => "Menghubungi ZokuAccount…",
-            Action::Upgrade => "Menyiapkan pembaruan…",
-            Action::Java => "Memeriksa Java…",
-            Action::Verify => "Memeriksa semua berkas…",
-            _ => "Memeriksa modpack…",
+            Action::Microsoft => t(
+                "Continue signing in in your browser",
+                "Lanjutkan login di browser",
+            ),
+            Action::Login => t("Contacting ZokuAccount…", "Menghubungi ZokuAccount…"),
+            Action::Upgrade => t("Preparing the update…", "Menyiapkan pembaruan…"),
+            Action::Java => t("Checking Java…", "Memeriksa Java…"),
+            Action::Verify => t("Checking every file…", "Memeriksa semua berkas…"),
+            _ => t("Checking the modpack…", "Memeriksa modpack…"),
         }
         .into();
         let (tx, rx) = mpsc::channel();
@@ -699,7 +739,10 @@ impl Launcher {
                         Err(mpsc::TryRecvError::Empty) => break,
                         Err(_) => {
                             if !news.iter().any(finished) {
-                                news.push(Update::Failed(anyhow::anyhow!("Proses berhenti")));
+                                news.push(Update::Failed(anyhow::anyhow!(t(
+                                    "The task ended unexpectedly",
+                                    "Proses berhenti"
+                                ))));
                             }
                             break;
                         }
@@ -736,7 +779,7 @@ impl Launcher {
             Update::Progress(text) | Update::Done(text) => self.message = text,
             Update::Started => {
                 self.playing = true;
-                self.message = "Minecraft berjalan".into();
+                self.message = t("Minecraft is running", "Minecraft berjalan").into();
                 if self.prefs.minimize {
                     show_window(false, cx);
                 }
@@ -749,7 +792,7 @@ impl Launcher {
                 self.forget_login(cx);
             }
             Update::Profile(game) => {
-                self.message = format!("Masuk sebagai {}", game.name);
+                self.message = tr!("Signed in as {}", "Masuk sebagai {}", game.name);
                 self.popups.retain(|p| !matches!(p, Popup::Account));
                 self.use_microsoft(*game, cx);
             }
@@ -758,14 +801,22 @@ impl Launcher {
                 self.message = text;
             }
             Update::Ready(path) => {
-                self.message = "Memasang pembaruan. Launcher terbuka lagi sebentar lagi.".into();
+                self.message = t(
+                    "Installing the update. The launcher will reopen in a moment.",
+                    "Memasang pembaruan. Launcher terbuka lagi sebentar lagi.",
+                )
+                .into();
                 match update::install(&path) {
                     Ok(()) => cx.quit(),
                     Err(error) => self.fail(Action::Upgrade, error),
                 }
             }
             Update::Crashed(found) => {
-                self.message = format!("Minecraft berhenti: {}", found.cause);
+                self.message = tr!(
+                    "Minecraft stopped: {}",
+                    "Minecraft berhenti: {}",
+                    found.cause
+                );
                 self.offer_disable = self.extras.iter().any(|e| e.enabled);
                 if self.page == Page::Log {
                     self.load_log();
@@ -781,20 +832,27 @@ impl Launcher {
             Update::Logout => {
                 self.selected = 0;
                 self.session = guest();
-                self.message = "Sesi ZokuAccount berakhir".into();
+                self.message = t("ZokuAccount session ended", "Sesi ZokuAccount berakhir").into();
             }
             Update::Login(client) => {
                 self.session = Session::Account(client);
-                self.message = "ZokuAccount tersambung".into();
+                self.message = t("ZokuAccount connected", "ZokuAccount tersambung").into();
             }
             Update::Selected(id) => {
                 self.selected = id;
                 self.message = match (action, id) {
                     (Action::Archive, _) => {
-                        format!("Kustom {selected} diarsipkan. Berkas tetap tersimpan.")
+                        tr!(
+                            "Custom {selected} archived. Its files are kept.",
+                            "Kustom {selected} diarsipkan. Berkas tetap tersimpan."
+                        )
                     }
-                    (_, 0) => "Profil resmi".into(),
-                    _ => "Tambahkan hanya JAR tepercaya lewat folder Mod tambahan.".into(),
+                    (_, 0) => t("Official profile", "Profil resmi").into(),
+                    _ => t(
+                        "Only add JARs you trust to the extra mods folder.",
+                        "Tambahkan hanya JAR tepercaya lewat folder Mod tambahan.",
+                    )
+                    .into(),
                 };
             }
         }
@@ -930,7 +988,13 @@ impl Launcher {
         let path = crash
             .or_else(|| official_root().and_then(|root| crash::newest_log(&root.join("game"))));
         let Some(path) = path else {
-            self.upload = Load::Failed("Belum ada log untuk diunggah.".into());
+            self.upload = Load::Failed(
+                t(
+                    "There's no log to upload yet.",
+                    "Belum ada log untuk diunggah.",
+                )
+                .into(),
+            );
             cx.notify();
             return;
         };
@@ -953,6 +1017,21 @@ impl Launcher {
     }
 }
 
+fn name_hint() -> &'static str {
+    t("Player name", "Nama pemain")
+}
+fn query_hint() -> &'static str {
+    t(
+        "Search by name or purpose, for example minimap",
+        "Cari nama atau fungsi, misalnya minimap",
+    )
+}
+fn java_hint() -> &'static str {
+    t(
+        "Example: -XX:+AlwaysPreTouch",
+        "Contoh: -XX:+AlwaysPreTouch",
+    )
+}
 /// Mengecilkan jendela selama bermain, lalu memunculkannya lagi.
 fn show_window(visible: bool, cx: &mut Context<Launcher>) {
     cx.defer(move |cx| {

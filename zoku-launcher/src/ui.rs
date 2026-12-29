@@ -1,5 +1,10 @@
 //! Tampilan launcher: warna, komponen bersama, dan kerangka jendela.
-use crate::{Action, Launcher, Load, Menu, Page, Popup, ProfileTab, SAWERIA, prefs::Variant, view};
+use crate::{
+    Action, Launcher, Load, Menu, Page, Popup, ProfileTab, SAWERIA,
+    lang::{t, tr},
+    prefs::Variant,
+    view,
+};
 use anyhow::Result;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, AssetSource, ClickEvent, Context, Div, ElementId,
@@ -372,10 +377,20 @@ impl Launcher {
         };
         let mut nav = col().gap_1().px_3();
         for (page, id, name, picture) in [
-            (Page::Home, "nav-home", "Beranda", "home"),
-            (Page::Library, "nav-library", "Pustaka", "cube"),
-            (Page::Files, "nav-files", "Terpasang", "folder"),
-            (Page::Log, "nav-log", "Log", "log"),
+            (Page::Home, "nav-home", t("Home", "Beranda"), "home"),
+            (
+                Page::Library,
+                "nav-library",
+                t("Library", "Pustaka"),
+                "cube",
+            ),
+            (
+                Page::Files,
+                "nav-files",
+                t("Installed", "Terpasang"),
+                "folder",
+            ),
+            (Page::Log, "nav-log", t("Logs", "Log"), "log"),
         ] {
             nav = nav.child(
                 item(id, name, picture, self.page == page).on_click(cx.listener(
@@ -397,7 +412,11 @@ impl Launcher {
                     match ui.discord.clone() {
                         Some(link) => ui.open_link(&link, cx),
                         None => {
-                            ui.message = "Tautan Discord belum tersedia dari server.".into();
+                            ui.message = t(
+                                "The server hasn't provided a Discord link yet.",
+                                "Tautan Discord belum tersedia dari server.",
+                            )
+                            .into();
                             cx.notify()
                         }
                     }
@@ -412,9 +431,14 @@ impl Launcher {
                     .on_click(cx.listener(|ui, _, w, cx| ui.open(Popup::Settings, w, cx))),
             );
         let (name, kind) = match &self.game {
-            Some(game) if game.microsoft => (game.name.clone(), "Akun Microsoft"),
-            Some(game) => (game.name.clone(), "Nama offline"),
-            None => ("Pilih akun".into(), "Belum ada nama"),
+            Some(game) if game.microsoft => {
+                (game.name.clone(), t("Microsoft account", "Akun Microsoft"))
+            }
+            Some(game) => (game.name.clone(), t("Offline name", "Nama offline")),
+            None => (
+                t("Choose account", "Pilih akun").into(),
+                t("No name yet", "Belum ada nama"),
+            ),
         };
         let account = row()
             .id("account")
@@ -480,7 +504,7 @@ impl Launcher {
             .and_then(|label| label.split(' ').next().map(str::to_owned));
         let detail = match version {
             Some(version) => format!("{version} · {} GB RAM", self.ram()),
-            None => "Belum terpasang".into(),
+            None => t("Not installed", "Belum terpasang").into(),
         };
         let mut picker = row().relative().flex_shrink_0().child(
             row()
@@ -516,11 +540,15 @@ impl Launcher {
                 let active = variant == self.variant;
                 let state = match (self.installed_label(variant), self.offer(variant)) {
                     (Some(label), _) => label.split(' ').next().unwrap_or("").to_owned(),
-                    (None, Some(None)) => "Belum terbit".into(),
+                    (None, Some(None)) => t("Not released", "Belum terbit").into(),
                     (None, Some(Some(offer))) => {
-                        format!("Unduh {} MB", offer.size_bytes.div_ceil(1_000_000))
+                        tr!(
+                            "{} MB download",
+                            "Unduh {} MB",
+                            offer.size_bytes.div_ceil(1_000_000)
+                        )
                     }
-                    (None, None) => "Belum terpasang".into(),
+                    (None, None) => t("Not installed", "Belum terpasang").into(),
                 };
                 menu = menu.child(
                     row()
@@ -628,9 +656,13 @@ impl Launcher {
         if self.offer_disable {
             info = info.child(
                 row().child(
-                    button("disable-mods", "Matikan mod tambahan", Tone::Plain)
-                        .h(px(28.))
-                        .on_click(cx.listener(|ui, _, _, cx| ui.disable_extras(cx))),
+                    button(
+                        "disable-mods",
+                        t("Turn off extra mods", "Matikan mod tambahan"),
+                        Tone::Plain,
+                    )
+                    .h(px(28.))
+                    .on_click(cx.listener(|ui, _, _, cx| ui.disable_extras(cx))),
                 ),
             );
         }
@@ -689,10 +721,12 @@ impl Launcher {
     ) -> Option<Div> {
         match state {
             Load::Failed(error) => Some(
-                empty("warning", error.clone())
-                    .child(button("retry", "Coba lagi", Tone::Plain).on_click(cx.listener(retry))),
+                empty("warning", error.clone()).child(
+                    button("retry", t("Try again", "Coba lagi"), Tone::Plain)
+                        .on_click(cx.listener(retry)),
+                ),
             ),
-            Load::Idle | Load::Busy => Some(empty("refresh", "Memuat…")),
+            Load::Idle | Load::Busy => Some(empty("refresh", t("Loading…", "Memuat…"))),
             Load::Done(_) => None,
         }
     }

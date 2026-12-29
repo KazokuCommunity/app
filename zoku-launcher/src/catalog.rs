@@ -1,4 +1,5 @@
 //! Bentuk bersama untuk hasil Modrinth dan CurseForge.
+use crate::lang::t;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, path::Path, sync::atomic::AtomicBool};
@@ -38,9 +39,9 @@ impl Kind {
     pub const ALL: [Self; 3] = [Self::Mod, Self::Shader, Self::Resource];
     pub fn name(self) -> &'static str {
         match self {
-            Self::Mod => "Mod",
-            Self::Shader => "Shader",
-            Self::Resource => "Resource pack",
+            Self::Mod => t("Mods", "Mod"),
+            Self::Shader => t("Shaders", "Shader"),
+            Self::Resource => t("Resource packs", "Resource pack"),
         }
     }
 }
@@ -56,9 +57,9 @@ impl Sort {
     pub const ALL: [Self; 3] = [Self::Relevance, Self::Downloads, Self::Updated];
     pub fn name(self) -> &'static str {
         match self {
-            Self::Relevance => "Paling cocok",
-            Self::Downloads => "Unduhan terbanyak",
-            Self::Updated => "Baru diperbarui",
+            Self::Relevance => t("Most relevant", "Paling cocok"),
+            Self::Downloads => t("Most downloaded", "Unduhan terbanyak"),
+            Self::Updated => t("Recently updated", "Baru diperbarui"),
         }
     }
     pub fn key(self) -> &'static str {

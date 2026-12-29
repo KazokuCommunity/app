@@ -1,4 +1,5 @@
 //! Setelan yang disimpan antar sesi, argumen Java, dan batas memori.
+use crate::lang::{t, tr};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -10,6 +11,7 @@ use std::{
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Prefs {
+    pub language: crate::lang::Lang,
     pub offline_name: Option<String>,
     /// Akun Microsoft terakhir. Tokennya tidak di sini, melainkan di penyimpanan rahasia sistem.
     pub account: Option<Account>,
@@ -189,7 +191,10 @@ pub fn load(path: &Path) -> Prefs {
 }
 
 pub fn save(path: &Path, prefs: &Prefs) -> Result<()> {
-    let dir = path.parent().context("Folder setelan tidak valid")?;
+    let dir = path.parent().context(t(
+        "The settings folder is not valid",
+        "Folder setelan tidak valid",
+    ))?;
     std::fs::create_dir_all(dir)?;
     // Ditulis ke berkas sementara agar setelan lama tidak rusak bila terputus.
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
@@ -200,7 +205,13 @@ pub fn save(path: &Path, prefs: &Prefs) -> Result<()> {
 
 /// Memecah teks argumen Java; tanda kutip ganda menjaga spasi.
 pub fn parse_java_args(text: &str) -> Result<Vec<String>> {
-    ensure!(text.len() <= 2000, "Argumen Java terlalu panjang");
+    ensure!(
+        text.len() <= 2000,
+        t(
+            "The Java arguments are too long",
+            "Argumen Java terlalu panjang"
+        )
+    );
     let (mut args, mut word, mut quoted, mut started) = (Vec::new(), String::new(), false, false);
     for c in text.chars() {
         if c == '"' {
@@ -216,14 +227,23 @@ pub fn parse_java_args(text: &str) -> Result<Vec<String>> {
             started = true;
         }
     }
-    ensure!(!quoted, "Tanda kutip belum ditutup");
+    ensure!(
+        !quoted,
+        t("A quotation mark isn't closed", "Tanda kutip belum ditutup")
+    );
     if started {
         args.push(word);
     }
     for arg in &args {
         // Tanpa awalan "-", Java membacanya sebagai nama kelas atau berkas argumen.
         if !arg.starts_with('-') {
-            bail!("\"{arg}\" tidak diawali tanda -. Gabungkan nilainya dengan =.");
+            bail!(
+                "{}",
+                tr!(
+                    "\"{arg}\" doesn't start with -. Join its value with =.",
+                    "\"{arg}\" tidak diawali tanda -. Gabungkan nilainya dengan =."
+                )
+            );
         }
         let name = arg.split('=').next().unwrap_or(arg);
         let blocked = matches!(
@@ -239,7 +259,14 @@ pub fn parse_java_args(text: &str) -> Result<Vec<String>> {
                 | "-XX:VMOptionsFile"
                 | "-XX:Flags"
         );
-        ensure!(!blocked, "Argumen {name} tidak diizinkan");
+        ensure!(
+            !blocked,
+            "{}",
+            tr!(
+                "The argument {name} isn't allowed",
+                "Argumen {name} tidak diizinkan"
+            )
+        );
     }
     Ok(args)
 }

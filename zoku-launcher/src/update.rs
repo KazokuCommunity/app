@@ -1,4 +1,5 @@
 use crate::account::{agent, origin};
+use crate::lang::{t, tr};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -30,7 +31,10 @@ fn installer(
         item.target == format!("{os}-x86_64")
             && version > semver::Version::parse(current)?
             && (1..=128 << 20).contains(&item.size_bytes),
-        "Versi atau target tidak sesuai"
+        t(
+            "The version or target doesn't match",
+            "Versi atau target tidak sesuai"
+        )
     );
     Ok((item, version, id))
 }
@@ -40,7 +44,7 @@ fn latest() -> Result<Option<(Installer, semver::Version, uuid::Uuid)>> {
     let os = std::env::consts::OS;
     ensure!(
         cfg!(target_arch = "x86_64") && matches!(os, "linux" | "windows"),
-        "Platform tidak didukung"
+        t("This platform isn't supported", "Platform tidak didukung")
     );
     let current = env!("CARGO_PKG_VERSION");
     let api = origin()?;
@@ -50,7 +54,10 @@ fn latest() -> Result<Option<(Installer, semver::Version, uuid::Uuid)>> {
     {
         // Server menjawab 404 selama belum ada rilis launcher sama sekali.
         Err(ureq::Error::Status(404, _)) => return Ok(None),
-        other => other.context("Feed pembaruan belum tersedia")?,
+        other => other.context(t(
+            "The update feed isn't available",
+            "Feed pembaruan belum tersedia",
+        ))?,
     };
     if res.status() == 204 {
         return Ok(None);
@@ -87,26 +94,40 @@ pub fn download(
         .timeout(std::time::Duration::from_secs(1800))
         .set("Accept-Encoding", "identity")
         .call()
-        .context("Installer tidak bisa diunduh. Periksa internet lalu coba lagi.")?;
-    ensure!(download.status() == 200, "Rilis tidak aktif");
+        .context(t(
+            "The installer couldn't be downloaded. Check your internet connection, then try again.",
+            "Installer tidak bisa diunduh. Periksa internet lalu coba lagi.",
+        ))?;
+    ensure!(
+        download.status() == 200,
+        t("The release isn't active", "Rilis tidak aktif")
+    );
     let mut body = download.into_reader().take(item.size_bytes + 1);
     let mut tmp = tempfile::NamedTempFile::new_in(folder)?;
     let mut buf = [0; 65536];
     let mut hash = Sha256::new();
     let (mut size, mut shown) = (0, u64::MAX);
     loop {
-        ensure!(!stop.load(Ordering::Relaxed), "Unduhan dibatalkan");
-        let n = body.read(&mut buf).context("Unduhan terputus")?;
+        ensure!(
+            !stop.load(Ordering::Relaxed),
+            t("Download cancelled", "Unduhan dibatalkan")
+        );
+        let n = body
+            .read(&mut buf)
+            .context(t("The download was interrupted", "Unduhan terputus"))?;
         if n == 0 {
             break;
         }
         hash.update(&buf[..n]);
-        tmp.write_all(&buf[..n])
-            .context("Gagal menulis. Periksa ruang disk.")?;
+        tmp.write_all(&buf[..n]).context(t(
+            "Couldn't write to disk. Check your free space.",
+            "Gagal menulis. Periksa ruang disk.",
+        ))?;
         size += n as u64;
         if size / 100_000 != shown {
             shown = size / 100_000;
-            progress(format!(
+            progress(tr!(
+                "Downloading ZokuLauncher {version} · {}/{} KB",
                 "Mengunduh ZokuLauncher {version} · {}/{} KB",
                 size / 1000,
                 item.size_bytes / 1000
@@ -115,7 +136,10 @@ pub fn download(
     }
     ensure!(
         size == item.size_bytes && hex::encode(hash.finalize()) == item.sha256,
-        "Installer tidak cocok dengan data server. Coba lagi."
+        t(
+            "The installer doesn't match the server's data. Try again.",
+            "Installer tidak cocok dengan data server. Coba lagi."
+        )
     );
     tmp.as_file().sync_all()?;
     tmp.persist(&path)?;
@@ -150,8 +174,17 @@ pub fn install(path: &Path) -> Result<()> {
             .arg("-C")
             .arg(&folder)
             .status()
-            .context("Perintah tar tidak tersedia")?;
-        ensure!(status.success(), "Installer tidak bisa dibuka");
+            .context(t(
+                "The tar command isn't available",
+                "Perintah tar tidak tersedia",
+            ))?;
+        ensure!(
+            status.success(),
+            t(
+                "The installer couldn't be opened",
+                "Installer tidak bisa dibuka"
+            )
+        );
         let mut command = std::process::Command::new("sh");
         command.arg(folder.join("install.sh")).arg("--open");
         command
@@ -159,7 +192,10 @@ pub fn install(path: &Path) -> Result<()> {
     command
         .stdin(std::process::Stdio::null())
         .spawn()
-        .context("Installer tidak bisa dijalankan")?;
+        .context(t(
+            "The installer couldn't be started",
+            "Installer tidak bisa dijalankan",
+        ))?;
     Ok(())
 }
 
