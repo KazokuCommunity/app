@@ -26,6 +26,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # Diperiksa sebelum build: versi tanpa catatan di CHANGELOG.md tidak boleh terbit.
+      - name: Ambil catatan rilis dari CHANGELOG.md
+        shell: bash
+        run: |
+          set -eu
+          sh ops/changelog.sh "$SERVER_TAG" > "$RUNNER_TEMP/catatan.md" \
+            || { echo "::error::CHANGELOG.md belum punya catatan untuk $SERVER_TAG."; exit 1; }
+          printf '\n---\n\nPasang: `curl -fsSL https://get.zokuy.net/install.sh | bash`\n\nPerbarui, data tetap: `curl -fsSL https://get.zokuy.net/update.sh | bash`\n' >> "$RUNNER_TEMP/catatan.md"
       - uses: actions/setup-go@v5
         with:
           go-version-file: zoku-service/go.mod
@@ -88,8 +96,8 @@ jobs:
           else
             gh release create "$SERVER_TAG" --repo "$RELEASE_REPO" --draft \
               --title "Installer Server Zoku $SERVER_TAG" \
-              --notes "Paket Linux AMD64 untuk ZokuWebsite, ZokuPanel, dan ZokuService. Pasang dengan: curl -fsSL https://get.zokuy.net/install.sh | bash" \
+              --notes-file "$RUNNER_TEMP/catatan.md" \
               "${assets[@]}"
           fi
           # get.zokuy.net mengambil rilis yang bertanda latest.
-          gh release edit "$SERVER_TAG" --repo "$RELEASE_REPO" --draft=false --latest
+          gh release edit "$SERVER_TAG" --repo "$RELEASE_REPO" --notes-file "$RUNNER_TEMP/catatan.md" --draft=false --latest

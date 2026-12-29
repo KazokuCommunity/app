@@ -17,8 +17,9 @@ Konfigurasi ini untuk staging Linux terisolasi. Produksi tetap tertutup. Semua p
 
 Kode ada di repo `app` (private). Hasil build diterbitkan ke repo publik [KazokuCommunity/get](https://github.com/KazokuCommunity/get/releases), yang hanya berisi paket dan skrip installer.
 
-1. Push tag `server-vX.Y.Z` di repo `app`. Workflow **Installer server Zoku** membangun, menguji, lalu menerbitkannya ke repo `get` sebagai rilis terbaru.
-2. `https://get.zokuy.net/install.sh`, `update.sh`, dan `uninstall.sh` langsung mengarah ke rilis itu. Untuk versi tertentu, pakai `https://github.com/KazokuCommunity/get/releases/download/server-vX.Y.Z/install.sh`.
+1. Tulis bagian `## server-vX.Y.Z — TANGGAL` di [CHANGELOG](../CHANGELOG.md), lalu commit. Isinya terbit di repo publik.
+2. Push tag `server-vX.Y.Z` di repo `app`. Workflow **Installer server Zoku** membangun, menguji, lalu menerbitkannya ke repo `get` sebagai rilis terbaru, dengan catatan dari CHANGELOG. Tag tanpa catatan berhenti sebelum build.
+3. `https://get.zokuy.net/install.sh`, `update.sh`, dan `uninstall.sh` langsung mengarah ke rilis itu. Untuk versi tertentu, pakai `https://github.com/KazokuCommunity/get/releases/download/server-vX.Y.Z/install.sh`.
 
 Yang harus ada:
 

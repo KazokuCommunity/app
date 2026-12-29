@@ -1,0 +1,182 @@
+# Catatan perubahan
+
+Setiap update dicatat di sini **sebelum** dirilis. Server dan launcher punya nomor versi sendiri, jadi bagiannya juga terpisah.
+
+- Judul bagian: `## server-vX.Y.Z — TANGGAL` atau `## launcher-vX.Y.Z — TANGGAL`, yang terbaru di atas.
+- Baris pertama adalah ringkasan, paling panjang 160 karakter. Di bawahnya daftar perubahan, paling panjang 3000 karakter. Batas ini mengikuti kolom catatan di ZokuPanel.
+- Catatan server terbit di repo publik, jadi jangan tulis rahasia, alamat pribadi, atau celah keamanan yang belum ditutup.
+
+## server-v0.4.1 — 2026-12-29
+
+Website, halaman masuk, dan Panel berbahasa Inggris, dengan pilihan Bahasa Indonesia.
+
+- Bahasa Inggris menjadi bawaan. Bahasa bisa diganti di menu website, di halaman masuk, dan di bawah menu Panel.
+- Versi Indonesia website ada di `/id/`.
+- Ketentuan Layanan dan Kebijakan Privasi pindah ke `/terms/` dan `/privacy/`, dalam dua bahasa.
+- Email akun dan pesan pemeriksaan ZIP mengikuti bahasa yang dipilih.
+
+## launcher-v0.3.0 — 2026-12-29
+
+Launcher berbahasa Inggris, dengan pilihan Bahasa Indonesia.
+
+- Bahasa Inggris menjadi bawaan, juga untuk pemain lama. Gantinya di Launcher settings.
+- Ketentuan Layanan, Kebijakan Privasi, pesan galat, dan penjelasan crash tersedia dalam dua bahasa.
+- Installer Windows menanyakan bahasa di awal. Pembaruan otomatis tidak menanyakannya.
+
+## server-v0.4.0 — 2026-12-29
+
+Panel baru, masuk dengan passkey, dan pencarian CurseForge.
+
+- ZokuPanel ditata ulang, dengan pilihan, kalender, unggahan, dan popup baru.
+- Admin bisa masuk ke Panel dengan passkey.
+- Unggahan modpack wajib menyertakan catatan perubahan.
+- Launcher bisa mencari di CurseForge lewat server. Kunci API-nya diisi di zokuManage.
+- Website punya halaman Ketentuan Layanan dan Kebijakan Privasi.
+
+## launcher-v0.2.0 — 2026-12-29
+
+Tampilan baru, Pustaka mod, dan pembaruan otomatis.
+
+- Pustaka mod, shader, dan resource pack dari Modrinth dan CurseForge. Mod, shader, dan resource pack X-ray ditolak.
+- Folder mod terpisah untuk tiap profil. Setelan dan config tetap dipakai bersama.
+- Login Microsoft tersimpan, dan kegagalan login dijelaskan lewat popup.
+- Pembaruan dicek sekali sehari dan bisa dipasang langsung dari launcher.
+- Log bisa dibagikan lewat mclo.gs.
+- MAIN lebih cepat, karena berkas yang tidak berubah tidak dibaca ulang.
+
+## server-v0.3.5 — 2026-12-25
+
+Profil High End dan isi modpack yang lebih bebas.
+
+- Modpack punya varian ketiga, High End, di Panel dan website.
+- ZIP modpack boleh berisi berkas apa pun, termasuk `options.txt`, `servers.dat`, dan folder di dalam `mods/`. Yang ditolak hanya yang tidak bisa dipasang.
+
+## launcher-v0.1.2 — 2026-12-25
+
+Pembaruan modpack lebih hemat, dan setelan tetap saat ganti profil.
+
+- Hanya berkas yang berubah yang diunduh.
+- Ganti profil hanya mengganti mod. Setelan, resource pack, dan cache dibiarkan.
+- Mod yang baru diganti disimpan sampai pergantian berikutnya.
+
+## launcher-v0.1.1 — 2026-12-25
+
+Profil High End dan tombol BERHENTI.
+
+- Varian modpack High End bisa dipilih.
+- Tombol utama mengikuti keadaan: UNDUH, MAIN, atau BERHENTI.
+- Setelan pemain tidak lagi dikembalikan setiap kali MAIN ditekan.
+
+## server-v0.3.4 — 2026-12-25
+
+Installer server pindah ke `get.zokuy.net`.
+
+- Paket dan skrip installer terbit di repo publik KazokuCommunity/get.
+- `https://get.zokuy.net/install.sh` selalu mengarah ke rilis terbaru.
+
+## launcher-v0.1.0 — 2026-12-25
+
+Pilihan modpack saat unduhan pertama.
+
+- Unduhan pertama menanyakan Minimal atau Regular, lengkap dengan versi dan ukurannya.
+- Tombol Saweria.
+- Panel, kotak akun, dan popup tertutup bila bagian luarnya diklik.
+
+## server-v0.3.3 — 2026-12-25
+
+Nama berkas modpack yang sah di Windows kini diterima.
+
+- ZIP dengan spasi, tanda kurung, tanda plus, atau awalan titik pada nama berkas tidak lagi ditolak.
+- Pesan galat menyebut berkas penyebabnya.
+- Modpack dengan nama berkas seperti itu memerlukan launcher 0.0.4 atau lebih baru.
+
+## launcher-v0.0.4 — 2026-12-25
+
+Nama berkas modpack lebih bebas, ditambah semua perubahan sejak 0.0.3.
+
+- Menerima nama berkas modpack yang sah di Windows.
+- Memasang Java, Minecraft, dan NeoForge sendiri.
+- Varian modpack Minimal dan Regular, dengan saran menurut RAM.
+- Mod dari Modrinth, halaman Log, dan popup crash berisi dugaan penyebab serta saran.
+- Pengaturan memori dan argumen Java.
+- Installer Windows bisa memilih folder dan membuat shortcut desktop.
+
+## server-v0.3.2 — 2026-12-24
+
+Admin dan konfigurasi server bisa diatur dari zokuManage.
+
+- Halaman Admin: buat admin, kunci autentikator, kata sandi, dan cabut akses.
+- Halaman Konfigurasi: domain, HTTPS, email, database, dan komunitas. Pengaturan lama dikembalikan bila layanan gagal menyala.
+- Login database, termasuk akun HeidiSQL, bisa dilihat di zokuManage.
+- Uninstall menawarkan simpan data atau hapus semua data.
+- Installer mengenali pemasangan versi lain dan mencoba App Password ke Gmail sebelum dipakai.
+
+## server-v0.3.1 — 2026-12-24
+
+Dukungan Cloudflare Tunnel dan unggahan modpack besar.
+
+- Langkah HTTPS menawarkan sertifikat otomatis, Cloudflare Tunnel, atau sertifikat sendiri.
+- ZIP modpack dikirim per 24 MB dan dilanjutkan bila koneksi putus, sehingga batas 100 MB Cloudflare tidak lagi menghalangi.
+
+## server-v0.3.0 — 2026-12-24
+
+Dua varian modpack, zokuLoginSystem, dan zokuManage.
+
+- Modpack Minimal dan Regular.
+- Mod zokuLoginSystem menggantikan Kazoku Login: password dibuat di dalam game, perangkat diingat, dan nama pemain yang sedang bermain tidak bisa direbut.
+- Panel tujuh halaman, website, dan halaman login bertema gelap. Rilis launcher, pemain, peran, dan audit diatur dari Panel.
+- zokuManage mengelola layanan, log, port, sumber daya, dan database dari terminal.
+- Installer bertahap, dengan username dan nama database pilihan sendiri.
+
+## server-v0.2.0 — 2026-12-24
+
+Installer server dengan PostgreSQL, dan unduhan modpack tanpa login.
+
+- `install.sh` memasang PostgreSQL, menanyakan SMTP, dan memasang Docker di Alpine.
+- Modpack dan unduhan publik tidak lagi memerlukan login.
+- Status server menampilkan jumlah pemain dan tautan Discord dari Panel.
+- Dihapus: anggota, whitelist, notifikasi Discord, S3, profil kustom, dan tanda tangan rilis.
+
+## server-v0.1.0 — 2026-12-23
+
+Panel dengan menu samping dan tabel pengelolaan akun.
+
+## server-v0.0.9 — 2026-12-22
+
+Akun bisa dihapus dari Panel, dan tata letak tab lebih stabil.
+
+## server-v0.0.8 — 2026-12-22
+
+Panel hanya bisa dibuka administrator.
+
+## server-v0.0.7 — 2026-12-22
+
+Login pemain diverifikasi lewat email.
+
+## server-v0.0.6 — 2026-12-22
+
+SMTP bisa diatur saat memperbarui server.
+
+## server-v0.0.5 — 2026-12-22
+
+Skrip untuk memperbarui dan mencopot server.
+
+## server-v0.0.4 — 2026-12-22
+
+Berkas unduhan disimpan di disk server.
+
+## launcher-v0.0.3 — 2026-12-22
+
+Modpack dan pembaruan launcher bisa diunduh langsung dari ZokuService.
+
+## server-v0.0.3 — 2026-12-22
+
+Pemeriksaan checksum installer berjalan di BusyBox.
+
+## server-v0.0.2 — 2026-12-22
+
+Installer server pertama yang terbit di GitHub.
+
+## launcher-v0.0.2 — 2026-12-22
+
+Versi awal ZokuLauncher.

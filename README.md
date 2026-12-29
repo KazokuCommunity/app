@@ -95,9 +95,11 @@ Persiapan lengkapnya ada di [panduan Windows](docs/WINDOWS.md). Di Linux, ikuti 
 
 ## Merilis
 
-**Server.** Push tag `server-vX.Y.Z`. GitHub Actions membangun dan menguji paketnya, lalu menerbitkannya ke repo publik [KazokuCommunity/get](https://github.com/KazokuCommunity/get). Lihat [rilis installer server](docs/OPERASI.md#rilis-installer-server).
+Setiap update dicatat dulu di [CHANGELOG](CHANGELOG.md), lalu catatan yang sama dipakai di rilisnya.
 
-**Launcher.** [Bangun installer Windows](docs/SETUP-SERVER-LOKAL.md#8-build-installer-windows-untuk-server-ini), lalu unggah dan terbitkan di ZokuPanel, halaman **Launcher**. Launcher yang sudah terpasang menawarkan pembaruannya sendiri.
+**Server.** Push tag `server-vX.Y.Z`. GitHub Actions membangun dan menguji paketnya, lalu menerbitkannya ke repo publik [KazokuCommunity/get](https://github.com/KazokuCommunity/get) dengan catatan dari CHANGELOG. Tag tanpa catatan gagal terbit. Lihat [rilis installer server](docs/OPERASI.md#rilis-installer-server).
+
+**Launcher.** [Bangun installer Windows](docs/SETUP-SERVER-LOKAL.md#8-build-installer-windows-untuk-server-ini), lalu unggah dan terbitkan di ZokuPanel, halaman **Launcher**. Catatannya diambil dengan `sh ops/changelog.sh launcher-vX.Y.Z`: baris pertama untuk ringkasan, sisanya untuk isi. Launcher yang sudah terpasang menawarkan pembaruannya sendiri.
 
 ## Yang belum selesai
 
