@@ -102,6 +102,15 @@ Buka halaman **Konfigurasi** (atau `zokuManage config`), pilih baris, lalu tekan
 - Nama dan pengguna database bawaan hanya ditampilkan. Database di server lain bisa diganti alamatnya; isinya tidak ikut dipindah.
 - Mengganti **domain API** membuat launcher dan mod yang sudah dibagikan tidak tersambung lagi, jadi keduanya harus dibuat ulang.
 
+### CurseForge di launcher
+
+Tanpa langkah ini, Pustaka di launcher tetap berjalan dengan Modrinth saja.
+
+1. Masuk ke [console.curseforge.com](https://console.curseforge.com), buat akun organisasi, lalu salin kuncinya dari menu **API Keys**.
+2. Di server, jalankan `zokuManage`, buka **Pengaturan → CurseForge di launcher → Kunci API**, tempel kuncinya, lalu tekan `s`.
+
+Kunci disimpan sebagai `CURSEFORGE_API_KEY` di `api.env` dan tidak pernah dikirim ke launcher. Pencarian yang sama disimpan 10 menit supaya kuotanya hemat.
+
 ### HeidiSQL dari jaringan rumah
 
 Di halaman **Database**, tekan **l** lalu Enter (atau jalankan `zokuManage lan on`). Halaman itu menampilkan semua login database. **v** memperlihatkan kata sandi, dan **g** membuat yang baru untuk HeidiSQL.
@@ -257,7 +266,7 @@ $iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
 if (!(Test-Path -LiteralPath $iscc)) {
     $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 }
-& $iscc '/DVersion=0.1.2' 'ops/installer/windows.iss'
+& $iscc '/DVersion=0.2.0' 'ops/installer/windows.iss'
 if ($LASTEXITCODE -ne 0) { throw 'Build installer gagal' }
 
 Get-FileHash -Algorithm SHA256 'out/ZokuLauncher-windows-x86_64.exe'

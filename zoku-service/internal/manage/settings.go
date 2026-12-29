@@ -42,7 +42,8 @@ type Settings struct {
 	TunnelLocal                 bool // cloudflared ada di server ini, jadi cukup loopback
 	CertDir                     string
 	Sender, AppPassword         string
-	Custom                      bool // Caddyfile diubah dengan tangan
+	CurseForge                  string // kunci API; kosong berarti CurseForge mati di launcher
+	Custom                      bool   // Caddyfile diubah dengan tangan
 }
 
 const (
@@ -89,6 +90,7 @@ func (i *Install) Settings() (Settings, error) {
 			return s, err
 		}
 		s.Sender, s.AppPassword = values["SMTP_USERNAME"], values["SMTP_APP_PASSWORD"]
+		s.CurseForge = values["CURSEFORGE_API_KEY"]
 	}
 	current, err := os.ReadFile(i.file("CADDY_CONFIG", "Caddyfile"))
 	if err != nil {
@@ -181,6 +183,9 @@ func (s Settings) Check() error {
 	}
 	if (s.Sender == "") != (s.AppPassword == "") {
 		return errors.New("isi email pengirim dan App Password bersama-sama")
+	}
+	if strings.ContainsFunc(s.CurseForge, func(r rune) bool { return r < 33 || r > 126 || r == '\'' }) {
+		return errors.New("kunci CurseForge berisi karakter yang salah; salin ulang dari console.curseforge.com")
 	}
 	return nil
 }
@@ -275,6 +280,7 @@ func (i *Install) files(old, next Settings) (map[string]*string, error) {
 		}
 		values := maps.Clone(origins)
 		values["SMTP_USERNAME"], values["SMTP_APP_PASSWORD"] = next.Sender, next.AppPassword
+		values["CURSEFORGE_API_KEY"] = next.CurseForge
 		if err := edit(i.file("API_ENV", "api.env"), values); err != nil {
 			return nil, err
 		}

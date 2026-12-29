@@ -1,61 +1,86 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import Icon from './Icon.svelte'
-  import { staff, targets, variants, type Operations, type Tools } from './shared'
-  let { tools, busy }: { tools: Tools; busy: boolean } = $props()
+  import { actions, ago, staff, targets, variants, when, type AuditEvent, type Operations, type Tools } from './shared'
+  let { tools }: { tools: Tools } = $props()
 
   type Status = { status: string; maintenance_message: string; players: { online: number; max: number } | null; discord_invite: string }
-  type Link = { token_ready: boolean; connected: boolean; total: number; players: { name: string; online: boolean }[] }
-  let status = $state<Status>(), packs = $state<Record<string, string>>({}), link = $state<Link>(), operations = $state<Operations>()
-  const labels: Record<string, string> = { online: 'Menyala', offline: 'Mati', maintenance: 'Pemeliharaan', unknown: 'Alamat belum diisi' }
-  const installers = $derived((operations?.releases ?? []).filter(item => item.kind === 'launcher' && item.stable))
+  type Link = { token_ready: boolean; connected: boolean; last_sync: string | null; total: number; players: { name: string; online: boolean }[] }
+  let status = $state<Status>(), link = $state<Link>(), operations = $state<Operations>()
+  let events = $state<AuditEvent[]>([]), names = $state<Record<string, string>>({})
+  const labels: Record<string, string> = { online: 'Menyala', offline: 'Mati', maintenance: 'Pemeliharaan', unknown: 'Belum diatur' }
+  const live = $derived((operations?.releases ?? []).filter(item => item.stable))
   const online = $derived(link?.players.filter(player => player.online) ?? [])
+  const rows = $derived([
+    ...variants.map(target => ({ target, name: 'Modpack ' + targets[target], page: 'modpack', release: live.find(item => item.kind === 'modpack' && item.target === target) })),
+    ...['windows-x86_64', 'linux-x86_64'].map(target => ({ target, name: 'Launcher ' + targets[target], page: 'rilis', release: live.find(item => item.kind === 'launcher' && item.target === target) })),
+  ])
   const todo = $derived(!operations || !link ? [] : [
-    { done: variants.some(variant => packs[variant]), text: 'Unggah modpack', page: 'modpack' },
-    { done: installers.length > 0, text: 'Terbitkan installer launcher', page: 'rilis' },
+    { done: rows.some(row => row.page === 'modpack' && row.release), text: 'Unggah modpack', page: 'modpack' },
+    { done: rows.some(row => row.page === 'rilis' && row.release), text: 'Terbitkan installer launcher', page: 'rilis' },
     { done: status?.status !== 'unknown', text: 'Isi alamat server Minecraft', page: 'server' },
     { done: link.token_ready, text: 'Sambungkan server Minecraft ke Panel', page: 'pemain' },
   ])
   const load = async () => {
-    const [a, b, c, d] = await Promise.all([
-      tools.api('/api/v1/public/servers/kazoku'), tools.api(staff + 'modpack-zips'),
-      tools.api(staff + 'players'), tools.api(staff + 'operations'),
+    const [a, b, c, d, e] = await Promise.all([
+      tools.api('/api/v1/public/servers/kazoku'), tools.api(staff + 'players'),
+      tools.api(staff + 'operations'), tools.api(staff + 'audit'), tools.api(staff + 'accounts'),
     ])
-    status = a; packs = b.active; link = c; operations = d
+    status = a; link = b; operations = c; events = d.slice(0, 7)
+    names = Object.fromEntries(e.map((row: { id: string; display_name: string }) => [row.id, row.display_name]))
   }
-  onMount(() => { void tools.run(load) })
+  onMount(() => {
+    tools.refresh(load)
+    const timer = setInterval(() => load().catch(() => {}), 30000)
+    return () => clearInterval(timer)
+  })
 </script>
 
-<header class="page"><h1>Ringkasan</h1><button class="plain" disabled={busy} onclick={() => tools.run(load)}><Icon name="refresh" />Muat ulang</button></header>
 {#if status && link && operations}
   {#if todo.some(item => !item.done)}
-    <section>
-      <h2>Yang masih perlu disiapkan</h2>
-      <ul class="todo">
+    <section class="setup">
+      <h2>Selesaikan penyiapan</h2>
+      <ol>
         {#each todo as item (item.text)}
-          <li class={item.done ? 'done' : ''}><span class="tick">{#if item.done}<Icon name="check" />{/if}</span>
-            {#if item.done}{item.text}{:else}<a href={'#' + item.page}>{item.text}</a>{/if}</li>
+          <li class={{ done: item.done }}><span class="tick">{#if item.done}<Icon name="check" size={14} />{/if}</span>{#if item.done}{item.text}{:else}<a href={'#' + item.page}>{item.text}</a>{/if}</li>
         {/each}
-      </ul>
+      </ol>
     </section>
   {/if}
-  <div class="columns">
-    <section>
-      <h2>Server Minecraft</h2>
-      <p class="figure"><span class={['dot', status.status]}></span>{labels[status.status] ?? status.status}</p>
-      {#if status.players}<p>{status.players.online} dari {status.players.max} pemain sedang bermain.</p>{/if}
-      {#if status.maintenance_message}<p>{status.maintenance_message}</p>{/if}
-      {#if online.length}<p class="names">{#each online as player (player.name)}<span class="tag">{player.name}</span>{/each}</p>{/if}
-      <p class="muted">{link.total} pemain terdaftar. {link.connected ? 'Mod login tersambung ke Panel.' : 'Mod login belum tersambung ke Panel.'}</p>
+  <div class="board">
+    <a href="#server"><span class="dim">Server Minecraft</span><b><i class={['dot', status.status]}></i>{labels[status.status] ?? status.status}</b>
+      <small>{status.maintenance_message || (status.players?.max ? status.players.online + ' dari ' + status.players.max + ' pemain' : 'Jumlah pemain belum terbaca')}</small></a>
+    <a href="#pemain"><span class="dim">Mod login</span><b><i class={['dot', link.connected ? 'online' : link.token_ready ? 'offline' : '']}></i>{link.connected ? 'Tersambung' : link.token_ready ? 'Terputus' : 'Belum disambungkan'}</b>
+      <small>{link.last_sync ? 'Sinkron ' + ago(link.last_sync) : 'Belum pernah sinkron'}</small></a>
+    <a href="#pemain"><span class="dim">Pemain terdaftar</span><b>{link.total}</b><small>{online.length ? online.length + ' sedang bermain' : 'Tidak ada yang bermain'}</small></a>
+  </div>
+  <div class="split">
+    <section class="flush">
+      <header><h2>Yang diunduh pemain</h2></header>
+      <table>
+        <thead><tr><th>Paket</th><th>Versi</th><th>Terbit</th><th><span class="sr-only">Tindakan</span></th></tr></thead>
+        <tbody>
+          {#each rows as row (row.target)}
+            <tr><th scope="row">{row.name}{#if row.release?.summary}<small>{row.release.summary}</small>{/if}</th>
+              <td>{#if row.release}<span class="version">{row.release.version}</span>{:else}<span class="muted">Belum ada</span>{/if}</td>
+              <td class="muted">{row.release ? when(row.release.last_published) : ''}</td>
+              <td class="act"><a href={'#' + row.page}>{row.release ? 'Perbarui' : 'Terbitkan'}</a></td></tr>
+          {/each}
+        </tbody>
+      </table>
     </section>
-    <section>
-      <h2>Yang diunduh pemain</h2>
-      <dl>
-        {#each variants as variant (variant)}<div><dt>Modpack {targets[variant]}</dt><dd>{packs[variant] ?? 'Belum ada'}</dd></div>{/each}
-        {#each ['windows-x86_64', 'linux-x86_64'] as target (target)}
-          <div><dt>Launcher {targets[target]}</dt><dd>{installers.find(item => item.target === target)?.version ?? 'Belum ada'}</dd></div>
-        {/each}
-      </dl>
-    </section>
+    <div>
+      {#if online.length}
+        <section><h2>Sedang bermain</h2><p class="names">{#each online as player (player.name)}<span class="tag ready">{player.name}</span>{/each}</p></section>
+      {/if}
+      <section>
+        <header><h2>Aktivitas terakhir</h2><a href="#audit">Lihat semua</a></header>
+        <ul class="feed">
+          {#each events as event (event.id)}
+            <li><b>{actions[event.action] ?? event.action}</b><small>{names[event.actor] ?? (event.actor === 'worker' ? 'Pemeriksa otomatis' : event.actor)}, {ago(event.created_at)}</small></li>
+          {:else}<li class="muted">Belum ada aktivitas.</li>{/each}
+        </ul>
+      </section>
+    </div>
   </div>
 {/if}

@@ -52,7 +52,15 @@ Migrasi database yang sudah ada tidak diedit. Tabel yang tidak dipakai dibiarkan
 
 - Modpack boleh diunduh publik. Tujuan launcher: pemain bisa main tanpa mengatur launcher pihak lain. Website juga menyediakan unduhan ZIP modpack untuk yang tidak memakai launcher.
 - Server Minecraft berada di mesin terpisah dari server Alpine. Jadi mod harus menghubungi ZokuService lewat HTTPS untuk daftar pemain dan reset password; tidak bisa lewat berkas bersama.
-- Support dimatikan sementara bersama profil kustom. Saklarnya `SUPPORT` di `zoku-launcher/src/main.rs`, `supportEnabled` di `zoku-panel/Accounts.svelte`, dan penolakan aksi `grant` di API. Tombol **Akun** di website disembunyikan.
+- Support dimatikan sementara bersama profil kustom. Saklarnya `SUPPORT` di `zoku-launcher/src/work.rs`, `supportEnabled` di `zoku-panel/Accounts.svelte`, dan penolakan aksi `grant` di API. Tombol **Akun** di website disembunyikan.
+
+## Diputuskan 29 Desember 2026 (launcher 0.2.0)
+
+- Tiap profil modpack punya folder mod sendiri; setelan, config, dan dunia tetap bersama.
+- Pustaka memuat mod, shader, dan resource pack dari Modrinth dan CurseForge. Kunci CurseForge hanya ada di server.
+- Semua yang memuat tulisan X-ray dilarang di launcher.
+- Panel bisa dibuka dengan passkey, di samping kata sandi dan autentikator.
+- Ketentuan Layanan dan Kebijakan Privasi tampil di website dan disetujui di launcher. Naskahnya ditulis dari cara kerja kode, belum diperiksa ahli hukum.
 
 ## Mod tambahan dari Modrinth
 

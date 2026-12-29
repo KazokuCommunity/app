@@ -81,6 +81,16 @@ code { font: .82rem/1.5 ui-monospace, Consolas, monospace; overflow-wrap: anywhe
 footer { padding-block: 1.5rem 2.5rem; border-top: 1px solid var(--rule); }
 footer p { margin-top: .5rem; }
 
+footer .quiet a { margin-right: 1.2rem; }
+
+.legal { max-width: 52rem; padding-block: 1.5rem 4rem; }
+.legal h1 { font-size: clamp(2.2rem, 6vw, 3.4rem); font-stretch: 85%; }
+.legal h1 + p { margin-top: .8rem; color: var(--muted); }
+.legal h2 { margin-top: 2.6rem; font-size: 1.5rem; }
+.legal p, .legal ul { margin: .9rem 0 0; }
+.legal ul { display: grid; gap: .6rem; padding-left: 1.2rem; max-width: 62ch; }
+.legal li::marker { color: var(--lantern); }
+
 .account { width: min(25rem, calc(100% - 2rem)); margin: auto; padding: 1.4rem; border: 1px solid var(--rule); border-radius: .75rem; background: var(--board); color: var(--text); }
 .account::backdrop { background: rgb(10 7 13 / .7); }
 .account header { display: flex; align-items: center; justify-content: space-between; }

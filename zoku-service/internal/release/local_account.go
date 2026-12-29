@@ -35,6 +35,11 @@ var accountForm = template.Must(template.New("account").Parse(accountLayout + `
 {{if .Panel}}<p class="context">Akses admin ZokuPanel</p>{{end}}
 <h1>{{.Title}}</h1>
 {{if .Message}}<p class="notice" {{if .Error}}role="alert"{{end}}>{{.Message}}</p>{{end}}
+{{if .Passkey}}<div class="passkey" hidden>
+<button type="button" id="passkey-login">Masuk dengan passkey</button>
+<p class="hint" id="passkey-status" role="status">Sidik jari, wajah, atau PIN perangkat. Tanpa kata sandi dan kode.</p>
+<p class="divider"><span>atau dengan kata sandi</span></p>
+</div>{{end}}
 {{if .Form}}<form method="post">
 <label for="username">Nama pengguna</label>
 <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" required {{if .Register}}aria-describedby="username-help"{{end}}>
@@ -65,6 +70,7 @@ type accountScreen struct {
 	Title, Message                                    string
 	PasswordMinimum                                   int
 	Form, Register, Device, Panel, OfferRegister      bool
+	Passkey                                           bool
 }
 
 func renderAccount(w http.ResponseWriter, code int, form accountScreen) {
@@ -215,7 +221,7 @@ WHERE username=$1 AND EXISTS(SELECT FROM account_roles WHERE account_id=c.accoun
 
 func (s *Service) localForm(w http.ResponseWriter, r *http.Request, app site) {
 	panelPasswordOnly := app.panel && localPanelPasswordOnly(app.origin)
-	screen := accountScreen{Title: "Masuk ke ZokuAccount", Form: true, Panel: app.panel, StaffAuthenticator: app.panel && !panelPasswordOnly, OfferRegister: !app.panel, EmailLinks: !app.panel && s.accountMail != nil}
+	screen := accountScreen{Title: "Masuk ke ZokuAccount", Form: true, Panel: app.panel, Passkey: app.panel, StaffAuthenticator: app.panel && !panelPasswordOnly, OfferRegister: !app.panel, EmailLinks: !app.panel && s.accountMail != nil}
 	switch r.URL.Path {
 	case "/auth/register":
 		if app.panel {
@@ -414,6 +420,14 @@ func finishAccountLogin(w http.ResponseWriter, r *http.Request, tx pgx.Tx, app s
 		renderAccount(w, 200, accountScreen{Title: "Login disetujui", Message: "Kembali ke aplikasi untuk melanjutkan."})
 		return
 	}
+	if startSession(w, r, tx, app, id, authTime) {
+		http.Redirect(w, r, "/", 303)
+	}
+}
+
+// startSession menyimpan sesi browser baru dan menutup transaksinya. Galatnya ditulis sendiri.
+func startSession(w http.ResponseWriter, r *http.Request, tx pgx.Tx, app site, id string, authTime *time.Time) bool {
+	ctx := r.Context()
 	seconds := 86400
 	if app.panel {
 		seconds = 1800
@@ -430,10 +444,10 @@ VALUES($1,$2,$3,$4,$5,now()+make_interval(secs=>$6))`, digest(token), id, app.or
 	}
 	if err != nil || tx.Commit(ctx) != nil {
 		fail(w, 503)
-		return
+		return false
 	}
 	cookie(w, sessionName, token, seconds)
-	http.Redirect(w, r, "/", 303)
+	return true
 }
 
 func (s *Service) deviceStart(w http.ResponseWriter, r *http.Request) {

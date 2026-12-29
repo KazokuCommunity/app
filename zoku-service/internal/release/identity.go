@@ -171,6 +171,12 @@ func (s *Service) identityRoutes(m *http.ServeMux) {
 			m.HandleFunc(method+" /auth/"+path, s.accountEmailForm)
 		}
 	}
+	m.HandleFunc("POST /auth/passkey/options", s.passkeyLoginStart)
+	m.HandleFunc("POST /auth/passkey", s.passkeyLogin)
+	m.HandleFunc("GET /api/v1/staff/passkeys", s.passkeys)
+	m.HandleFunc("POST /api/v1/staff/passkeys", s.passkeys)
+	m.HandleFunc("POST /api/v1/staff/passkeys/options", s.passkeys)
+	m.HandleFunc("DELETE /api/v1/staff/passkeys/{id}", s.passkeys)
 	m.HandleFunc("GET /auth/login-email", s.confirmLoginEmail)
 	m.HandleFunc("POST /auth/login-email", s.confirmLoginEmail)
 	m.HandleFunc("POST /api/v1/auth/device", s.deviceStart)

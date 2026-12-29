@@ -70,6 +70,11 @@ func (s *Service) changelogs(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, data{"data": items, "next_cursor": nil})
 }
 
+// validNotes: ringkasan satu baris dan catatan rilis yang tampil di launcher dan website.
+func validNotes(summary, body string) bool {
+	return summary != "" && body != "" && len([]rune(summary)) <= 160 && len([]rune(body)) <= 3000
+}
+
 func (s *Service) operations(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	p, ok := s.staffRequest(w, r)

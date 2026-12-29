@@ -76,9 +76,10 @@ func exerciseZipPublication(t *testing.T, s *Service, panel, session, csrf strin
 		return
 	}
 	// send memulai unggahan lalu mengirimnya dalam dua bagian; want adalah kode saat memulai.
+	notes := []byte(`{"summary":" Mod baru ","body":"Menambah Jade."}`)
 	send := func(query string, payload []byte, want int) {
 		t.Helper()
-		started := part("POST", fmt.Sprintf("?%s&size=%d", query, len(payload)), nil, want)
+		started := part("POST", fmt.Sprintf("?%s&size=%d", query, len(payload)), notes, want)
 		if want != 201 {
 			return
 		}
@@ -100,13 +101,16 @@ func exerciseZipPublication(t *testing.T, s *Service, panel, session, csrf strin
 		part("PUT", chunk+fmt.Sprint(len(payload)), []byte("x"), 409)
 		s.WorkZipPack(ctx)
 	}
-	part("POST", "?version=3.0.0&size=0", nil, 413)
-	part("POST", fmt.Sprintf("?version=3.0.0&size=%d", zipPackLimit+1), nil, 413)
+	part("POST", "?version=3.0.0&size=0", notes, 413)
+	part("POST", fmt.Sprintf("?version=3.0.0&size=%d", zipPackLimit+1), notes, 413)
+	part("POST", "?version=3.0.0&size=10", nil, 400)
+	part("POST", "?version=3.0.0&size=10", []byte(`{"summary":" ","body":"isi"}`), 422)
+	part("POST", "?version=3.0.0&size=10", []byte(`{"summary":"a","body":"`+strings.Repeat("b", 3001)+`"}`), 422)
 	part("PUT", "/"+uuid.NewString()+"?offset=0", []byte("x"), 404)
 	// Halaman yang dimuat ulang boleh memulai versi yang sama dari awal.
-	abandoned := part("POST", "?version=3.0.0&size=10", nil, 201).Data.ID
+	abandoned := part("POST", "?version=3.0.0&size=10", notes, 201).Data.ID
 	part("PUT", "/"+abandoned+"?offset=0", []byte("12345"), 200)
-	fresh := part("POST", "?version=3.0.0&size=10", nil, 201).Data.ID
+	fresh := part("POST", "?version=3.0.0&size=10", notes, 201).Data.ID
 	part("PUT", "/"+abandoned+"?offset=5", []byte("67890"), 409)
 	part("PUT", "/"+fresh+"?offset=0", []byte("12345"), 200)
 	if _, err := s.DB.Exec(ctx, "UPDATE zip_pack_uploads SET touched_at=now()-interval '20 minutes' WHERE id=$1", fresh); err != nil {
@@ -126,6 +130,10 @@ func exerciseZipPublication(t *testing.T, s *Service, panel, session, csrf strin
 	var payload []byte
 	if err = s.DB.QueryRow(ctx, "SELECT id,version,payload FROM packs WHERE stable").Scan(&id, &version, &payload); err != nil {
 		t.Fatal(err)
+	}
+	var summary, body string
+	if err = s.DB.QueryRow(ctx, "SELECT summary,body FROM public_notes WHERE release_id=$1", id).Scan(&summary, &body); err != nil || summary != "Mod baru" || body != "Menambah Jade." {
+		t.Fatalf("catatan rilis: %q %q %v", summary, body, err)
 	}
 	var published pack
 	if version != versionOK || json.Unmarshal(payload, &published) != nil || published.Archive == nil {

@@ -222,6 +222,19 @@ func (p *settingsPage) rows(a *app) []setting {
 		})
 		add("Kirim email uji", dim.Render("Enter untuk mencoba"), false, p.testMail)
 
+		group = "CurseForge di launcher"
+		curse := orEmpty("")
+		if d.CurseForge != "" {
+			curse = "••••••••"
+		}
+		add("Kunci API", curse, d.CurseForge != s.CurseForge, func(a *app) tea.Cmd {
+			a.askSecret("Kunci API CurseForge", "Dari console.curseforge.com, menu API Keys. Kosongkan untuk mematikan CurseForge di launcher.", true, func(_ *app, value string) tea.Cmd {
+				d.CurseForge = strings.TrimSpace(value)
+				return nil
+			})
+			return nil
+		})
+
 		group = "Komunitas (langsung berlaku)"
 		if p.publicErr != nil {
 			add("Tidak terbaca", p.publicErr.Error(), false, nil)

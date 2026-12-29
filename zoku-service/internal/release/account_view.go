@@ -30,7 +30,7 @@ const accountLayout = `
 
 func writeAccountHTML(w http.ResponseWriter, status int) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	// Keep the request origin on native form POSTs without exposing token URLs.
 	w.Header().Set("Referrer-Policy", "strict-origin")
 	w.WriteHeader(status)

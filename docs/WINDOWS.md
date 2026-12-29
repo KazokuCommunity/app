@@ -74,7 +74,7 @@ pwsh -File .\ops\windows.ps1 launcher-local
 
 Pastikan host Rust adalah x86_64-pc-windows-msvc dan Java adalah 21 x64. Perintah doctor hanya menampilkan inventaris. Peringatan alat komponen yang tidak digunakan boleh diabaikan. Skrip launcher-local membangun JAR zokuLoginSystem 1.0.0 lalu menjalankan Cargo debug dengan --uji-lokal. Build pertama mengunduh banyak dependensi. Jaga koneksi dan sediakan ruang disk.
 
-Saat jendela terbuka, masukkan nama offline, tekan Enter, pilih **Pengaturan → Cek Java**, kemudian **Modpack → Buat kustom** dan **Pasang / Lanjutkan / Perbaiki**. Data simulasi berada di `%LOCALAPPDATA%\Kazoku\uji-lokal`. Lihat [F4](F4.md) untuk pergantian profil. Skrip PowerShell tidak membaca ops/.env. Jika ingin menguji Microsoft nanti, set MICROSOFT_CLIENT_ID di sesi launcher sesuai [status Entra](F0.md).
+Saat jendela terbuka, setujui ketentuannya, isi nama offline di **Pilih akun**, lalu tekan **MAIN**. Mode ini memasang mod dari build lokal, tanpa modpack dari server. Data simulasi berada di `%LOCALAPPDATA%\Kazoku\uji-lokal`. Lihat [F4](F4.md) untuk pergantian profil. Skrip PowerShell tidak membaca ops/.env. Jika ingin menguji Microsoft nanti, set MICROSOFT_CLIENT_ID di sesi launcher sesuai [status Entra](F0.md).
 
 Untuk tombol **Main**, siapkan Minecraft Java 1.21.1 dan NeoForge 21.1.268 di Windows. Pastikan folder berisi assets, libraries, versions/1.21.1 dan versions/neoforge-21.1.268. Contoh untuk instalasi default berikut hanya berlaku jika kedua versi sudah terpasang di lokasi itu.
 

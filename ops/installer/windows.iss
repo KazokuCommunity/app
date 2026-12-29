@@ -36,6 +36,8 @@ Name: "{userprograms}\ZokuLauncher"; Filename: "{app}\zoku-launcher.exe"
 
 [Run]
 Filename: "{app}\zoku-launcher.exe"; Description: "Buka ZokuLauncher sekarang"; Flags: postinstall nowait skipifsilent
+; Pembaruan dari dalam launcher berjalan tanpa halaman, lalu launcher dibuka lagi.
+Filename: "{app}\zoku-launcher.exe"; Flags: nowait; Check: OpenAgain
 
 [UninstallDelete]
 ; Shortcut desktop dibuat di halaman terakhir, jadi tidak tercatat otomatis.
@@ -104,6 +106,11 @@ var
 function DesktopLink: String;
 begin
   Result := ExpandConstant('{userdesktop}\ZokuLauncher.lnk');
+end;
+
+function OpenAgain: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:BUKALAGI|0}') = '1');
 end;
 
 procedure InitializeWizard;

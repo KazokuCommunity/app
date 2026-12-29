@@ -97,10 +97,11 @@ Persiapan lengkapnya ada di [panduan Windows](docs/WINDOWS.md). Di Linux, ikuti 
 
 **Server.** Push tag `server-vX.Y.Z`. GitHub Actions membangun dan menguji paketnya, lalu menerbitkannya ke repo publik [KazokuCommunity/get](https://github.com/KazokuCommunity/get). Lihat [rilis installer server](docs/OPERASI.md#rilis-installer-server).
 
-**Launcher.** [Bangun installer Windows](docs/SETUP-SERVER-LOKAL.md#8-build-installer-windows-untuk-server-ini), lalu unggah dan terbitkan di ZokuPanel, halaman **Rilis launcher**.
+**Launcher.** [Bangun installer Windows](docs/SETUP-SERVER-LOKAL.md#8-build-installer-windows-untuk-server-ini), lalu unggah dan terbitkan di ZokuPanel, halaman **Launcher**. Launcher yang sudah terpasang menawarkan pembaruannya sendiri.
 
 ## Yang belum selesai
 
+- CurseForge di launcher menunggu kunci API dipasang di server.
 - Login Microsoft menunggu persetujuan API Minecraft dari Microsoft. Nama offline sudah bisa dipakai.
 - Launcher versi sekarang belum dibangun untuk Linux.
 - Profil mod kustom dan Support dimatikan sementara.
@@ -113,7 +114,7 @@ Persiapan lengkapnya ada di [panduan Windows](docs/WINDOWS.md). Di Linux, ikuti 
 | Alur admin sampai pemain, format modpack | [ALUR-UTAMA](docs/ALUR-UTAMA.md) |
 | Memasang dan mengelola server | [SETUP-SERVER-LOKAL](docs/SETUP-SERVER-LOKAL.md) |
 | Password pemain dan mod login | [ZOKU-LOGIN-SYSTEM](docs/ZOKU-LOGIN-SYSTEM.md) |
-| Akun admin, email, dan autentikator | [ZOKUACCOUNT](docs/ZOKUACCOUNT.md) |
+| Akun admin, email, autentikator, dan passkey | [ZOKUACCOUNT](docs/ZOKUACCOUNT.md) |
 | Rilis, staging, dan pemulihan | [OPERASI](docs/OPERASI.md) |
 | Kontrak HTTP | [openapi.yaml](contracts/openapi.yaml) |
 

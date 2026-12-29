@@ -6,14 +6,15 @@ Masuk sebagai admin. Halaman **Ringkasan** menampilkan apa yang masih perlu disi
 
 | Halaman | Kegunaan |
 |---|---|
-| Modpack | mengunggah ZIP Minimal, Regular, atau High End, dan kembali ke versi lama |
 | Pemain | daftar pemain server, siapa yang sedang bermain, dan ganti password |
-| Rilis launcher | mengunggah, menerbitkan, dan menarik installer |
-| Server | alamat server, undangan Discord, pengumuman pemeliharaan |
+| Sambungan | alamat server, undangan Discord, pengumuman pemeliharaan |
+| Modpack | mengunggah ZIP Minimal, Regular, atau High End beserta catatan perubahannya, dan kembali ke versi lama |
+| Launcher | mengunggah, menerbitkan, dan menarik installer |
 | Akun admin | mengundang pengelola dan mengatur perannya |
+| Keamanan | passkey untuk masuk ke Panel tanpa kata sandi |
 | Catatan audit | siapa mengubah apa |
 
-Untuk modpack, pilih **Minimal** (hanya mod yang diperlukan, untuk RAM 8 GB atau kurang), **Regular** (ditambah mod opsional), atau **High End** (tampilan paling lengkap, untuk PC kuat), isi versi seperti `1.2.0`, lalu unggah satu ZIP. Semuanya harus bisa masuk server yang sama, jadi mod tambahan di Regular dan High End harus mod sisi pemain. Versi yang gagal boleh diunggah ulang.
+Untuk modpack, pilih **Minimal** (hanya mod yang diperlukan, untuk RAM 8 GB atau kurang), **Regular** (ditambah mod opsional), atau **High End** (tampilan paling lengkap, untuk PC kuat), isi versi seperti `1.2.0`, tulis judul dan catatan perubahan, lalu unggah satu ZIP. Catatannya tampil di beranda dan popup pembaruan launcher. Semuanya harus bisa masuk server yang sama, jadi mod tambahan di Regular dan High End harus mod sisi pemain. Versi yang gagal boleh diunggah ulang.
 
 Contoh isi arsip:
 
@@ -44,7 +45,9 @@ Cara launcher memasang isinya:
 
 Berkas yang sudah diubah pemain tidak dihapus. Bila harus diganti, versi pemain dipindahkan ke folder `cadangan`. Cache dan data yang dibuat mod tidak disentuh.
 
-Sejak launcher **0.1.2**, hanya berkas yang berbeda yang diunduh, diambil langsung dari dalam ZIP di server. ZIP-nya tidak disimpan di komputer pemain. Mod yang baru saja diganti disimpan sampai pergantian berikutnya, jadi kembali ke profil sebelumnya tidak mengunduh modpack lagi. Unggah mod yang diizinkan didistribusikan dan cocok dengan Minecraft 1.21.1 serta NeoForge 21.1.268.
+Hanya berkas yang berbeda yang diunduh, diambil langsung dari dalam ZIP di server. ZIP-nya tidak disimpan di komputer pemain.
+
+Sejak launcher **0.2.0**, tiap profil punya folder mod sendiri. Profil yang sedang dipakai ada di `game\mods`, yang lain menunggu di `profil\<nama>\mods`. Berganti profil hanya memindahkan folder. Mod yang sama di dua profil ditautkan, jadi tidak diunduh dan tidak memakai ruang dua kali. `config/`, setelan, dan dunia tetap satu untuk semua profil. Unggah mod yang diizinkan didistribusikan dan cocok dengan Minecraft 1.21.1 serta NeoForge 21.1.268.
 
 Terapkan migrasi terbaru lalu jalankan API dan worker. Tidak ada kunci tanda tangan yang perlu disiapkan. Worker memeriksa arsip dan menerbitkan versi yang valid sebagai modpack aktif. Jika penyiapan ZIP gagal, versi aktif sebelumnya tetap tersedia. Publikasi ZIP berubah pada sisi launcher. Siapkan modpack server yang kompatibel secara terpisah.
 
@@ -56,19 +59,42 @@ Modpack bersifat publik: siapa pun yang tahu alamatnya bisa mengunduh. Unggah ha
 
 ## ZokuLauncher
 
-Launcher menyarankan modpack Minimal untuk komputer dengan RAM 8 GB atau kurang; High End tidak pernah disarankan otomatis. Pilihannya bisa diganti di **Pengaturan**. Pilih **Masuk Microsoft** atau isi nama offline, klik **UNDUH**, lalu **MAIN**. Tombolnya **UNDUH** selama versi yang dipilih belum terpasang, dan **BERHENTI** selama Minecraft berjalan. **BERHENTI** menutup Minecraft seperti tombol X, lalu mematikannya bila belum tertutup setelah 20 detik. ZokuAccount tidak diperlukan. Setiap berkas dicocokkan ukuran dan SHA-256-nya dengan manifest sebelum dipasang. Folder save pemain tetap berada di direktori yang sama.
+Saat pertama dibuka, launcher meminta persetujuan [Ketentuan Layanan](../kazoku-website/legal/ketentuan.md) dan [Kebijakan Privasi](../kazoku-website/legal/privasi.md). Naskah yang sama tampil di website, di `/ketentuan/` dan `/privasi/`. Kalau isinya berubah penting, naikkan `TERMS` di `zoku-launcher/src/main.rs` supaya pemain diminta menyetujui lagi.
+
+Launcher menyarankan modpack Minimal untuk komputer dengan RAM 8 GB atau kurang; High End tidak pernah disarankan otomatis. Profil dipilih di kiri bawah. Tombol utamanya **UNDUH** selama profil yang dipilih belum terpasang, **MAIN** bila sudah, dan **BERHENTI** selama Minecraft berjalan. **BERHENTI** menutup Minecraft seperti tombol X, lalu mematikannya bila belum tertutup setelah 20 detik.
+
+Setiap berkas dicocokkan ukuran dan SHA-256-nya dengan manifest sebelum dipasang. Saat menekan **MAIN**, berkas yang tidak berubah sejak pemeriksaan terakhir tidak dibaca ulang. **Pengaturan profil → Berkas → Verifikasi** membaca ulang semuanya.
+
+### Pengaturan profil
+
+Tombol di samping pemilih profil membuka popup pengaturan. Tiap profil punya memori, pengatur memori Java, argumen Java, Java pilihan sendiri, ukuran jendela, layar penuh, dan pilihan langsung masuk server. Alamat server diambil dari `servers.dat` di modpack.
+
+### Akun
+
+Login Microsoft disimpan di Windows Credential Manager atau keyring Linux, lalu diperbarui sendiri saat pemain menekan **MAIN**. Kalau sesinya ditolak, pemain diminta masuk lagi. Setiap penolakan dari Microsoft, Xbox, atau Mojang dijelaskan di popup. HTTP 403 dari Mojang berarti aplikasi belum disetujui, bukan akun pemain yang bermasalah.
+
+### Pembaruan
+
+Sekali sehari, saat pertama kali dibuka, launcher memeriksa versi launcher dan modpack. Kalau ada yang baru, muncul popup berisi catatan rilisnya. **Perbarui sekarang** mengunduh installer, mencocokkan SHA-256, memasangnya tanpa pertanyaan, lalu membuka launcher lagi. Pemain yang masih memakai 0.1.2 atau lebih lama harus memasang 0.2.0 sendiri sekali.
 
 ### Log dan crash
 
-Menu samping **Log** menampilkan 400 baris terakhir dari `game\logs\latest.log`, atau dari `game\logs\launcher-output.log` (keluaran Java yang ditangkap launcher) bila itu yang lebih baru. Token akun disamarkan.
+Halaman **Log** menampilkan 3.000 baris terakhir dari `game\logs\latest.log`, atau dari `game\logs\launcher-output.log` (keluaran Java yang ditangkap launcher) bila itu yang lebih baru. Token akun disamarkan.
 
-Bila Minecraft keluar dengan galat atau menulis laporan crash, launcher menampilkan popup berisi dugaan penyebab, saran, mod yang disebut di jejak galat, dan potongan log. Penyebab yang dikenali antara lain: memori, Argumen Java, mod yang kurang atau dobel, mod tidak cocok, driver grafis, dan berkas rusak. Selain itu popup menampilkan judul laporan crash atau kode keluar. Dugaan ini berdasarkan teks galat, jadi log tetap rujukan utama.
+**Bagikan log** mengunggah log ke [mclo.gs](https://mclo.gs) dan menyalin tautannya. Dari popup crash, yang diunggah adalah laporan crash. Token dan nama folder pengguna dihapus sebelum dikirim. Siapa pun yang punya tautannya bisa membaca log itu.
 
-### Mod tambahan
+Bila Minecraft keluar dengan galat atau menulis laporan crash, launcher menampilkan popup berisi dugaan penyebab, saran, mod yang disebut di jejak galat, dan potongan log. Dugaan ini berdasarkan teks galat, jadi log tetap rujukan utama.
 
-Tombol **Mod** membuka dua tab. **Terpasang** menampilkan mod modpack (terkunci) dan mod tambahan yang bisa dimatikan atau dihapus. **Cari di Modrinth** hanya menampilkan mod untuk Minecraft 1.21.1 NeoForge yang bisa jalan di sisi pemain. **Pasang** ikut mengunduh mod yang dibutuhkan, dan setiap berkas dicek dengan SHA-512 dari Modrinth. Modpack harus sudah terpasang (tombol **UNDUH**) supaya launcher tahu mod apa yang sudah dibawa server.
+### Pustaka
 
-Mod tambahan tersimpan di `%LOCALAPPDATA%\Kazoku\original\tambahan` beserta daftarnya di `tambahan.json`, dan disalin ke folder game saat bermain. Kalau modpack baru membawa mod yang sama, salinan tambahannya dimatikan otomatis. Kalau game berhenti dengan galat, launcher menawarkan **Matikan semua mod tambahan**. Launcher tidak menyaring mod curang.
+**Pustaka** mencari mod, shader, dan resource pack di Modrinth atau CurseForge. Menekan satu hasil membuka halamannya: penjelasan, galeri, dan daftar versi. Hanya versi untuk Minecraft 1.21.1 yang ditampilkan, dan untuk mod hanya NeoForge.
+
+- **Mod** ikut memasang mod yang dibutuhkan. Launcher membaca ID mod di dalam JAR, jadi mod yang sudah dibawa modpack tidak dipasang dua kali walaupun berasal dari situs lain. Daftar mod tambahan terpisah untuk tiap profil.
+- **Shader dan resource pack** berlaku untuk semua profil dan langsung dipakai setelah dipasang. Di halaman **Terpasang**, sakelarnya mengubah `options.txt` dan `config\iris.properties`. Shader butuh mod Iris.
+- **X-ray dilarang.** Apa pun yang memuat tulisan "xray", "x-ray", atau "x ray" di judul, alamat, ringkasan, nama berkas, atau ID mod tidak ditampilkan dan tidak bisa dipasang. Paket yang ditaruh sendiri di folder game dipindahkan ke `cadangan` sebelum game dibuka. Aturan ini hanya berlaku di ZokuLauncher; pemain dengan launcher lain harus dicegah dari sisi server.
+- **CurseForge** butuh kunci API di server, lihat [panduan server](SETUP-SERVER-LOKAL.md#curseforge-di-launcher). Sebagian pembuat mod melarang unduhan dari luar situs CurseForge; versi itu ditandai **Hanya di situsnya**.
+
+Kalau game berhenti dengan galat, launcher menawarkan **Matikan mod tambahan**.
 
 Login Microsoft memerlukan `MICROSOFT_CLIENT_ID`, ditanam saat membangun installer atau diisi di lingkungan lab.
 

@@ -1,17 +1,24 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import Icon from './Icon.svelte'
-  import { publish, staff, uploadPack, targets, variants, when, type Operations, type Release, type Tools } from './shared'
+  import Choice from './ui/Choice.svelte'
+  import Field from './ui/Field.svelte'
+  import FileDrop from './ui/FileDrop.svelte'
+  import { bump, isVersion, publish, staff, targets, uploadPack, variants, versionProblem, when, type Operations, type Release, type Tools } from './shared'
   let { tools, busy }: { tools: Tools; busy: boolean } = $props()
 
   type Upload = { variant: string; version: string; state: 'uploading' | 'pending' | 'ready' | 'failed'; detail: string }
   const limit = 512 * 1024 * 1024
-  const states = { uploading: 'Sedang diunggah', pending: 'Sedang diperiksa', ready: 'Diterbitkan', failed: 'Gagal' }
+  const about: Record<string, string> = { minimal: 'RAM 8 GB atau kurang', regular: 'Ditambah mod opsional', highend: 'Untuk PC yang kuat' }
   let active = $state<Record<string, string>>({}), uploads = $state<Upload[]>([]), releases = $state<Release[]>([])
-  let variant = $state('regular'), version = $state(''), files = $state<FileList>(), percent = $state<number | null>(null)
-  let chosen = $state<Release>(), summary = $state(''), body = $state(''), evidence = $state('')
-  const file = $derived(files?.[0])
+  let variant = $state('regular'), version = $state(''), file = $state<File>(), percent = $state<number | null>(null)
+  let summary = $state(''), body = $state('')
+  let chosen = $state<Release>(), note = $state({ summary: '', body: '', evidence: '' })
+  let show = $state('')
+  const taken = $derived(releases.some(item => item.target === variant && item.version === version.trim()))
   const waiting = $derived(uploads.some(item => item.state === 'pending' || item.state === 'uploading'))
+  const ready = $derived(!!file && isVersion(version) && !taken && !!summary.trim() && !!body.trim())
+  const trouble = $derived(uploads.find(item => item.state === 'failed' && item === uploads[0]))
 
   async function load() {
     const [zips, operations]: [{ active: Record<string, string>; uploads: Upload[] }, Operations] =
@@ -21,19 +28,19 @@
   }
   function send() {
     const selected = file, next = version.trim(), kind = variant
-    if (!selected) return
+    if (!selected || !ready) return
     void tools.run(async () => {
       percent = 0
-      try {
-        await uploadPack(tools, kind, next, selected, value => percent = value)
-      } finally { percent = null }
-      version = ''; files = new DataTransfer().files
+      try { await uploadPack(tools, kind, next, selected, { summary: summary.trim(), body: body.trim() }, value => percent = value) }
+      finally { percent = null }
+      version = summary = body = ''; file = undefined
       await load()
-      tools.notify('ZIP terunggah. Versi ' + next + ' langsung aktif setelah lolos pemeriksaan.')
+      tools.notify('ZIP terunggah. ' + targets[kind] + ' ' + next + ' aktif setelah lolos pemeriksaan.')
     })
   }
   function open(release: Release) {
-    chosen = release; summary = release.summary ?? ''; body = release.body ?? ''; evidence = ''
+    chosen = chosen?.id === release.id ? undefined : release
+    note = { summary: release.summary ?? '', body: release.body ?? '', evidence: '' }
   }
   async function activate() {
     const release = chosen
@@ -45,66 +52,82 @@
     })
     if (reason === null) return
     void tools.run(async () => {
-      await publish(tools.api, release, { summary, body }, reason, evidence)
+      await publish(tools.api, release, { summary: note.summary, body: note.body }, reason, note.evidence)
       chosen = undefined
       await load()
       tools.notify('Versi ' + release.version + ' aktif.')
     })
   }
   onMount(() => {
-    void tools.run(load)
+    tools.refresh(load)
     // Pemeriksaan latar tidak mengunci tombol atau menghapus pesan.
     const timer = setInterval(() => { if (waiting && !busy) load().catch(() => {}) }, 3000)
     return () => clearInterval(timer)
   })
 </script>
 
-<header class="page"><h1>Modpack</h1><button class="plain" disabled={busy} onclick={() => tools.run(load)}><Icon name="refresh" />Muat ulang</button></header>
-<div class="columns">
+<div class="split wide">
   <section>
-    <h2>Unggah versi baru</h2>
-    <form onsubmit={event => { event.preventDefault(); send() }}>
-      <fieldset class="choice"><legend>Untuk siapa</legend>
-        <label><input type="radio" value="minimal" bind:group={variant}><span><b>Minimal</b>RAM 8 GB atau kurang. Hanya mod yang diperlukan.</span></label>
-        <label><input type="radio" value="regular" bind:group={variant}><span><b>Regular</b>Mod minimal ditambah mod opsional.</span></label>
-        <label><input type="radio" value="highend" bind:group={variant}><span><b>High End</b>Untuk PC kuat. Tampilan paling lengkap.</span></label>
-      </fieldset>
-      <label>Versi<input required maxlength="29" placeholder="1.2.0" pattern="[0-9]+[.][0-9]+[.][0-9]+" bind:value={version}></label>
-      <label>Berkas ZIP<input type="file" required accept=".zip,application/zip" bind:files></label>
-      <p class="muted">Isi ZIP sama seperti isi folder game: <code>mods/</code>, <code>config/</code>, <code>options.txt</code>, <code>servers.dat</code>, dan lainnya boleh ikut. <code>mods/</code> wajib ada langsung di akarnya, dan JAR di dalam subfoldernya tidak dimuat NeoForge. Paling besar 512 MB.</p>
-      <p class="muted">Mod tambahan di Regular dan High End harus mod sisi pemain, supaya semua versi bisa masuk server yang sama.</p>
-      {#if file && file.size > limit}<p class="problem" role="alert">ZIP ini lebih besar dari 512 MB.</p>{/if}
-      {#if percent !== null}<progress max="100" value={percent}>{percent}%</progress><p role="status">{percent < 100 ? 'Mengunggah ' + percent + '%' : 'Menyimpan di server…'}</p>{/if}
-      <button disabled={busy || !file?.size || file.size > limit}>Unggah dan terbitkan</button>
+    <h2>Terbitkan versi baru</h2>
+    <form novalidate onsubmit={event => { event.preventDefault(); send() }}>
+      <Choice label="Profil" bind:value={variant} options={variants.map(value => ({ value, title: targets[value], text: about[value], note: active[value] ? 'Sekarang ' + active[value] : 'Belum terbit' }))} />
+      <Field label="Nomor versi" bind:value={version} mono max={29} placeholder={bump(active[variant], 2)} check={value => versionProblem(value) || (taken ? 'Versi ini sudah pernah terbit.' : '')} />
+      {#if active[variant]}
+        <p class="quick">Naik dari {active[variant]}:
+          <button type="button" class="chip" onclick={() => version = bump(active[variant], 2)}>{bump(active[variant], 2)} perbaikan</button>
+          <button type="button" class="chip" onclick={() => version = bump(active[variant], 1)}>{bump(active[variant], 1)} mod baru</button>
+          <button type="button" class="chip" onclick={() => version = bump(active[variant], 0)}>{bump(active[variant], 0)} perubahan besar</button></p>
+      {/if}
+      <FileDrop label="Isi modpack" bind:file accept=".zip" {limit} {percent} hint="ZIP, paling besar 512 MB" />
+      <Field label="Judul perubahan" bind:value={summary} max={160} placeholder="Bioma baru dan perbaikan hutan bambu" hint="Tampil di beranda launcher." />
+      <Field label="Catatan perubahan" bind:value={body} max={3000} lines={6} placeholder={'- Mod yang ditambah\n- Yang diperbaiki'} hint="Satu perubahan per baris, diawali tanda -." />
+      <button class="primary" disabled={busy || !ready}>{percent === null ? 'Unggah dan terbitkan' : 'Mengunggah…'}</button>
     </form>
   </section>
-  <section>
-    <h2>Sedang dipakai pemain</h2>
-    <dl>{#each variants as item (item)}<div><dt>{targets[item]}</dt><dd>{active[item] ?? 'Belum ada'}</dd></div>{/each}</dl>
-    <h3>Unggahan terakhir</h3>
-    <ul class="rows">
-      {#each uploads.slice(0, 8) as item}
-        <li><span>{targets[item.variant]} {item.version}{#if item.detail}<small class="problem">{item.detail}</small>{/if}</span><span class={['tag', item.state]}>{states[item.state]}</span></li>
-      {:else}<li class="muted">Belum ada unggahan.</li>{/each}
-    </ul>
-  </section>
+  <div>
+    {#if waiting || trouble}
+      <section>
+        <h2>Unggahan</h2>
+        {#each uploads.filter(item => item.state !== 'ready').slice(0, 3) as item}
+          <p class="job"><span class={['tag', item.state]}>{item.state === 'failed' ? 'Gagal' : item.state === 'pending' ? 'Diperiksa' : 'Diunggah'}</span><span><b>{targets[item.variant]} {item.version}</b>{#if item.detail}<small class="problem">{item.detail}</small>{/if}</span></p>
+        {/each}
+      </section>
+    {/if}
+    <section class="guide">
+      <h2>Isi ZIP</h2>
+      <p>Susunannya sama seperti folder game, tanpa folder pembungkus.</p>
+      <dl>
+        <div><dt><code>mods/</code></dt><dd>Wajib. JAR harus langsung di dalamnya.</dd></div>
+        <div><dt><code>config/</code></dt><dd>Setelan mod.</dd></div>
+        <div><dt><code>servers.dat</code></dt><dd>Daftar server, supaya pemain bisa langsung masuk.</dd></div>
+        <div><dt><code>options.txt</code></dt><dd>Hanya dipasang sekali, lalu menjadi milik pemain.</dd></div>
+        <div><dt><code>shaderpacks/</code> <code>resourcepacks/</code></dt><dd>Boleh ikut.</dd></div>
+      </dl>
+      <p class="muted">Mod tambahan di Regular dan High End harus mod sisi pemain, supaya semua profil bisa masuk server yang sama.</p>
+    </section>
+  </div>
 </div>
-<section>
-  <h2>Riwayat versi</h2>
-  <ul class="rows">
-    {#each releases as item (item.id)}
-      <li>
-        <span>{targets[item.target]} {item.version}<small>Terbit {when(item.last_published)}</small></span>
-        {#if item.stable}<span class="tag ready">Aktif</span>{:else}<button class="plain" disabled={busy} onclick={() => open(item)}>Pakai lagi</button>{/if}
-      </li>
-      {#if chosen?.id === item.id}
-        <li class="inset"><form onsubmit={event => { event.preventDefault(); void activate() }}>
-          <label>Ringkasan untuk pemain<input required maxlength="160" bind:value={summary}></label>
-          <label>Catatan rilis<textarea required rows="3" maxlength="3000" bind:value={body}></textarea></label>
-          <label>Cadangan dunia yang sudah diperiksa<input required maxlength="200" placeholder="Misalnya: cadangan 24 Des 08.00, sudah dicoba" bind:value={evidence}></label>
-          <div class="actions"><button disabled={busy}>Aktifkan versi ini</button><button type="button" class="plain" onclick={() => chosen = undefined}>Batal</button></div>
-        </form></li>
-      {/if}
-    {:else}<li class="muted">Belum ada versi yang diterbitkan.</li>{/each}
-  </ul>
+<section class="flush">
+  <header><h2>Riwayat versi</h2></header>
+  <table>
+    <thead><tr><th>Versi</th><th>Perubahan</th><th>Terbit</th><th><span class="sr-only">Tindakan</span></th></tr></thead>
+    <tbody>
+      {#each releases as item (item.id)}
+        <tr class={{ selected: chosen?.id === item.id }}>
+          <th scope="row"><span class="nowrap">{targets[item.target]} <span class="version">{item.version}</span></span></th>
+          <td>{#if item.summary}<button class="link left" aria-expanded={show === item.id} onclick={() => show = show === item.id ? '' : item.id}>{item.summary}</button>{#if show === item.id}<p class="notes">{item.body}</p>{/if}{:else}<span class="muted">Tanpa catatan</span>{/if}</td>
+          <td class="muted nowrap">{when(item.last_published)}</td>
+          <td class="act">{#if item.stable}<span class="tag ready">Aktif</span>{:else}<button disabled={busy} onclick={() => open(item)}>Pakai lagi</button>{/if}</td>
+        </tr>
+        {#if chosen?.id === item.id}
+          <tr class="inset"><td colspan="4"><form novalidate onsubmit={event => { event.preventDefault(); void activate() }}>
+            <Field label="Judul perubahan" bind:value={note.summary} max={160} autofocus />
+            <Field label="Catatan perubahan" bind:value={note.body} max={3000} lines={4} />
+            <Field label="Cadangan dunia yang sudah diperiksa" bind:value={note.evidence} max={200} placeholder="Cadangan 24 Des 08.00, sudah dicoba" />
+            <div class="actions"><button class="primary" disabled={busy || !note.summary.trim() || !note.body.trim() || !note.evidence.trim()}>Aktifkan versi ini</button><button type="button" onclick={() => chosen = undefined}>Batal</button></div>
+          </form></td></tr>
+        {/if}
+      {:else}<tr><td colspan="4" class="muted">Belum ada versi yang diterbitkan.</td></tr>{/each}
+    </tbody>
+  </table>
 </section>

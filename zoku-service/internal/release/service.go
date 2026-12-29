@@ -22,6 +22,7 @@ type Service struct {
 	localToken        string
 	accountMail       sendAccountMail
 	requireLoginEmail bool
+	curse             *curseForge
 }
 
 func Required(name string) string {
@@ -75,6 +76,7 @@ func Open(ctx context.Context) (*Service, error) {
 	}
 	s.accountMail = accountMail
 	s.requireLoginEmail = mode != "local"
+	s.curse = loadCurseForge()
 	if os.Getenv("ZOKU_LAB_TOKEN") != "" {
 		s.localToken = os.Getenv("ZOKU_LAB_TOKEN")
 		if len(s.localToken) < 40 {

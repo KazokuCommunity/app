@@ -29,6 +29,16 @@ Khusus lab lokal, atur `ZOKU_LOCAL_PANEL_PASSWORD_ONLY=1` pada proses ZokuServic
 
 Untuk CLI, jalankan `sh ops/local.sh cli auth login` dan ikuti kode perangkat. Form perangkat meminta kode autentikator jika permintaan berasal dari CLI. Sesi launcher dan CLI memiliki izin serta masa berlaku terpisah.
 
+## Passkey untuk Panel
+
+Setelah masuk sekali dengan kata sandi, admin membuka **Keamanan → Tambah passkey** dan mengikuti petunjuk perangkatnya. Selanjutnya cukup menekan **Masuk dengan passkey** di halaman masuk Panel.
+
+- Passkey mewajibkan sidik jari, wajah, atau PIN, jadi menggantikan kata sandi dan kode autentikator sekaligus. Keduanya tetap berlaku sebagai cadangan.
+- Passkey terikat pada domain Panel. Kalau `PANEL_ORIGIN` berganti domain, passkey lama tidak berlaku dan harus didaftarkan lagi.
+- Menambah atau menghapus passkey perlu login yang dibuat dalam lima menit terakhir dan tercatat di audit. Paling banyak 10 per akun.
+- Passkey tidak berlaku untuk akun yang bukan admin lagi atau yang dinonaktifkan. Website pemain dan CLI tidak memakainya.
+- Butuh HTTPS. Untuk lab, pakai `PANEL_ORIGIN=http://localhost:5174`, karena passkey tidak bekerja di alamat `127.0.0.1`.
+
 ## Manajemen di ZokuPanel
 
 Terapkan migrasi 007 sebelum menggunakan halaman **Akun admin**. Cari akun berdasarkan nama, username, email lengkap, atau ID. Pilih **Admin** atau **User** pada bagian **Peran akun**. Akun baru mendapat akses User. Akun lama yang hanya memiliki peran moderator, operator, atau release mendapat akses User sampai admin menetapkan peran baru.

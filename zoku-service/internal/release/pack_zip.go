@@ -59,7 +59,14 @@ func (s *Service) startZip(w http.ResponseWriter, r *http.Request) {
 	version := r.URL.Query().Get("version")
 	variant, known := packVariant(r)
 	size, err := strconv.ParseInt(r.URL.Query().Get("size"), 10, 64)
-	if !known || !packVersion.MatchString(version) || err != nil {
+	var notes struct{ Summary, Body string }
+	body, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, 16384))
+	if readErr != nil || json.Unmarshal(body, &notes) != nil {
+		fail(w, 400)
+		return
+	}
+	notes.Summary, notes.Body = strings.TrimSpace(notes.Summary), strings.TrimSpace(notes.Body)
+	if !known || !packVersion.MatchString(version) || err != nil || !validNotes(notes.Summary, notes.Body) {
 		fail(w, 422)
 		return
 	}
@@ -80,8 +87,8 @@ func (s *Service) startZip(w http.ResponseWriter, r *http.Request) {
 		if abandoned, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO zip_pack_uploads(id,version,actor,size_bytes,state,variant)
-SELECT $1,$2,$3,$4,'uploading',$5 WHERE NOT EXISTS(SELECT FROM packs WHERE version=$2 AND variant=$5)`, id, version, p.ID, size, variant)
+		tag, err := tx.Exec(ctx, `INSERT INTO zip_pack_uploads(id,version,actor,size_bytes,state,variant,summary,body)
+SELECT $1,$2,$3,$4,'uploading',$5,$6,$7 WHERE NOT EXISTS(SELECT FROM packs WHERE version=$2 AND variant=$5)`, id, version, p.ID, size, variant, notes.Summary, notes.Body)
 		if err == nil && tag.RowsAffected() == 0 {
 			return errPackExists
 		}
@@ -189,10 +196,10 @@ func (s *Service) WorkZipPack(parent context.Context) {
 	if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(hashtext('kazoku.zip-publish'))").Scan(&locked); err != nil || !locked {
 		return
 	}
-	var id, version, actor, variant string
+	var id, version, actor, variant, summary, body string
 	var size int64
-	err = tx.QueryRow(ctx, `SELECT id,version,actor,size_bytes,variant FROM zip_pack_uploads
-WHERE state='pending' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &version, &actor, &size, &variant)
+	err = tx.QueryRow(ctx, `SELECT id,version,actor,size_bytes,variant,summary,body FROM zip_pack_uploads
+WHERE state='pending' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &version, &actor, &size, &variant, &summary, &body)
 	if err != nil {
 		return
 	}
@@ -229,6 +236,12 @@ WHERE state='pending' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(
 	}
 	if _, err = tx.Exec(ctx, "INSERT INTO packs(id,version,payload,stable,variant) VALUES($1,$2,$3,true,$4)", id, version, payload, variant); err != nil {
 		return
+	}
+	// Unggahan dari sebelum catatan diwajibkan tidak punya ringkasan.
+	if summary != "" {
+		if _, err = tx.Exec(ctx, "INSERT INTO release_notes(release_id,summary,body,published_at) VALUES($1,$2,$3,now())", id, summary, body); err != nil {
+			return
+		}
 	}
 	if _, err = tx.Exec(ctx, "INSERT INTO audit_events(actor,action,target,request_id,reason) VALUES($1,'pack.zip.published',$2,$3,$4)", actor, id, uuid.NewString(), variant+" "+version); err != nil {
 		return

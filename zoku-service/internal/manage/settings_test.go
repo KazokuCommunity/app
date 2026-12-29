@@ -40,7 +40,7 @@ func TestPengaturanDibacaDanDihitung(t *testing.T) {
 		t.Fatalf("tanpa perubahan: %v %v", files, err)
 	}
 	next := old
-	next.HTTPS, next.TunnelPort, next.Sender, next.AppPassword, next.APIHost = HTTPSTunnel, 8100, "zoku@gmail.com", "it's", "api2.zokuy.net"
+	next.HTTPS, next.TunnelPort, next.Sender, next.AppPassword, next.APIHost, next.CurseForge = HTTPSTunnel, 8100, "zoku@gmail.com", "it's", "api2.zokuy.net", "$2a$10$abc"
 	files, err := i.files(old, next)
 	if err != nil {
 		t.Fatal(err)

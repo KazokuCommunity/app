@@ -155,3 +155,18 @@ summary { cursor: pointer; color: var(--muted); }
 details label { margin-top: .55rem; }
 code { overflow-wrap: anywhere; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.passkey[hidden] { display: none; }
+.passkey .hint { margin: .6rem 0 0; }
+.passkey .problem { color: #ffb9ae; }
+.divider {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  margin: 1.25rem 0;
+  color: var(--muted);
+  font-size: .875rem;
+}
+.divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.passkey:not([hidden]) + form > button[type="submit"] { border-color: var(--line); background: transparent; color: var(--ink); }
+.passkey:not([hidden]) + form > button[type="submit"]:hover { background: #2c2331; }
+button:disabled { opacity: .6; cursor: default; }
