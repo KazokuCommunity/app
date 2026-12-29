@@ -1,6 +1,7 @@
 use crate::{
     account::Client,
     prefs::{Variant, offered},
+    profil,
     remote::Remote,
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -141,6 +142,54 @@ fn matches_file(p: &Path, entry: &Entry) -> Result<bool> {
         return Ok(false);
     }
     Ok(file_sha256(p)? == entry.sha256)
+}
+/// Mod yang sudah pernah diperiksa: ukuran, waktu ubah, dan SHA-256-nya.
+///
+/// Membaca ulang ratusan MB setiap menekan MAIN memakan waktu lama, padahal berkas yang
+/// berubah selalu ikut mengubah waktu ubahnya. "Verifikasi ulang" tetap membaca semuanya.
+#[derive(Default)]
+struct Stamps(HashMap<String, (u64, u64, String)>);
+const STAMPS: &str = "cek-mod.json";
+
+fn stamp(path: &Path) -> Option<(u64, u64)> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    let time = meta.modified().ok()?;
+    let time = time.duration_since(std::time::UNIX_EPOCH).ok()?;
+    meta.is_file()
+        .then(|| (meta.len(), u64::try_from(time.as_nanos()).unwrap_or(0)))
+}
+impl Stamps {
+    fn load(root: &Path) -> Self {
+        Self(
+            fs::read(profil::dir(root).join(STAMPS))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or_default(),
+        )
+    }
+    fn known(&self, path: &Path, entry: &Entry) -> bool {
+        self.0.get(&entry.path).is_some_and(|(size, time, hash)| {
+            *size == entry.size_bytes
+                && *hash == entry.sha256
+                && stamp(path) == Some((*size, *time))
+        })
+    }
+    /// Mencatat mod yang baru saja dipasang atau diperiksa.
+    fn save(root: &Path, files: &[Entry]) -> Result<()> {
+        let list: HashMap<_, _> = files
+            .iter()
+            .filter(|f| f.path.starts_with("mods/"))
+            .filter_map(|f| {
+                let (size, time) = stamp(&root.join("game").join(&f.path))?;
+                Some((f.path.clone(), (size, time, f.sha256.clone())))
+            })
+            .collect();
+        let dir = profil::dir(root);
+        let mut file = tempfile::NamedTempFile::new_in(&dir)?;
+        file.write_all(&serde_json::to_vec(&list)?)?;
+        file.persist(dir.join(STAMPS))?;
+        Ok(())
+    }
 }
 fn file_sha256(p: &Path) -> Result<String> {
     let mut hash = Sha256::new();
@@ -380,15 +429,53 @@ fn activate(root: &Path, stage: &Path) -> Result<()> {
     result
 }
 
-/// Isi modpack yang terakhir dipasang: jalur dan SHA-256.
-const RECORD: &str = "berkas-modpack.json";
+/// Isi modpack yang terakhir dipasang di satu profil: jalur dan SHA-256.
 type Installed = HashMap<String, String>;
 
-fn installed_files(root: &Path) -> Installed {
-    fs::read(root.join(RECORD))
+fn read_record(file: PathBuf) -> Installed {
+    fs::read(file)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
+}
+/// Nama JAR modpack yang tercatat di profil ini.
+pub fn recorded_mods(root: &Path) -> HashSet<String> {
+    read_record(profil::dir(root).join(profil::RECORD))
+        .into_keys()
+        .filter_map(|path| path.strip_prefix("mods/").map(str::to_owned))
+        .collect()
+}
+/// Catatan pemasangan: milik profil ini, dan milik profil lain beserta foldernya.
+#[derive(Default)]
+struct Saved {
+    own: Installed,
+    others: Vec<(PathBuf, Installed)>,
+    /// Setelan yang terakhir dipasang dari profil mana pun.
+    shared: Installed,
+}
+const SHARED: &str = "berkas-bersama.json";
+impl Saved {
+    fn load(root: &Path) -> Self {
+        Self {
+            own: read_record(profil::dir(root).join(profil::RECORD)),
+            shared: read_record(root.join(SHARED)),
+            others: profil::others(root)
+                .into_iter()
+                .map(|dir| {
+                    let record = read_record(dir.join(profil::RECORD));
+                    (dir, record)
+                })
+                .collect(),
+        }
+    }
+    fn records(&self) -> impl Iterator<Item = &Installed> {
+        std::iter::once(&self.own).chain(self.others.iter().map(|(_, record)| record))
+    }
+    /// Profil ini baru pertama kali dipasang di samping profil lain, jadi setelan yang
+    /// sudah ada adalah milik pemain.
+    fn first_here(&self) -> bool {
+        self.own.is_empty() && self.others.iter().any(|(_, record)| !record.is_empty())
+    }
 }
 /// Milik pemain setelah dipasang pertama kali; versi baru tidak menggantinya.
 fn player_owned(path: &str) -> bool {
@@ -397,25 +484,31 @@ fn player_owned(path: &str) -> bool {
 /// Berkas yang perlu dipasang. mods/ selalu disamakan persis dengan modpack.
 ///
 /// Berkas lain ditulis bila belum ada, atau bila admin mengubahnya di versi baru.
-/// Saat pemain ganti profil, yang sudah ada dibiarkan supaya setelannya tidak berubah;
-/// kecuali daftar server, yang harus selalu bisa dipakai masuk.
+/// Setelan dipakai bersama semua profil: yang sudah ada dibiarkan saat pemain ganti
+/// profil, kecuali daftar server, yang harus selalu bisa dipakai masuk.
 fn outdated<'a>(
     game: &Path,
     files: &'a [Entry],
-    saved: &Installed,
-    switched: bool,
+    saved: &Saved,
+    stamps: &Stamps,
 ) -> Result<Vec<&'a Entry>> {
+    let first = saved.first_here();
     let mut fresh = Vec::new();
     for f in files {
-        let known = saved.get(&f.path);
+        // Versi ini sudah pernah dipasang, di profil ini atau profil lain.
+        let applied = || {
+            [&saved.own, &saved.shared]
+                .iter()
+                .any(|r| r.get(&f.path) == Some(&f.sha256))
+        };
         let due = if f.path.starts_with("mods/") {
-            !matches_installed(game, f)?
+            !stamps.known(&game.join(&f.path), f) && !matches_installed(game, f)?
         } else if !game.join(&f.path).try_exists()? {
-            !(player_owned(&f.path) && known.is_some())
-        } else if player_owned(&f.path) || switched && f.path != "servers.dat" {
+            !(player_owned(&f.path) && saved.records().any(|r| r.contains_key(&f.path)))
+        } else if player_owned(&f.path) || first && f.path != "servers.dat" {
             false
         } else {
-            known != Some(&f.sha256) && !matches_installed(game, f)?
+            !applied() && !matches_installed(game, f)?
         };
         if due {
             fresh.push(f);
@@ -423,18 +516,38 @@ fn outdated<'a>(
     }
     Ok(fresh)
 }
-/// Awalan berkas modpack sebelumnya di `cache/`, supaya kembali ke sana tanpa mengunduh.
-const PREVIOUS: &str = "lama-";
 
-/// Salinan yang sudah ada di komputer dan isinya masih benar.
-fn stored(cache: &Path, f: &Entry) -> Result<Option<PathBuf>> {
-    for name in [f.sha256.clone(), format!("{PREVIOUS}{}", f.sha256)] {
-        let path = cache.join(name);
-        if matches_file(&path, f)? {
-            return Ok(Some(path));
-        }
+/// Menyiapkan `f` di `cache/` dari berkas yang sudah ada di komputer; `false` berarti
+/// harus diunduh. Mod yang sama di profil lain ditautkan, jadi tidak memakai ruang dua kali.
+fn provide(root: &Path, f: &Entry, saved: &Saved) -> Result<bool> {
+    let ready = root.join("cache").join(&f.sha256);
+    if matches_file(&ready, f)? {
+        return Ok(true);
     }
-    Ok(None)
+    let here = saved
+        .own
+        .iter()
+        .map(|(path, hash)| (root.join("game"), path, hash));
+    let there = saved
+        .others
+        .iter()
+        .flat_map(|(dir, record)| record.iter().map(|(path, hash)| (dir.clone(), path, hash)));
+    for (dir, path, hash) in here.chain(there) {
+        if *hash != f.sha256 || !path.starts_with("mods/") || !safe_path(path) {
+            continue;
+        }
+        let source = dir.join(path);
+        if !matches_file(&source, f).unwrap_or(false) {
+            continue;
+        }
+        // Sisa unduhan yang terputus boleh ditimpa.
+        let _ = fs::remove_file(&ready);
+        if fs::hard_link(&source, &ready).is_err() {
+            fs::copy(&source, &ready).context("Gagal menulis. Periksa ruang disk.")?;
+        }
+        return Ok(true);
+    }
+    Ok(false)
 }
 fn same_path(a: &str, b: &str) -> bool {
     if cfg!(windows) {
@@ -443,30 +556,21 @@ fn same_path(a: &str, b: &str) -> bool {
         a == b
     }
 }
-/// Mengeluarkan satu berkas dari folder game. Milik modpack disimpan sementara di
-/// `cache/`, sedangkan milik atau hasil ubahan pemain dipindahkan ke `cadangan/`.
-fn retire(
-    root: &Path,
-    path: &str,
-    saved: &Installed,
-    displaced: &mut HashSet<String>,
-) -> Result<()> {
+/// Mengeluarkan satu berkas dari folder game. Milik modpack dihapus, sedangkan milik atau
+/// hasil ubahan pemain dipindahkan ke `cadangan/`.
+fn retire(root: &Path, path: &str, saved: &Installed) -> Result<()> {
     let file = root.join("game").join(path);
-    let hash = file_sha256(&file)?;
     // Launcher sebelum 0.1.1 belum mencatat isi modpack.
-    let ours = saved.get(path) == Some(&hash) || saved.is_empty() && path.starts_with("mods/");
-    let dest = if ours {
-        root.join("cache").join(format!("{PREVIOUS}{hash}"))
+    let ours = saved.is_empty() && path.starts_with("mods/")
+        || saved.contains_key(path) && saved.get(path) == Some(&file_sha256(&file)?);
+    let result = if ours {
+        fs::remove_file(&file)
     } else {
-        root.join("cadangan").join(path)
+        let dest = root.join("cadangan").join(path);
+        directory(dest.parent().context("Jalur berkas tidak valid")?)?;
+        fs::rename(&file, dest)
     };
-    directory(dest.parent().context("Jalur berkas tidak valid")?)?;
-    fs::rename(&file, dest)
-        .with_context(|| format!("{path} sedang dipakai. Tutup Minecraft lalu coba lagi."))?;
-    if ours {
-        displaced.insert(hash);
-    }
-    Ok(())
+    result.with_context(|| format!("{path} sedang dipakai. Tutup Minecraft lalu coba lagi."))
 }
 /// Menyamakan folder game dengan modpack. Semua berkas `fresh` sudah ada di `cache/`.
 fn apply(
@@ -475,12 +579,10 @@ fn apply(
     extras: &[Entry],
     fresh: &[&Entry],
     saved: &Installed,
-    switched: bool,
 ) -> Result<()> {
     let game = root.join("game");
     let cache = root.join("cache");
-    let mut displaced = HashSet::new();
-    // Yang tidak ada lagi di modpack. Saat ganti profil hanya mod yang dilepas.
+    // Yang tidak ada lagi di modpack.
     let kept: HashSet<_> = files
         .iter()
         .chain(extras)
@@ -490,14 +592,13 @@ fn apply(
         let file = game.join(path);
         if kept.contains(&path.to_lowercase())
             || player_owned(path)
-            || switched && !path.starts_with("mods/")
             || !safe_path(path)
             || !file.is_file()
             || file_sha256(&file)? != *hash
         {
             continue;
         }
-        retire(root, path, saved, &mut displaced)?;
+        retire(root, path, saved)?;
         // Folder yang masih berisi menolak dihapus, dan di situlah berhenti.
         for dir in file.ancestors().skip(1).take_while(|dir| *dir != game) {
             if fs::remove_dir(dir).is_err() {
@@ -520,7 +621,7 @@ fn apply(
         {
             continue;
         }
-        retire(root, &path, saved, &mut displaced)?;
+        retire(root, &path, saved)?;
     }
     let mut uses: HashMap<&str, usize> = HashMap::new();
     for f in fresh {
@@ -537,9 +638,9 @@ fn apply(
             if matches_file(&dest, f)? {
                 continue;
             }
-            retire(root, &f.path, saved, &mut displaced)?;
+            retire(root, &f.path, saved)?;
         }
-        let source = stored(&cache, f)?.with_context(|| format!("{} belum diunduh", f.path))?;
+        let source = cache.join(&f.sha256);
         let left = uses.entry(&f.sha256).or_default();
         *left -= 1;
         if *left == 0 {
@@ -563,25 +664,28 @@ fn apply(
         .map(|f| (f.path.clone(), f.sha256.clone()))
         .collect();
     if now != *saved {
-        let mut file = tempfile::NamedTempFile::new_in(root)?;
+        let dir = profil::dir(root);
+        let mut file = tempfile::NamedTempFile::new_in(&dir)?;
         file.write_all(&serde_json::to_vec(&now)?)?;
-        file.persist(root.join(RECORD))?;
+        file.persist(dir.join(profil::RECORD))?;
     }
-    tidy(root, &displaced);
+    let mut shared = now;
+    shared.retain(|path, _| !path.starts_with("mods/"));
+    if profil::active(root).is_some() && shared != read_record(root.join(SHARED)) {
+        let mut file = tempfile::NamedTempFile::new_in(root)?;
+        file.write_all(&serde_json::to_vec(&shared)?)?;
+        file.persist(root.join(SHARED))?;
+    }
+    Stamps::save(root, files)?;
+    tidy(root);
     Ok(())
 }
-/// Membuang sisa unduhan dan versi lama; hanya mod yang baru saja diganti yang disimpan.
+/// Membuang sisa unduhan dan versi lama.
 /// Kegagalan di sini tidak menghalangi pemain untuk bermain.
-fn tidy(root: &Path, displaced: &HashSet<String>) {
+fn tidy(root: &Path) {
     let entries = |dir: &Path| fs::read_dir(dir).into_iter().flatten().flatten();
     for item in entries(&root.join("cache")) {
-        let name = item.file_name().to_string_lossy().into_owned();
-        let keep = name
-            .strip_prefix(PREVIOUS)
-            .is_some_and(|hash| displaced.is_empty() || displaced.contains(hash));
-        if !keep {
-            let _ = fs::remove_file(item.path());
-        }
+        let _ = fs::remove_file(item.path());
     }
     // Launcher sebelum 0.1.2 meninggalkan satu folder bernama UUID per pembaruan.
     for item in entries(root) {
@@ -601,7 +705,7 @@ pub fn install(
     stop: &AtomicBool,
     progress: impl Fn(String),
 ) -> Result<String> {
-    install_profile(root, client, stop, progress, false, Variant::Regular)
+    install_profile(root, client, stop, progress, false, Variant::Regular, false)
 }
 /// Modpack yang bisa diunduh sekarang.
 #[derive(Debug, PartialEq)]
@@ -650,6 +754,7 @@ pub fn install_profile(
     progress: impl Fn(String),
     custom: bool,
     wanted: Variant,
+    thorough: bool,
 ) -> Result<String> {
     let game = root.join("game");
     directory(&game)?;
@@ -663,17 +768,17 @@ pub fn install_profile(
     directory(&cache)?;
     directory(&game.join("mods"))?;
     let extras = additional(root, custom, &m.files)?;
-    let saved = installed_files(root);
-    // Label versi terpasang berakhir dengan variannya, misalnya "1.2.0 (regular)".
-    let switched = fs::read_to_string(root.join(crate::VERSION_FILE))
-        .ok()
-        .and_then(|text| text.lines().next().map(str::to_owned))
-        .is_some_and(|label| !label.trim().ends_with(&format!("({})", variant.name())));
-    let fresh = outdated(&game, &m.files, &saved, switched)?;
+    let saved = Saved::load(root);
+    let stamps = if thorough {
+        Stamps::default()
+    } else {
+        Stamps::load(root)
+    };
+    let fresh = outdated(&game, &m.files, &saved, &stamps)?;
     let mut missing = Vec::new();
     let mut seen = HashSet::new();
     for f in &fresh {
-        if stored(&cache, f)?.is_none() && seen.insert(&f.sha256) {
+        if seen.insert(&f.sha256) && !provide(root, f, &saved)? {
             missing.push(*f);
         }
     }
@@ -737,7 +842,7 @@ pub fn install_profile(
         "Rilis berubah. Coba lagi."
     );
     ensure!(!stop.load(Ordering::Relaxed), "Unduhan dijeda");
-    apply(root, &m.files, &extras, &fresh, &saved, switched)?;
+    apply(root, &m.files, &extras, &fresh, &saved.own)?;
     Ok(version_label(&m.pack_version, variant))
 }
 
@@ -960,23 +1065,25 @@ mod tests {
         Ok(())
     }
     /// Memasang satu versi modpack tanpa jaringan. Mengembalikan jalur yang "diunduh".
-    fn pasang(root: &Path, list: &[(&str, &str)], switched: bool) -> Result<Vec<String>> {
+    fn pasang(root: &Path, list: &[(&str, &str)]) -> Result<Vec<String>> {
         let (game, cache) = (root.join("game"), root.join("cache"));
         directory(&game)?;
         directory(&cache)?;
         let files: Vec<_> = list.iter().map(|(p, t)| entry(p, t.as_bytes())).collect();
-        let saved = installed_files(root);
-        let fresh = outdated(&game, &files, &saved, switched)?;
+        let saved = Saved::load(root);
+        let fresh = outdated(&game, &files, &saved, &Stamps::load(root))?;
         let mut fetched = Vec::new();
         for f in &fresh {
-            if stored(&cache, f)?.is_none() {
+            if !provide(root, f, &saved)? {
                 let text = list.iter().find(|(path, _)| *path == f.path).unwrap().1;
                 fs::write(cache.join(&f.sha256), text)?;
                 fetched.push(f.path.clone());
             }
         }
-        apply(root, &files, &[], &fresh, &saved, switched)?;
-        assert!(outdated(&game, &files, &installed_files(root), false)?.is_empty());
+        apply(root, &files, &[], &fresh, &saved.own)?;
+        for stamps in [Stamps::load(root), Stamps::default()] {
+            assert!(outdated(&game, &files, &Saved::load(root), &stamps)?.is_empty());
+        }
         Ok(fetched)
     }
     #[test]
@@ -995,8 +1102,8 @@ mod tests {
             ("shaderpacks/berat.zip", "shader"),
             ("saves/Dunia/level.dat", "dunia"),
         ];
-        assert_eq!(pasang(root, &first, false)?.len(), first.len());
-        assert!(pasang(root, &first, false)?.is_empty());
+        assert_eq!(pasang(root, &first)?.len(), first.len());
+        assert!(pasang(root, &first)?.is_empty());
 
         // Diubah pemain atau game: versi yang sama tidak mengembalikannya.
         fs::write(game.join("options.txt"), "pemain")?;
@@ -1006,7 +1113,7 @@ mod tests {
         directory(&game.join("mods/cache-mod"))?;
         fs::write(game.join("mods/cache-mod/data"), "cache")?;
         fs::write(game.join("mods/selundupan.jar"), "milik pemain")?;
-        assert!(pasang(root, &first, false)?.is_empty());
+        assert!(pasang(root, &first)?.is_empty());
         assert_eq!(read("servers.dat").as_deref(), Some("alamat 1 + ikon"));
         assert!(!game.join("mods/selundupan.jar").exists());
         assert!(root.join("cadangan/mods/selundupan.jar").exists());
@@ -1022,7 +1129,7 @@ mod tests {
             ("saves/Dunia/level.dat", "dunia baru"),
         ];
         assert_eq!(
-            pasang(root, &second, false)?,
+            pasang(root, &second)?,
             ["mods/a-2.jar", "servers.dat", "config/a/b.toml"]
         );
         assert_eq!(read("options.txt").as_deref(), Some("pemain"));
@@ -1041,7 +1148,7 @@ mod tests {
         // Berkas yang hilang dipasang lagi.
         fs::remove_file(game.join("config/a/b.toml"))?;
         fs::remove_file(game.join("mods/inti.jar"))?;
-        assert_eq!(pasang(root, &second, false)?.len(), 2);
+        assert_eq!(pasang(root, &second)?.len(), 2);
         Ok(())
     }
     #[test]
@@ -1065,11 +1172,13 @@ mod tests {
             ("resourcepacks/indah.zip", "indah"),
             ("servers.dat", "alamat 2"),
         ];
-        pasang(root, &regular, false)?;
+        profil::switch(root, Variant::Regular)?;
+        pasang(root, &regular)?;
         directory(&game.join("xaero"))?;
         fs::write(game.join("xaero/peta"), "peta pemain")?;
+        profil::switch(root, Variant::HighEnd)?;
         assert_eq!(
-            pasang(root, &highend, true)?,
+            pasang(root, &highend)?,
             [
                 "mods/shader.jar",
                 "config/shader.toml",
@@ -1083,16 +1192,33 @@ mod tests {
         assert_eq!(read("servers.dat").as_deref(), Some("alamat 2"));
         assert_eq!(view_mods(&game), ["inti.jar", "shader.jar"]);
 
-        // Kembali ke Regular: modnya masih tersimpan, jadi tidak ada yang diunduh.
-        assert!(pasang(root, &regular, true)?.is_empty());
+        // Kembali ke Regular: modnya masih di foldernya, jadi tidak ada yang diunduh.
+        profil::switch(root, Variant::Regular)?;
+        assert!(pasang(root, &regular)?.is_empty());
         assert_eq!(view_mods(&game), ["inti.jar", "ringan.jar"]);
         assert_eq!(read("config/shader.toml").as_deref(), Some("[shader]"));
         assert_eq!(read("resourcepacks/indah.zip").as_deref(), Some("indah"));
         assert_eq!(read("xaero/peta").as_deref(), Some("peta pemain"));
         // Bermain lagi di profil yang sama juga tidak mengubah apa pun.
-        assert!(pasang(root, &regular, false)?.is_empty());
+        assert!(pasang(root, &regular)?.is_empty());
         assert_eq!(read("config/grafis.toml").as_deref(), Some("sedang"));
         assert!(game.join("resourcepacks/indah.zip").exists());
+
+        // Setelan yang diganti admin di versi baru dipasang sekali, lalu tidak diulang
+        // di profil lain.
+        let next = |grafis: &'static str| {
+            [
+                ("mods/inti.jar", "jar"),
+                ("config/grafis.toml", grafis),
+                ("servers.dat", "alamat 2"),
+            ]
+        };
+        pasang(root, &next("baru"))?;
+        assert_eq!(read("config/grafis.toml").as_deref(), Some("baru"));
+        fs::write(game.join("config/grafis.toml"), "diatur pemain")?;
+        profil::switch(root, Variant::HighEnd)?;
+        pasang(root, &next("baru"))?;
+        assert_eq!(read("config/grafis.toml").as_deref(), Some("diatur pemain"));
         Ok(())
     }
     fn view_mods(game: &Path) -> Vec<String> {
@@ -1113,19 +1239,30 @@ mod tests {
         directory(&root.join(".tmpAbC123"))?;
         fs::write(root.join("cache").join("a".repeat(64)), "ZIP lama")?;
         fs::write(root.join("game/mods/v1.jar"), "v1")?;
-        pasang(root, &[("mods/v2.jar", "v2")], false)?;
-        pasang(root, &[("mods/v3.jar", "v3")], false)?;
+        pasang(root, &[("mods/v2.jar", "v2")])?;
+        pasang(root, &[("mods/v3.jar", "v3")])?;
         let mut left: Vec<_> = fs::read_dir(root)?
             .map(|item| item.unwrap().file_name().into_string().unwrap())
             .collect();
         left.sort();
-        assert_eq!(left, ["berkas-modpack.json", "cache", "game"]);
-        // Hanya mod dari versi tepat sebelumnya yang masih disimpan.
-        let cache: Vec<_> = fs::read_dir(root.join("cache"))?
-            .map(|item| item.unwrap().path())
-            .collect();
-        assert_eq!(cache.len(), 1);
-        assert_eq!(fs::read_to_string(&cache[0])?, "v2");
+        assert_eq!(
+            left,
+            ["berkas-modpack.json", "cache", "cek-mod.json", "game"]
+        );
+        assert_eq!(fs::read_dir(root.join("cache"))?.count(), 0);
+        Ok(())
+    }
+    #[test]
+    fn mod_yang_diubah_tetap_ketahuan() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (root, game) = (dir.path(), dir.path().join("game"));
+        let list = [("mods/a.jar", "isi"), ("mods/b.jar", "isi b")];
+        pasang(root, &list)?;
+        // Ukurannya sama, tetapi waktu ubahnya berbeda.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(game.join("mods/a.jar"), "iSi")?;
+        assert_eq!(pasang(root, &list)?, ["mods/a.jar"]);
+        assert_eq!(fs::read_to_string(game.join("mods/a.jar"))?, "isi");
         Ok(())
     }
     #[test]

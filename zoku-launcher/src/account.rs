@@ -1,3 +1,4 @@
+use crate::problem::Problem;
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
@@ -12,11 +13,18 @@ use std::{
 };
 use url::Url;
 
+/// Satu agen untuk semua permintaan, supaya sambungan HTTPS yang sudah terbuka dipakai lagi.
 pub fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .redirects(0)
-        .timeout(Duration::from_secs(60))
-        .build()
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT
+        .get_or_init(|| {
+            ureq::AgentBuilder::new()
+                .redirects(0)
+                .timeout(Duration::from_secs(60))
+                .max_idle_connections_per_host(8)
+                .build()
+        })
+        .clone()
 }
 fn response(r: Result<ureq::Response, ureq::Error>) -> Result<Value> {
     match r {
@@ -156,25 +164,178 @@ fn microsoft_id(runtime: Option<String>, built: Option<&str>) -> Option<String> 
 pub struct Game {
     pub name: String,
     pub uuid: String,
+    /// Akun Microsoft; `false` berarti nama offline.
+    pub microsoft: bool,
     pub access: Option<String>,
+    /// Token Minecraft berlaku sekitar 24 jam.
+    pub until: Option<Instant>,
+    /// Pengganti kata sandi untuk masuk lagi. Hanya disimpan di penyimpanan rahasia sistem.
+    pub refresh: Option<String>,
+}
+impl std::fmt::Debug for Game {
+    // Token tidak pernah ikut tertulis di log atau pesan tes.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Game({}, microsoft: {})", self.name, self.microsoft)
+    }
 }
 pub fn valid_name(name: &str) -> bool {
     (3..=16).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
+
+/// Alamat layanan login; diganti server tiruan saat diuji.
+struct Login {
+    microsoft: &'static str,
+    xbox: &'static str,
+    xsts: &'static str,
+    minecraft: &'static str,
+}
+const LOGIN: Login = Login {
+    microsoft: "https://login.microsoftonline.com/consumers/oauth2/v2.0",
+    xbox: "https://user.auth.xboxlive.com",
+    xsts: "https://xsts.auth.xboxlive.com",
+    minecraft: "https://api.minecraftservices.com",
+};
+const SCOPE: &str = "XboxLive.signin offline_access";
+const TITLE: &str = "Login Microsoft gagal";
+
+/// Jawaban HTTP apa adanya, supaya tiap langkah bisa menjelaskan penolakannya.
+fn send(reply: Result<ureq::Response, ureq::Error>) -> Result<(u16, Value)> {
+    let res = match reply {
+        Ok(res) | Err(ureq::Error::Status(_, res)) => res,
+        Err(ureq::Error::Transport(e)) => {
+            return Err(Problem::new(
+                "Tidak ada koneksi",
+                "Layanan login Microsoft tidak bisa dihubungi. Periksa internet, lalu coba lagi.",
+            )
+            .technical(e.kind().to_string())
+            .into());
+        }
+    };
+    let status = res.status();
+    let body = res.into_string().unwrap_or_default();
+    Ok((status, serde_json::from_str(&body).unwrap_or(Value::Null)))
+}
+
+/// Penolakan Xbox Live menurut kode XErr.
+fn xbox_problem(status: u16, reply: &Value) -> Problem {
+    let code = reply["XErr"].as_u64().unwrap_or(0);
+    let problem = match code {
+        2_148_916_233 => Problem::new(
+            "Akun belum punya profil Xbox",
+            "Buat profil Xbox gratis dengan akun Microsoft yang sama, lalu login lagi.",
+        )
+        .link("Buat profil Xbox", "https://www.xbox.com/live"),
+        2_148_916_235 => Problem::new(
+            "Xbox Live tidak tersedia di negara akun ini",
+            "Periksa negara yang tercantum di akun Microsoft Anda.",
+        )
+        .link("Buka akun Microsoft", "https://account.microsoft.com/profile"),
+        2_148_916_236 | 2_148_916_237 => Problem::new(
+            "Akun perlu verifikasi usia",
+            "Selesaikan verifikasi usia di halaman Xbox, lalu login lagi.",
+        )
+        .link("Buka Xbox", "https://www.xbox.com/live"),
+        2_148_916_238 => Problem::new(
+            "Akun anak harus masuk keluarga",
+            "Akun ini terdaftar di bawah 18 tahun. Minta orang tua menambahkannya ke Microsoft Family, lalu login lagi.",
+        )
+        .link("Buka Microsoft Family", "https://family.microsoft.com"),
+        2_148_916_227 => Problem::new(
+            "Akun Xbox diblokir",
+            "Xbox Live menangguhkan akun ini. Lihat alasannya di halaman penegakan Xbox.",
+        )
+        .link("Buka Xbox", "https://enforcement.xbox.com"),
+        _ => Problem::new(TITLE, "Xbox Live menolak akun ini. Coba lagi beberapa menit lagi."),
+    };
+    problem.technical(format!("Xbox HTTP {status}, XErr {code}"))
+}
+
+/// Penolakan layanan Minecraft setelah akun Microsoft dan Xbox diterima.
+fn minecraft_problem(status: u16, reply: &Value) -> Problem {
+    let reason = ["errorMessage", "error", "path"]
+        .iter()
+        .filter_map(|key| reply[*key].as_str())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let problem = match status {
+        403 => Problem::new(
+            "ZokuLauncher belum disetujui Mojang",
+            "Akun Anda tidak bermasalah. Mojang masih harus menyetujui ZokuLauncher sebelum login Microsoft bisa dipakai. Sementara ini, mainkan dengan nama offline.",
+        ),
+        429 => Problem::new(
+            "Terlalu banyak percobaan login",
+            "Mojang membatasi login untuk sementara. Tunggu beberapa menit, lalu coba lagi.",
+        ),
+        500.. => Problem::new(
+            "Layanan Minecraft sedang terganggu",
+            "Gangguan ada di Mojang, bukan di komputer Anda. Coba lagi nanti.",
+        ),
+        _ => Problem::new(
+            TITLE,
+            "Layanan Minecraft menolak login ini. Coba login ulang.",
+        ),
+    };
+    problem.technical(format!("Minecraft HTTP {status} {reason}"))
+}
+
+/// Penolakan Microsoft saat menukar kode atau memperbarui sesi.
+fn microsoft_problem(status: u16, reply: &Value) -> Problem {
+    let code = reply["error"].as_str().unwrap_or("tanpa kode");
+    let problem = match code {
+        "invalid_grant" => Problem::new(
+            "Sesi Microsoft berakhir",
+            "Login yang tersimpan sudah tidak berlaku, misalnya karena kata sandi diganti. Masuk sekali lagi.",
+        ),
+        "unauthorized_client" | "invalid_client" => Problem::new(
+            "Aplikasi ditolak Microsoft",
+            "Pengaturan aplikasi ZokuLauncher di Microsoft tidak cocok. Beri tahu admin.",
+        ),
+        _ => Problem::new(TITLE, "Microsoft menolak login ini. Coba lagi."),
+    };
+    problem.technical(format!("Microsoft HTTP {status}, {code}"))
+}
+
+/// Sesi tersimpan yang ditolak harus dihapus; gangguan jaringan tidak.
+pub fn session_ended(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<Problem>()
+        .is_some_and(|problem| problem.technical.ends_with("invalid_grant"))
+}
+
 impl Game {
     pub fn offline(name: &str) -> Result<Self> {
-        ensure!(
-            valid_name(name),
-            "Gunakan 3–16 huruf, angka atau garis bawah"
-        );
+        ensure!(valid_name(name), "Nama harus 3–16 huruf, angka, atau _");
         let mut id: [u8; 16] = md5::Md5::digest(format!("OfflinePlayer:{name}")).into();
         id[6] = (id[6] & 15) | 48;
         id[8] = (id[8] & 63) | 128;
         Ok(Self {
             name: name.into(),
             uuid: hex::encode(id),
+            microsoft: false,
             access: None,
+            until: None,
+            refresh: None,
         })
+    }
+    /// Akun yang tersimpan dari sesi sebelumnya; tokennya diperbarui saat dibutuhkan.
+    pub fn remembered(name: &str, uuid: &str) -> Option<Self> {
+        let uuid = uuid::Uuid::parse_str(uuid).ok()?.simple().to_string();
+        valid_name(name).then(|| Self {
+            name: name.into(),
+            uuid,
+            microsoft: true,
+            access: None,
+            until: None,
+            refresh: None,
+        })
+    }
+    /// Apakah game bisa langsung dijalankan tanpa memperbarui login.
+    pub fn fresh(&self) -> bool {
+        !self.microsoft
+            || self.access.is_some()
+                && self
+                    .until
+                    .is_some_and(|until| until > Instant::now() + Duration::from_secs(1800))
     }
     pub fn microsoft(stop: &AtomicBool) -> Result<Self> {
         let id = microsoft_id(
@@ -195,108 +356,372 @@ impl Game {
             uuid::Uuid::new_v4().simple()
         );
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-        let mut url =
-            Url::parse("https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize")?;
+        let mut url = Url::parse(&format!("{}/authorize", LOGIN.microsoft))?;
         url.query_pairs_mut().extend_pairs([
             ("client_id", id.as_str()),
             ("response_type", "code"),
             ("redirect_uri", &redirect),
-            ("scope", "XboxLive.signin"),
+            ("scope", SCOPE),
             ("code_challenge", &challenge),
             ("code_challenge_method", "S256"),
             ("state", &state),
             ("prompt", "select_account"),
         ]);
-        open::that(url.as_str()).map_err(|_| anyhow::anyhow!("Browser tidak dapat dibuka"))?;
-        let until = Instant::now() + Duration::from_secs(180);
-        let code = loop {
-            ensure!(
-                !stop.load(Ordering::Relaxed) && Instant::now() < until,
-                "Login dibatalkan atau kedaluwarsa"
-            );
-            let (mut stream, _) = match listener.accept() {
-                Ok(pair) => pair,
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    thread::sleep(Duration::from_millis(100));
-                    continue;
-                }
-                Err(e) => return Err(e.into()),
-            };
-            stream.set_read_timeout(Some(Duration::from_secs(3)))?;
-            let mut line = String::new();
-            use std::io::Read;
-            BufReader::new((&stream).take(8192)).read_line(&mut line)?;
-            let Some(path) = line
-                .strip_prefix("GET ")
-                .and_then(|v| v.split_whitespace().next())
-            else {
-                continue;
-            };
-            let uri = Url::parse(&format!("http://localhost{path}"))?;
-            let args = uri
-                .query_pairs()
-                .collect::<std::collections::HashMap<_, _>>();
-            if uri.path() != "/callback"
-                || args.get("state").map(|v| v.as_ref()) != Some(state.as_str())
-            {
+        open::that(url.as_str()).map_err(|_| {
+            Problem::new(
+                "Browser tidak bisa dibuka",
+                "Atur browser bawaan di setelan Windows atau Linux, lalu coba lagi.",
+            )
+        })?;
+        let code = callback(&listener, &state, stop)?;
+        LOGIN.exchange(&[
+            ("client_id", &id),
+            ("code", &code),
+            ("redirect_uri", &redirect),
+            ("grant_type", "authorization_code"),
+            ("code_verifier", &verifier),
+        ])
+    }
+    /// Masuk lagi tanpa browser memakai sesi yang tersimpan.
+    pub fn resume(refresh: &str) -> Result<Self> {
+        let id = microsoft_id(
+            env::var("MICROSOFT_CLIENT_ID").ok(),
+            option_env!("MICROSOFT_CLIENT_ID"),
+        )
+        .context("Aplikasi Microsoft Kazoku belum didaftarkan")?;
+        LOGIN.renew(&id, refresh)
+    }
+}
+
+/// Halaman yang dilihat pemain di browser setelah login.
+fn callback_page(title: &str, text: &str) -> String {
+    let body = format!(
+        "<!doctype html><html lang=\"id\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>{title}</title><body style=\"margin:0;display:grid;place-content:center;min-height:100vh;background:#15111a;color:#f7ecee;font:18px/1.5 'Segoe UI',sans-serif;text-align:center\"><h1 style=\"margin:0;font-size:28px\">{title}</h1><p style=\"color:#bfb0be\">{text}</p></body></html>"
+    );
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+/// Menunggu browser kembali ke komputer ini membawa kode login.
+fn callback(listener: &TcpListener, state: &str, stop: &AtomicBool) -> Result<String> {
+    let until = Instant::now() + Duration::from_secs(300);
+    loop {
+        ensure!(!stop.load(Ordering::Relaxed), "Login dibatalkan");
+        if Instant::now() >= until {
+            return Err(Problem::new(
+                "Login belum selesai",
+                "Launcher sudah menunggu 5 menit. Tekan Masuk Microsoft untuk mencoba lagi.",
+            )
+            .into());
+        }
+        let (mut stream, _) = match listener.accept() {
+            Ok(pair) => pair,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(100));
                 continue;
             }
-            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nKembali ke ZokuLauncher.")?;
-            break args
-                .get("code")
-                .context("Login Microsoft ditolak")?
-                .to_string();
+            Err(e) => return Err(e.into()),
         };
+        stream.set_nonblocking(false)?;
+        stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+        let mut line = String::new();
+        use std::io::Read;
+        // Browser kadang membuka sambungan cadangan yang tidak mengirim apa-apa.
+        if BufReader::new((&stream).take(8192))
+            .read_line(&mut line)
+            .is_err()
+        {
+            continue;
+        }
+        let Some(path) = line
+            .strip_prefix("GET ")
+            .and_then(|v| v.split_whitespace().next())
+        else {
+            continue;
+        };
+        let Ok(uri) = Url::parse(&format!("http://localhost{path}")) else {
+            continue;
+        };
+        let args = uri
+            .query_pairs()
+            .collect::<std::collections::HashMap<_, _>>();
+        if uri.path() != "/callback" || args.get("state").map(|v| v.as_ref()) != Some(state) {
+            let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+            continue;
+        }
+        let code = args.get("code").map(ToString::to_string);
+        let page = if code.is_some() {
+            callback_page(
+                "Login diterima",
+                "Kembali ke ZokuLauncher. Halaman ini boleh ditutup.",
+            )
+        } else {
+            callback_page(
+                "Login dibatalkan",
+                "Kembali ke ZokuLauncher untuk mencoba lagi.",
+            )
+        };
+        let _ = stream.write_all(page.as_bytes());
+        return code.ok_or_else(|| {
+            let reason = args.get("error").map(|v| v.to_string()).unwrap_or_default();
+            if reason == "access_denied" {
+                anyhow::anyhow!("Login dibatalkan")
+            } else {
+                Problem::new(TITLE, "Microsoft menolak login ini. Coba lagi.")
+                    .technical(format!("Microsoft {reason}"))
+                    .into()
+            }
+        });
+    }
+}
+
+impl Login {
+    fn renew(&self, id: &str, refresh: &str) -> Result<Game> {
+        self.exchange(&[
+            ("client_id", id),
+            ("refresh_token", refresh),
+            ("grant_type", "refresh_token"),
+            ("scope", SCOPE),
+        ])
+    }
+    /// Microsoft → Xbox Live → XSTS → Minecraft → profil.
+    fn exchange(&self, form: &[(&str, &str)]) -> Result<Game> {
         let http = agent();
-        let ms = response(
-            http.post("https://login.microsoftonline.com/consumers/oauth2/v2.0/token")
-                .send_form(&[
-                    ("client_id", &id),
-                    ("code", &code),
-                    ("redirect_uri", &redirect),
-                    ("grant_type", "authorization_code"),
-                    ("code_verifier", &verifier),
-                ]),
+        let (status, ms) = send(
+            http.post(&format!("{}/token", self.microsoft))
+                .send_form(form),
         )?;
-        let xbl=response(http.post("https://user.auth.xboxlive.com/user/authenticate").set("Accept","application/json").send_json(json!({"Properties":{"AuthMethod":"RPS","SiteName":"user.auth.xboxlive.com","RpsTicket":format!("d={}",text(&ms,"access_token")?)},"RelyingParty":"http://auth.xboxlive.com","TokenType":"JWT"})))?;
-        let xsts=response(http.post("https://xsts.auth.xboxlive.com/xsts/authorize").set("Accept","application/json").send_json(json!({"Properties":{"SandboxId":"RETAIL","UserTokens":[text(&xbl,"Token")?]},"RelyingParty":"rp://api.minecraftservices.com/","TokenType":"JWT"})))?;
+        if status != 200 {
+            return Err(microsoft_problem(status, &ms).into());
+        }
+        let (status, xbl) = send(
+            http.post(&format!("{}/user/authenticate", self.xbox))
+                .set("Accept", "application/json")
+                .send_json(json!({
+                    "Properties": {
+                        "AuthMethod": "RPS",
+                        "SiteName": "user.auth.xboxlive.com",
+                        "RpsTicket": format!("d={}", text(&ms, "access_token")?),
+                    },
+                    "RelyingParty": "http://auth.xboxlive.com",
+                    "TokenType": "JWT",
+                })),
+        )?;
+        if status != 200 {
+            return Err(xbox_problem(status, &xbl).into());
+        }
+        let (status, xsts) = send(
+            http.post(&format!("{}/xsts/authorize", self.xsts))
+                .set("Accept", "application/json")
+                .send_json(json!({
+                    "Properties": {"SandboxId": "RETAIL", "UserTokens": [text(&xbl, "Token")?]},
+                    "RelyingParty": "rp://api.minecraftservices.com/",
+                    "TokenType": "JWT",
+                })),
+        )?;
+        if status != 200 {
+            return Err(xbox_problem(status, &xsts).into());
+        }
         let uhs = text(&xsts["DisplayClaims"]["xui"][0], "uhs")?;
-        let mc = response(
-            http.post("https://api.minecraftservices.com/authentication/login_with_xbox")
-                .send_json(
-                    json!({"identityToken":format!("XBL3.0 x={uhs};{}",text(&xsts,"Token")?)}),
-                ),
+        let (status, mc) = send(
+            http.post(&format!(
+                "{}/authentication/login_with_xbox",
+                self.minecraft
+            ))
+            .send_json(
+                json!({"identityToken": format!("XBL3.0 x={uhs};{}", text(&xsts, "Token")?)}),
+            ),
         )?;
+        if status != 200 {
+            return Err(minecraft_problem(status, &mc).into());
+        }
         let access = text(&mc, "access_token")?;
-        let auth = format!("Bearer {access}");
-        let rights = response(
-            http.get("https://api.minecraftservices.com/entitlements/mcstore")
-                .set("Authorization", &auth)
+        // Profil dipakai sebagai bukti kepemilikan: pemain Xbox Game Pass punya profil,
+        // tetapi tidak muncul di daftar pembelian Mojang.
+        let (status, profile) = send(
+            http.get(&format!("{}/minecraft/profile", self.minecraft))
+                .set("Authorization", &format!("Bearer {access}"))
                 .call(),
         )?;
-        ensure!(
-            rights["items"]
-                .as_array()
-                .is_some_and(|a| a.iter().any(|i| matches!(
-                    i["name"].as_str(),
-                    Some("game_minecraft" | "product_minecraft")
-                ))),
-            "Hak bermain Minecraft Java belum terverifikasi"
-        );
-        let profile = response(
-            http.get("https://api.minecraftservices.com/minecraft/profile")
-                .set("Authorization", &auth)
-                .call(),
-        )?;
+        if status == 404 {
+            return Err(Problem::new(
+                "Akun ini belum punya Minecraft Java",
+                "Login Microsoft berhasil, tetapi akun ini belum membeli Minecraft Java Edition atau belum membuat nama pemain.",
+            )
+            .link("Buka minecraft.net", "https://www.minecraft.net/msaprofile/mygames/editprofile")
+            .technical("Minecraft HTTP 404 profil")
+            .into());
+        }
+        if status != 200 {
+            return Err(minecraft_problem(status, &profile).into());
+        }
         let name = text(&profile, "name")?;
         ensure!(valid_name(name), "Profil Java tidak valid");
-        Ok(Self {
+        let seconds = mc["expires_in"].as_u64().unwrap_or(86_400).min(86_400);
+        Ok(Game {
             name: name.to_owned(),
             uuid: uuid::Uuid::parse_str(text(&profile, "id")?)?
                 .simple()
                 .to_string(),
+            microsoft: true,
             access: Some(access.to_owned()),
+            until: Some(Instant::now() + Duration::from_secs(seconds)),
+            refresh: ms["refresh_token"].as_str().map(str::to_owned),
         })
+    }
+}
+
+#[cfg(test)]
+mod login_tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    type Replies = Arc<Mutex<Vec<(&'static str, u16, String)>>>;
+
+    /// Server tiruan untuk semua layanan login. Jawaban dicari menurut akhir jalurnya.
+    fn mock(replies: &[(&'static str, u16, &str)]) -> (Login, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base: &'static str =
+            Box::leak(format!("http://{}", listener.local_addr().unwrap()).into_boxed_str());
+        let replies: Replies = Arc::new(Mutex::new(
+            replies
+                .iter()
+                .map(|(p, s, b)| (*p, *s, b.to_string()))
+                .collect(),
+        ));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let path = line.split_whitespace().nth(1).unwrap_or("").to_owned();
+                let mut length = 0;
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).unwrap();
+                    if header.trim().is_empty() {
+                        break;
+                    }
+                    if let Some(value) = header.to_ascii_lowercase().strip_prefix("content-length:")
+                    {
+                        length = value.trim().parse().unwrap();
+                    }
+                }
+                let mut body = vec![0; length];
+                std::io::Read::read_exact(&mut reader, &mut body).unwrap();
+                log.lock()
+                    .unwrap()
+                    .push(format!("{path} {}", String::from_utf8_lossy(&body)));
+                let (status, text) = replies
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .find(|(end, ..)| path.ends_with(end))
+                    .map(|(_, status, text)| (*status, text.clone()))
+                    .unwrap_or((404, "{}".into()));
+                let mut stream = stream;
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                    text.len()
+                );
+            }
+        });
+        let login = Login {
+            microsoft: base,
+            xbox: base,
+            xsts: base,
+            minecraft: base,
+        };
+        (login, seen)
+    }
+    const MS: (&str, u16, &str) = (
+        "/token",
+        200,
+        r#"{"access_token":"ms","refresh_token":"baru"}"#,
+    );
+    const XBL: (&str, u16, &str) = ("/user/authenticate", 200, r#"{"Token":"xbl"}"#);
+    const XSTS: (&str, u16, &str) = (
+        "/xsts/authorize",
+        200,
+        r#"{"Token":"xsts","DisplayClaims":{"xui":[{"uhs":"u"}]}}"#,
+    );
+    const MC: (&str, u16, &str) = (
+        "/login_with_xbox",
+        200,
+        r#"{"access_token":"mc","expires_in":86400}"#,
+    );
+    const PROFILE: (&str, u16, &str) = (
+        "/minecraft/profile",
+        200,
+        r#"{"id":"5627dd98e6be3c21b8a8e92344183641","name":"Steve"}"#,
+    );
+
+    fn problem(result: Result<Game>) -> Problem {
+        result.unwrap_err().downcast::<Problem>().unwrap()
+    }
+
+    #[test]
+    fn sesi_tersimpan_diperbarui_tanpa_browser() {
+        let (login, seen) = mock(&[MS, XBL, XSTS, MC, PROFILE]);
+        let game = login.renew("aplikasi", "lama").unwrap();
+        assert_eq!((game.name.as_str(), game.microsoft), ("Steve", true));
+        assert_eq!(game.access.as_deref(), Some("mc"));
+        // Microsoft mengganti refresh token tiap kali dipakai.
+        assert_eq!(game.refresh.as_deref(), Some("baru"));
+        assert!(game.fresh());
+        let seen = seen.lock().unwrap();
+        assert!(seen[0].contains("refresh_token=lama") && seen[0].contains("offline_access"));
+        assert!(seen[1].contains("d=ms") && seen[3].contains("XBL3.0 x=u;xsts"));
+        assert!(!format!("{game:?}").contains("mc"), "token tertulis di log");
+    }
+
+    #[test]
+    fn penolakan_dijelaskan_menurut_sebabnya() {
+        let ended = mock(&[("/token", 400, r#"{"error":"invalid_grant"}"#)])
+            .0
+            .renew("a", "b")
+            .unwrap_err();
+        assert!(session_ended(&ended));
+
+        let child = ("/xsts/authorize", 401, r#"{"XErr":2148916238}"#);
+        let found = problem(mock(&[MS, XBL, child]).0.renew("a", "b"));
+        assert!(found.title.contains("Akun anak"), "{found:?}");
+        assert!(found.link.is_some());
+
+        let blocked = (
+            "/login_with_xbox",
+            403,
+            r#"{"errorMessage":"Invalid app registration"}"#,
+        );
+        let error = mock(&[MS, XBL, XSTS, blocked])
+            .0
+            .renew("a", "b")
+            .unwrap_err();
+        assert!(
+            !session_ended(&error),
+            "login tersimpan tidak boleh dihapus"
+        );
+        let found = problem(Err(error));
+        assert!(found.title.contains("belum disetujui"), "{found:?}");
+        assert!(found.technical.contains("Invalid app registration"));
+
+        let found = problem(mock(&[MS, XBL, XSTS, MC]).0.renew("a", "b"));
+        assert!(found.title.contains("belum punya Minecraft"), "{found:?}");
+    }
+
+    #[test]
+    fn akun_tersimpan_perlu_diperbarui_dulu() {
+        let id = "5627dd98-e6be-3c21-b8a8-e92344183641";
+        let saved = Game::remembered("Steve", id).unwrap();
+        assert!(saved.microsoft && !saved.fresh());
+        assert!(Game::offline("Steve").unwrap().fresh());
+        assert!(Game::remembered("Steve", "bukan uuid").is_none());
+        assert!(Game::remembered("../x", id).is_none());
     }
 }
 

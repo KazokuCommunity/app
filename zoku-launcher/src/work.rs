@@ -1,0 +1,315 @@
+//! Pekerjaan latar tombol utama: memasang, bermain, login, dan memperbarui launcher.
+use crate::{
+    Action, VERSION_LABEL, account,
+    account::{Client, Game},
+    crash, data_dir, extras, minecraft, pack,
+    prefs::Variant,
+    problem::Problem,
+    profil, profiles, setup, update,
+};
+use anyhow::{Context as _, Result};
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+};
+
+// Support (login ZokuAccount dan profil kustom) ditunda, lihat docs/RENCANA.md.
+pub const SUPPORT: bool = false;
+
+#[derive(Clone)]
+pub enum Session {
+    Account(Client),
+    Player(Client),
+    #[cfg(debug_assertions)]
+    Local,
+}
+pub fn guest() -> Session {
+    Session::Player(Client::public())
+}
+
+pub enum Update {
+    Progress(String),
+    /// Login Microsoft diperbarui; tokennya perlu disimpan lagi.
+    Renewed(Box<Game>),
+    /// Login tersimpan sudah tidak berlaku.
+    Ended,
+    Started,
+    Logout,
+    Login(Client),
+    Selected(u64),
+    Profile(Box<Game>),
+    Done(String),
+    Installed(String),
+    /// Installer launcher sudah diperiksa dan siap dijalankan.
+    Ready(PathBuf),
+    Failed(anyhow::Error),
+    Crashed(Box<crash::Crash>),
+}
+
+pub struct Job {
+    pub action: Action,
+    pub selected: u64,
+    pub session: Session,
+    pub game: Option<Game>,
+    pub variant: Variant,
+    pub launch: minecraft::Launch,
+    pub stop: Arc<AtomicBool>,
+    pub quit: Arc<AtomicBool>,
+}
+
+/// Folder profil resmi tempat modpack dipasang.
+pub fn official_root() -> Option<PathBuf> {
+    Some(data_dir()?.join("Kazoku/original"))
+}
+
+impl Job {
+    pub fn start(self, tx: mpsc::Sender<Update>) {
+        std::thread::spawn(move || {
+            let result = self
+                .run(&tx)
+                .unwrap_or_else(|e| match e.downcast::<crash::Crashed>() {
+                    Ok(crash::Crashed(found)) => Update::Crashed(Box::new(found)),
+                    Err(e) => Update::Failed(e),
+                });
+            let _ = tx.send(result);
+        });
+    }
+
+    /// Memastikan token Minecraft masih berlaku sebelum game dijalankan.
+    fn player(&self, tx: &mpsc::Sender<Update>) -> Result<Game> {
+        let game = self.game.clone().context("Pilih akun game dulu")?;
+        if game.fresh() {
+            return Ok(game);
+        }
+        let Some(refresh) = &game.refresh else {
+            return Err(Problem::new(
+                "Masuk Microsoft lagi",
+                "Login yang tersimpan tidak ditemukan di komputer ini. Masuk sekali lagi, atau mainkan dengan nama offline.",
+            )
+            .into());
+        };
+        let _ = tx.send(Update::Progress("Memperbarui login Microsoft…".into()));
+        match Game::resume(refresh) {
+            Ok(renewed) => {
+                let _ = tx.send(Update::Renewed(Box::new(renewed.clone())));
+                Ok(renewed)
+            }
+            Err(error) => {
+                if account::session_ended(&error) {
+                    let _ = tx.send(Update::Ended);
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn run(&self, tx: &mpsc::Sender<Update>) -> Result<Update> {
+        let (action, selected, stop) = (self.action, self.selected, &*self.stop);
+        let report = |line| {
+            let _ = tx.send(Update::Progress(line));
+        };
+        match action {
+            Action::Logout => {
+                if let Session::Account(client) = &self.session {
+                    client.revoke()?;
+                }
+                return Ok(Update::Logout);
+            }
+            Action::Upgrade => {
+                let folder = data_dir()
+                    .context("Folder data tidak ditemukan")?
+                    .join("Kazoku/pembaruan");
+                return Ok(match update::download(&folder, stop, report)? {
+                    Some(path) => Update::Ready(path),
+                    None => Update::Done("ZokuLauncher sudah versi terbaru".into()),
+                });
+            }
+            Action::Login => return Ok(Update::Login(Client::login(stop, report)?)),
+            Action::Microsoft => {
+                return Ok(Update::Profile(Box::new(Game::microsoft(stop)?)));
+            }
+            Action::Java => {
+                match &self.launch.java {
+                    Some(java) => minecraft::check_java(java)?,
+                    None => drop(minecraft::java()?),
+                }
+                return Ok(Update::Done("Java 21 x64 siap dipakai".into()));
+            }
+            _ => {}
+        }
+        let player = match action {
+            Action::Play => Some(self.player(tx)?),
+            _ => None,
+        };
+        let base = data_dir()
+            .context("Folder data tidak ditemukan")?
+            .join("Kazoku");
+        let custom = selected != 0;
+        let manage = matches!(
+            action,
+            Action::Next | Action::Add | Action::Archive | Action::Folder
+        );
+        anyhow::ensure!(
+            SUPPORT || !(custom || manage),
+            "Profil kustom dinonaktifkan sementara"
+        );
+        let root = match &self.session {
+            Session::Account(c) => {
+                let me = c.api("me", None)?;
+                anyhow::ensure!(me["account_id"] == c.id, "Akun berubah. Masuk kembali.");
+                if custom || manage {
+                    anyhow::ensure!(
+                        me["support_active"] == true,
+                        "Support tidak aktif. Pilih profil resmi."
+                    );
+                }
+                if manage {
+                    return profiles::manage(profiles::folder(c)?, action, selected);
+                }
+                if custom {
+                    let path = profiles::folder(c)?.join(selected.to_string());
+                    anyhow::ensure!(path.is_dir(), "Profil sudah diarsipkan");
+                    path
+                } else {
+                    base.join("original")
+                }
+            }
+            Session::Player(_) => base.join("original"),
+            #[cfg(debug_assertions)]
+            Session::Local => {
+                let local = match std::env::var_os("ZOKU_TEST_ROOT") {
+                    Some(path) => {
+                        let path = std::path::PathBuf::from(path);
+                        anyhow::ensure!(
+                            path.is_absolute(),
+                            "ZOKU_TEST_ROOT harus berupa jalur absolut"
+                        );
+                        path.join("uji-lokal")
+                    }
+                    None => base.join("uji-lokal"),
+                };
+                pack::directory(&local)?;
+                let profiles = local.join("profiles");
+                if manage {
+                    return profiles::manage(profiles, action, selected);
+                }
+                if custom {
+                    pack::directory(&profiles)?;
+                    profiles.join(selected.to_string())
+                } else {
+                    local
+                }
+            }
+        };
+        let _lock = if custom {
+            profiles::lock_custom(&root)?
+        } else {
+            pack::lock(&root)?
+        };
+        if !custom {
+            profil::switch(&root, self.variant)?;
+        }
+        let thorough = action == Action::Verify;
+        let install = || match &self.session {
+            Session::Account(client) | Session::Player(client) => {
+                pack::install_profile(&root, client, stop, report, custom, self.variant, thorough)
+            }
+            #[cfg(debug_assertions)]
+            Session::Local => {
+                report("Memasang zokuLoginSystem dari build lokal…".into());
+                pack::install_local(&root, stop, custom)?;
+                Ok("uji lokal".into())
+            }
+        };
+        let mut version = install()?;
+        let mut notes = Vec::new();
+        if !custom {
+            let off = extras::disable_duplicates(&root).unwrap_or_default();
+            if !off.is_empty() {
+                notes.push(format!("{} dimatikan", off.join(", ")));
+                version = install()?;
+            }
+            let gone = crate::packs::banish_xray(&root).unwrap_or_default();
+            if !gone.is_empty() {
+                notes.push(format!("{} disingkirkan karena X-ray", gone.join(", ")));
+            }
+            // Dibaca tombol utama dan Pengaturan untuk membandingkan versi.
+            let record = format!("{version}\n{}", self.variant.name());
+            std::fs::write(profil::dir(&root).join(VERSION_LABEL), record)?;
+        }
+        setup::prepare(thorough, stop, &report)?;
+        if let Some(player) = player {
+            anyhow::ensure!(!stop.load(Ordering::Relaxed), "Dibatalkan");
+            minecraft::play(&root, &player, &self.launch, &self.quit, || {
+                let _ = tx.send(Update::Started);
+            })?;
+            return Ok(Update::Installed(
+                if self.quit.load(Ordering::Relaxed) {
+                    "Minecraft dihentikan"
+                } else {
+                    "Sampai jumpa lagi"
+                }
+                .into(),
+            ));
+        }
+        notes.insert(
+            0,
+            if thorough {
+                "Semua berkas sudah diperiksa".into()
+            } else {
+                format!("Modpack {version} siap dimainkan")
+            },
+        );
+        Ok(Update::Installed(notes.join(" · ")))
+    }
+}
+
+// Memakai sesi lokal yang hanya ada di build debug.
+#[cfg(all(test, debug_assertions))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn profil_kustom_dinonaktifkan() {
+        let dir = tempfile::tempdir().unwrap();
+        // SAFETY: tidak ada tes lain yang membaca atau menulis variabel ini.
+        unsafe { std::env::set_var("ZOKU_TEST_ROOT", dir.path()) };
+        let (tx, _rx) = mpsc::channel();
+        for (action, selected) in [(Action::Add, 0), (Action::Next, 0), (Action::Install, 1)] {
+            let job = Job {
+                action,
+                selected,
+                session: Session::Local,
+                game: None,
+                variant: Variant::Regular,
+                launch: Default::default(),
+                stop: Arc::default(),
+                quit: Arc::default(),
+            };
+            let error = job.run(&tx).err().expect("profil kustom harus ditolak");
+            assert!(error.to_string().contains("dinonaktifkan"), "{error:#}");
+        }
+        assert!(!dir.path().join("uji-lokal").exists());
+    }
+
+    #[test]
+    fn akun_microsoft_tanpa_sesi_diminta_masuk_lagi() {
+        let (tx, _rx) = mpsc::channel();
+        let job = Job {
+            action: Action::Play,
+            selected: 0,
+            session: guest(),
+            game: Game::remembered("Steve", "5627dd98e6be3c21b8a8e92344183641"),
+            variant: Variant::Regular,
+            launch: Default::default(),
+            stop: Arc::default(),
+            quit: Arc::default(),
+        };
+        let error = job.run(&tx).err().unwrap();
+        assert!(error.downcast_ref::<Problem>().is_some(), "{error:#}");
+    }
+}

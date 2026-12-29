@@ -5,17 +5,48 @@ use crate::Action;
 pub fn primary(
     busy: Option<Action>,
     playing: bool,
-    signed: bool,
     ready: bool,
     has_game: bool,
 ) -> (&'static str, Option<Action>) {
     match busy {
         Some(_) if playing => ("BERHENTI", Some(Action::Stop)),
         Some(_) => ("BATAL", Some(Action::Pause)),
-        None if !signed => ("MASUK", Some(Action::Login)),
         None if !ready => ("UNDUH", Some(Action::Install)),
         None if !has_game => ("MAIN", Some(Action::Account)),
         None => ("MAIN", Some(Action::Play)),
+    }
+}
+
+/// "2026-12-29" menjadi "29 Des 2026".
+pub fn short_date(date: &str) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
+    ];
+    let mut parts = date.split('-');
+    let (year, month, day) = (parts.next(), parts.next(), parts.next());
+    let month = month
+        .and_then(|m| m.parse::<usize>().ok())
+        .and_then(|m| MONTHS.get(m.wrapping_sub(1)));
+    match (year, month, day.and_then(|d| d.parse::<u8>().ok())) {
+        (Some(year), Some(month), Some(day)) => format!("{day} {month} {year}"),
+        _ => date.to_owned(),
+    }
+}
+
+/// Ukuran berkas singkat: 640 KB, 12,3 MB, 1,2 GB.
+pub fn size(bytes: u64) -> String {
+    let tenths = |unit: u64, name: &str| {
+        let tenths = (bytes * 10).div_ceil(unit);
+        match (tenths / 10, tenths % 10) {
+            (whole, 0) => format!("{whole} {name}"),
+            (whole, _) if whole >= 100 => format!("{whole} {name}"),
+            (whole, part) => format!("{whole},{part} {name}"),
+        }
+    };
+    match bytes {
+        0..1_000_000 => format!("{} KB", bytes.div_ceil(1000)),
+        1_000_000..1_000_000_000 => tenths(1_000_000, "MB"),
+        _ => tenths(1_000_000_000, "GB"),
     }
 }
 
@@ -95,30 +126,38 @@ mod tests {
 
     #[test]
     fn tombol_utama_mengikuti_keadaan() {
-        assert!(matches!(
-            primary(Some(Action::Install), false, true, false, false),
-            ("BATAL", Some(Action::Pause))
-        ));
-        assert!(matches!(
-            primary(Some(Action::Play), true, true, true, true),
-            ("BERHENTI", Some(Action::Stop))
-        ));
-        assert!(matches!(
-            primary(None, false, false, false, false),
-            ("MASUK", Some(Action::Login))
-        ));
-        assert!(matches!(
-            primary(None, false, true, false, true),
-            ("UNDUH", Some(Action::Install))
-        ));
-        assert!(matches!(
-            primary(None, false, true, true, false),
-            ("MAIN", Some(Action::Account))
-        ));
-        assert!(matches!(
-            primary(None, false, true, true, true),
-            ("MAIN", Some(Action::Play))
-        ));
+        for (state, expected) in [
+            (
+                (Some(Action::Install), false, false, false),
+                ("BATAL", Some(Action::Pause)),
+            ),
+            (
+                (Some(Action::Play), true, true, true),
+                ("BERHENTI", Some(Action::Stop)),
+            ),
+            ((None, false, false, true), ("UNDUH", Some(Action::Install))),
+            ((None, false, true, false), ("MAIN", Some(Action::Account))),
+            ((None, false, true, true), ("MAIN", Some(Action::Play))),
+        ] {
+            let (busy, playing, ready, game) = state;
+            assert_eq!(primary(busy, playing, ready, game), expected);
+        }
+    }
+
+    #[test]
+    fn tanggal_dan_ukuran_diringkas() {
+        assert_eq!(short_date("2026-12-09"), "9 Des 2026");
+        assert_eq!(short_date("2026-13-09"), "2026-13-09");
+        assert_eq!(short_date(""), "");
+        for (bytes, text) in [
+            (500, "1 KB"),
+            (640_000, "640 KB"),
+            (12_300_000, "12,3 MB"),
+            (240_500_000, "240 MB"),
+            (1_200_000_000, "1,2 GB"),
+        ] {
+            assert_eq!(size(bytes), text, "{bytes}");
+        }
     }
 
     #[test]

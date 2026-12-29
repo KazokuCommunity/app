@@ -3,12 +3,24 @@ use crate::{account, pack, prefs::Variant, update};
 use anyhow::{Context, Result};
 use serde_json::Value;
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Note {
+    pub launcher: bool,
+    /// Profil modpack, atau sistem untuk launcher.
+    pub target: String,
+    pub version: String,
+    pub title: String,
+    pub body: String,
+    /// "2026-12-29".
+    pub date: String,
+}
+
 #[derive(Clone)]
 pub struct Check {
     pub summary: String,
-    pub notes: String,
-    /// Ada versi launcher baru yang bisa diunduh.
-    pub newer: bool,
+    pub notes: Vec<Note>,
+    /// Versi baru yang bisa dipasang.
+    pub newer: Option<String>,
 }
 
 pub fn summary(installed: Option<&str>, latest: &str) -> String {
@@ -19,32 +31,39 @@ pub fn summary(installed: Option<&str>, latest: &str) -> String {
     }
 }
 
-/// Catatan rilis satu jenis ("launcher" atau "modpack"), paling banyak tiga.
-pub fn format_notes(data: &Value, kind: &str) -> String {
-    let text = |note: &Value, key| note[key].as_str().unwrap_or_default().to_owned();
-    let notes: Vec<String> = data
-        .as_array()
+/// Catatan rilis dari server, yang terbaru lebih dulu.
+pub fn parse_notes(data: &Value) -> Vec<Note> {
+    let text = |note: &Value, key: &str| note[key].as_str().unwrap_or_default().trim().to_owned();
+    data.as_array()
         .into_iter()
         .flatten()
-        .filter(|note| note["kind"] == kind)
-        .take(3)
-        .map(|note| {
-            let title = format!("{} · {}", text(note, "version"), text(note, "summary"));
-            format!("{title}\n{}", text(note, "body")).trim().to_owned()
+        .filter(|note| matches!(note["kind"].as_str(), Some("launcher" | "modpack")))
+        .map(|note| Note {
+            launcher: note["kind"] == "launcher",
+            target: text(note, "target"),
+            version: text(note, "version"),
+            title: text(note, "summary"),
+            body: text(note, "body"),
+            date: text(note, "published_at").chars().take(10).collect(),
         })
-        .collect();
-    if notes.is_empty() {
-        "Belum ada catatan rilis.".into()
-    } else {
-        notes.join("\n\n")
-    }
+        .collect()
 }
 
-/// Catatan yang gagal dimuat tidak membatalkan hasil cek versi.
-fn notes(kind: &str) -> String {
-    account::changelogs()
-        .map(|data| format_notes(&data, kind))
-        .unwrap_or_else(|_| "Catatan rilis belum bisa dimuat.".into())
+/// Paling banyak tiga catatan untuk launcher ini atau satu profil modpack.
+pub fn notes_for(notes: &[Note], variant: Option<Variant>) -> Vec<Note> {
+    notes
+        .iter()
+        .filter(|note| match variant {
+            Some(variant) => !note.launcher && note.target == variant.name(),
+            None => note.launcher && note.target.starts_with(std::env::consts::OS),
+        })
+        .take(3)
+        .cloned()
+        .collect()
+}
+
+pub fn notes() -> Result<Vec<Note>> {
+    Ok(parse_notes(&account::changelogs()?))
 }
 
 pub fn launcher() -> Result<Check> {
@@ -52,8 +71,9 @@ pub fn launcher() -> Result<Check> {
     let latest = update::check()?;
     Ok(Check {
         summary: summary(Some(current), latest.as_deref().unwrap_or(current)),
-        notes: notes("launcher"),
-        newer: latest.is_some(),
+        // Catatan yang gagal dimuat tidak membatalkan hasil cek versi.
+        notes: notes_for(&notes().unwrap_or_default(), None),
+        newer: latest,
     })
 }
 
@@ -62,11 +82,11 @@ pub fn modpack(installed: Option<String>, wanted: Variant) -> Result<Check> {
     let latest = active["pack_version"]
         .as_str()
         .context("Belum ada rilis modpack")?;
-    let latest = &pack::version_label(latest, variant);
+    let label = pack::version_label(latest, variant);
     Ok(Check {
-        summary: summary(installed.as_deref(), latest),
-        notes: notes("modpack"),
-        newer: installed.as_ref() != Some(latest),
+        summary: summary(installed.as_deref(), &label),
+        notes: notes_for(&notes().unwrap_or_default(), Some(variant)),
+        newer: (installed.as_ref() != Some(&label)).then(|| latest.to_owned()),
     })
 }
 
@@ -92,28 +112,29 @@ mod tests {
     }
 
     #[test]
-    fn catatan_rilis_disaring_per_jenis() {
-        let data = json!([
-            {"kind": "launcher", "version": "0.0.4", "summary": "Tampilan baru", "body": "Rinci"},
-            {"kind": "modpack", "version": "1.1.0", "summary": "Mod baru", "body": "Daftar"},
-            {"kind": "modpack", "version": "1.0.3", "summary": "c", "body": ""},
-            {"kind": "modpack", "version": "1.0.2", "summary": "b", "body": ""},
-            {"kind": "modpack", "version": "1.0.1", "summary": "a", "body": ""},
-        ]);
+    fn catatan_rilis_disaring_per_profil() {
+        let os = format!("{}-x86_64", std::env::consts::OS);
+        let modpack = |version: &str, target: &str| {
+            json!({"kind": "modpack", "target": target, "version": version, "summary": "Mod baru",
+                "body": "Daftar", "published_at": "2026-12-29T03:00:00+00:00"})
+        };
+        let notes = parse_notes(&json!([
+            {"kind": "launcher", "target": os, "version": "0.2.0", "summary": "Tampilan baru", "body": "Rinci"},
+            {"kind": "launcher", "target": "lain-x86_64", "version": "0.2.0", "summary": "x", "body": ""},
+            {"kind": "acara", "version": "1"},
+            modpack("1.4.0", "highend"), modpack("1.3.0", "regular"), modpack("1.2.0", "regular"),
+            modpack("1.1.0", "regular"), modpack("1.0.0", "regular"),
+        ]));
+        assert_eq!(notes.len(), 7);
+        let launcher = notes_for(&notes, None);
+        assert_eq!(launcher.len(), 1);
+        assert_eq!(launcher[0].title, "Tampilan baru");
+        let regular = notes_for(&notes, Some(Variant::Regular));
+        assert_eq!(regular.len(), 3);
         assert_eq!(
-            format_notes(&data, "launcher"),
-            "0.0.4 · Tampilan baru\nRinci"
+            (regular[0].version.as_str(), regular[0].date.as_str()),
+            ("1.3.0", "2026-12-29")
         );
-        let modpack = format_notes(&data, "modpack");
-        assert!(modpack.starts_with("1.1.0 · Mod baru\nDaftar\n\n1.0.3 · c"));
-        assert!(!modpack.contains("1.0.1"));
-        assert_eq!(
-            format_notes(&json!([]), "modpack"),
-            "Belum ada catatan rilis."
-        );
-        assert_eq!(
-            format_notes(&json!(null), "modpack"),
-            "Belum ada catatan rilis."
-        );
+        assert!(parse_notes(&json!(null)).is_empty());
     }
 }

@@ -1,56 +1,98 @@
-//! Akses baca ke API publik Modrinth: cari mod, pilih versi, unduh berkas.
-use crate::setup;
-use anyhow::{Context, Result, bail, ensure};
-use serde::Deserialize;
-use sha2::{Digest, Sha512};
-use std::{
-    collections::HashSet,
-    io::{Read, Write},
-    path::Path,
-    sync::atomic::{AtomicBool, Ordering},
+//! Akses baca ke API publik Modrinth.
+use crate::{
+    catalog::{
+        Card, Detail, Download, Hash, Kind, Need, PER_PAGE, Picture, Release, Sort, Source, Store,
+    },
+    fetch, setup,
 };
+use anyhow::{Context, Result, ensure};
+use serde::Deserialize;
+use std::{collections::HashSet, path::Path, sync::atomic::AtomicBool};
 
-#[derive(Deserialize, Clone, Debug)]
-pub struct Hit {
-    pub project_id: String,
-    pub title: String,
-    pub author: String,
-    pub description: String,
-    pub downloads: u64,
-    pub icon_url: Option<String>,
+#[derive(Deserialize)]
+struct Hit {
+    project_id: String,
+    #[serde(default)]
+    slug: String,
+    title: String,
+    author: String,
+    description: String,
+    downloads: u64,
+    icon_url: Option<String>,
+    #[serde(default)]
+    date_modified: String,
+    #[serde(default)]
+    display_categories: Vec<String>,
 }
 
-#[derive(Deserialize, Clone, Debug)]
-pub struct Version {
-    pub id: String,
-    pub project_id: String,
+#[derive(Deserialize)]
+struct Project {
+    id: String,
+    slug: String,
+    title: String,
+    description: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    downloads: u64,
+    icon_url: Option<String>,
+    #[serde(default)]
+    updated: String,
+    #[serde(default)]
+    categories: Vec<String>,
+    #[serde(default)]
+    gallery: Vec<Shot>,
+    license: Option<License>,
+    source_url: Option<String>,
+    issues_url: Option<String>,
+    wiki_url: Option<String>,
+    discord_url: Option<String>,
+}
+#[derive(Deserialize)]
+struct Shot {
+    url: String,
+    title: Option<String>,
+}
+#[derive(Deserialize)]
+struct License {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct Version {
+    id: String,
+    project_id: String,
+    #[serde(default)]
+    version_number: String,
     version_type: String,
+    #[serde(default)]
+    date_published: String,
     game_versions: Vec<String>,
     loaders: Vec<String>,
     #[serde(default)]
-    pub dependencies: Vec<Dependency>,
-    pub files: Vec<VersionFile>,
+    dependencies: Vec<Dependency>,
+    files: Vec<VersionFile>,
 }
-
-#[derive(Deserialize, Clone, Debug)]
-pub struct Dependency {
-    pub version_id: Option<String>,
-    pub project_id: Option<String>,
-    pub dependency_type: String,
+#[derive(Deserialize)]
+struct Dependency {
+    version_id: Option<String>,
+    project_id: Option<String>,
+    dependency_type: String,
 }
-
-#[derive(Deserialize, Clone, Debug)]
-pub struct VersionFile {
-    pub filename: String,
-    pub url: String,
-    pub primary: bool,
-    pub size: u64,
-    pub hashes: Hashes,
+#[derive(Deserialize)]
+struct VersionFile {
+    filename: String,
+    url: String,
+    primary: bool,
+    size: u64,
+    hashes: Hashes,
 }
-
-#[derive(Deserialize, Clone, Debug)]
-pub struct Hashes {
-    pub sha512: String,
+#[derive(Deserialize)]
+struct Hashes {
+    sha512: String,
 }
 
 /// Alamat API dan awalan berkas; diganti server tiruan saat diuji.
@@ -59,33 +101,69 @@ pub struct Api {
     pub files: String,
 }
 
-const MAX_FILE: u64 = 128 << 20;
-const MAX_ICON: u64 = 2 << 20;
-/// Modrinth menolak User-Agent bawaan pustaka.
-const AGENT: &str = concat!("KazokuCommunity/ZokuLauncher/", env!("CARGO_PKG_VERSION"));
-
 fn known_id(id: &str) -> Result<&str> {
     ensure!(
-        !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric()),
+        !id.is_empty()
+            && id.len() <= 64
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)),
         "ID Modrinth tidak valid"
     );
     Ok(id)
 }
 
-fn compatible_with_game(version: &Version) -> bool {
-    version.game_versions.iter().any(|v| v == setup::VERSION)
-        && version.loaders.iter().any(|l| l == "neoforge")
+fn loaders(kind: Kind) -> &'static [&'static str] {
+    match kind {
+        Kind::Mod => &["neoforge"],
+        Kind::Shader => &["iris", "optifine"],
+        Kind::Resource => &["minecraft"],
+    }
 }
 
-fn failed(error: ureq::Error) -> anyhow::Error {
-    match error {
-        ureq::Error::Status(404, _) => anyhow::anyhow!("Tidak ditemukan di Modrinth"),
-        ureq::Error::Status(429, _) => {
-            anyhow::anyhow!("Modrinth sedang membatasi permintaan. Coba lagi sebentar.")
+fn compatible(version: &Version) -> bool {
+    let known = Kind::ALL.into_iter().flat_map(loaders);
+    version.game_versions.iter().any(|v| v == setup::VERSION)
+        && known
+            .into_iter()
+            .any(|name| version.loaders.iter().any(|l| l == name))
+}
+
+fn day(date: &str) -> String {
+    date.chars().take(10).collect()
+}
+
+fn release(version: Version) -> Option<Release> {
+    let at = version.files.iter().position(|f| f.primary).unwrap_or(0);
+    let file = version.files.into_iter().nth(at)?;
+    let (mut requires, mut clashes) = (Vec::new(), Vec::new());
+    for need in version.dependencies {
+        match need.dependency_type.as_str() {
+            "required" if need.project_id.is_some() || need.version_id.is_some() => {
+                requires.push(Need {
+                    project: need.project_id,
+                    version: need.version_id,
+                });
+            }
+            "incompatible" => clashes.extend(need.project_id),
+            _ => {}
         }
-        ureq::Error::Status(code, _) => anyhow::anyhow!("Modrinth menjawab HTTP {code}"),
-        ureq::Error::Transport(_) => anyhow::anyhow!("Tidak bisa menghubungi Modrinth"),
     }
+    Some(Release {
+        id: version.id,
+        project: version.project_id,
+        name: version.version_number,
+        stable: version.version_type == "release",
+        date: day(&version.date_published),
+        requires,
+        clashes,
+        file: Download {
+            name: file.filename,
+            url: Some(file.url),
+            size: file.size,
+            hash: Hash::Sha512(file.hashes.sha512),
+        },
+    })
 }
 
 impl Api {
@@ -96,146 +174,201 @@ impl Api {
         }
     }
 
-    fn get(&self, url: &str) -> ureq::Request {
-        crate::account::agent().get(url).set("User-Agent", AGENT)
-    }
-
     fn json<T: serde::de::DeserializeOwned>(&self, request: ureq::Request) -> Result<T> {
-        request
-            .call()
-            .map_err(failed)?
-            .into_json()
-            .context("Jawaban Modrinth tidak bisa dibaca")
+        fetch::json(request, "Modrinth")
+    }
+    fn get(&self, path: &str) -> ureq::Request {
+        fetch::get(&format!("{}{path}", self.base))
+    }
+}
+
+impl Store for Api {
+    fn source(&self) -> Source {
+        Source::Modrinth
     }
 
-    /// Mod untuk versi game ini yang bisa berjalan di sisi pemain.
-    pub fn search(&self, query: &str) -> Result<Vec<Hit>> {
+    fn search(&self, kind: Kind, query: &str, sort: Sort, offset: u32) -> Result<(Vec<Card>, u32)> {
         #[derive(Deserialize)]
         struct Found {
             hits: Vec<Hit>,
+            #[serde(default)]
+            total_hits: u32,
         }
-        let facets = serde_json::json!([
-            ["project_type:mod"],
-            ["categories:neoforge"],
-            [format!("versions:{}", setup::VERSION)],
-            ["client_side:required", "client_side:optional"],
-        ]);
+        let project = match kind {
+            Kind::Mod => "mod",
+            Kind::Shader => "shader",
+            Kind::Resource => "resourcepack",
+        };
+        let mut facets = vec![
+            vec![format!("project_type:{project}")],
+            vec![format!("versions:{}", setup::VERSION)],
+        ];
+        if kind == Kind::Mod {
+            facets.push(vec!["categories:neoforge".into()]);
+            facets.push(vec![
+                "client_side:required".into(),
+                "client_side:optional".into(),
+            ]);
+        }
         let request = self
-            .get(&format!("{}/v2/search", self.base))
+            .get("/v2/search")
             .query("query", query.trim())
-            .query("facets", &facets.to_string())
-            .query("limit", "20");
-        Ok(self.json::<Found>(request)?.hits)
+            .query("facets", &serde_json::to_string(&facets)?)
+            .query("index", sort.key())
+            .query("offset", &offset.to_string())
+            .query("limit", &PER_PAGE.to_string());
+        let found: Found = self.json(request)?;
+        let cards = found
+            .hits
+            .into_iter()
+            .map(|hit| Card {
+                source: Source::Modrinth,
+                kind,
+                id: hit.project_id,
+                slug: hit.slug,
+                title: hit.title,
+                author: hit.author,
+                summary: hit.description,
+                downloads: hit.downloads,
+                icon: hit.icon_url,
+                updated: day(&hit.date_modified),
+                categories: hit.display_categories,
+            })
+            .collect();
+        Ok((cards, found.total_hits))
     }
 
-    /// Versi terbaik untuk NeoForge dan versi game ini: rilis dulu, lalu lainnya.
-    pub fn compatible(&self, project: &str) -> Result<Version> {
+    fn detail(&self, id: &str, kind: Kind) -> Result<Detail> {
+        let id = known_id(id)?;
+        let project: Project = self.json(self.get(&format!("/v2/project/{id}")))?;
+        #[derive(Deserialize)]
+        struct Member {
+            role: String,
+            user: User,
+        }
+        #[derive(Deserialize)]
+        struct User {
+            username: String,
+        }
+        // Nama pembuat hanya pelengkap; halaman tetap tampil tanpa itu.
+        let team: Vec<Member> = self
+            .json(self.get(&format!("/v2/project/{id}/members")))
+            .unwrap_or_default();
+        let author = team
+            .iter()
+            .find(|member| member.role == "Owner")
+            .or(team.first())
+            .map(|member| member.user.username.clone())
+            .unwrap_or_default();
+        let path = match kind {
+            Kind::Mod => "mod",
+            Kind::Shader => "shader",
+            Kind::Resource => "resourcepack",
+        };
+        let links = [
+            ("Kode sumber", project.source_url),
+            ("Laporkan masalah", project.issues_url),
+            ("Wiki", project.wiki_url),
+            ("Discord", project.discord_url),
+        ]
+        .into_iter()
+        .filter_map(|(name, url)| Some((name.to_owned(), url?)))
+        .filter(|(_, url)| url.starts_with("https://"))
+        .collect();
+        Ok(Detail {
+            page: format!("https://modrinth.com/{path}/{}", project.slug),
+            body: project.body,
+            gallery: project
+                .gallery
+                .into_iter()
+                .map(|shot| Picture {
+                    url: shot.url,
+                    title: shot.title.unwrap_or_default(),
+                })
+                .collect(),
+            links,
+            license: project
+                .license
+                .map(|l| if l.name.is_empty() { l.id } else { l.name })
+                .unwrap_or_default(),
+            card: Card {
+                source: Source::Modrinth,
+                kind,
+                id: project.id,
+                slug: project.slug,
+                title: project.title,
+                author,
+                summary: project.description,
+                downloads: project.downloads,
+                icon: project.icon_url,
+                updated: day(&project.updated),
+                categories: project.categories,
+            },
+        })
+    }
+
+    fn releases(&self, id: &str, kind: Kind) -> Result<Vec<Release>> {
         let request = self
-            .get(&format!(
-                "{}/v2/project/{}/version",
-                self.base,
-                known_id(project)?
-            ))
-            .query("loaders", r#"["neoforge"]"#)
+            .get(&format!("/v2/project/{}/version", known_id(id)?))
+            .query("loaders", &serde_json::to_string(loaders(kind))?)
             .query("game_versions", &format!(r#"["{}"]"#, setup::VERSION))
             .query("include_changelog", "false");
         // Modrinth mengurutkan dari yang terbaru.
-        let mut versions: Vec<Version> = self.json(request)?;
-        versions.retain(compatible_with_game);
-        let release = versions.iter().position(|v| v.version_type == "release");
-        ensure!(
-            !versions.is_empty(),
-            "Tidak ada versi untuk NeoForge {}",
-            setup::VERSION
-        );
-        Ok(versions.swap_remove(release.unwrap_or(0)))
+        let versions: Vec<Version> = self.json(request)?;
+        Ok(versions
+            .into_iter()
+            .filter(compatible)
+            .filter_map(release)
+            .collect())
     }
 
-    /// Versi tertentu; `None` bila tidak cocok dengan game ini.
-    pub fn version(&self, id: &str) -> Result<Option<Version>> {
-        let request = self.get(&format!("{}/v2/version/{}", self.base, known_id(id)?));
-        let version: Version = self.json(request)?;
-        Ok(Some(version).filter(compatible_with_game))
+    fn release(&self, _: Option<&str>, id: &str) -> Result<Option<Release>> {
+        let version: Version = self.json(self.get(&format!("/v2/version/{}", known_id(id)?)))?;
+        Ok(Some(version).filter(compatible).and_then(release))
     }
 
-    pub fn title(&self, project: &str) -> Result<String> {
-        #[derive(Deserialize)]
-        struct Project {
-            title: String,
-        }
-        let request = self.get(&format!("{}/v2/project/{}", self.base, known_id(project)?));
-        Ok(self.json::<Project>(request)?.title)
-    }
-
-    /// Proyek pemilik berkas-berkas dengan SHA-512 tersebut.
-    pub fn projects_of(&self, sha512: &[String]) -> Result<HashSet<String>> {
+    fn projects_of(&self, sha512: &[String]) -> Result<HashSet<String>> {
         if sha512.is_empty() {
             return Ok(HashSet::new());
         }
-        let found: std::collections::HashMap<String, Version> = crate::account::agent()
-            .post(&format!("{}/v2/version_files", self.base))
-            .set("User-Agent", AGENT)
-            .send_json(serde_json::json!({"hashes": sha512, "algorithm": "sha512"}))
-            .map_err(failed)?
-            .into_json()
-            .context("Jawaban Modrinth tidak bisa dibaca")?;
+        #[derive(Deserialize)]
+        struct Owner {
+            project_id: String,
+        }
+        let found: std::collections::HashMap<String, Owner> = fetch::reply(
+            fetch::post(&format!("{}/v2/version_files", self.base))
+                .send_json(serde_json::json!({"hashes": sha512, "algorithm": "sha512"})),
+            "Modrinth",
+        )?
+        .into_json()
+        .context("Jawaban Modrinth tidak bisa dibaca")?;
         Ok(found.into_values().map(|v| v.project_id).collect())
     }
 
-    fn reader(&self, url: &str) -> Result<Box<dyn Read + Send + Sync + 'static>> {
-        ensure!(url.starts_with(&self.files), "Alamat unduhan ditolak");
-        Ok(self.get(url).call().map_err(failed)?.into_reader())
-    }
-
-    /// Mengunduh ke berkas sementara di `dir` dan memeriksa ukuran serta SHA-512.
-    pub fn download(
+    fn download(
         &self,
-        file: &VersionFile,
+        file: &Download,
         dir: &Path,
         stop: &AtomicBool,
     ) -> Result<tempfile::NamedTempFile> {
-        ensure!(
-            file.size > 0 && file.size <= MAX_FILE,
-            "Ukuran berkas tidak wajar"
-        );
-        let mut body = self.reader(&file.url)?.take(file.size + 1);
-        let mut out = tempfile::NamedTempFile::new_in(dir)?;
-        let (mut hash, mut size, mut buf) = (Sha512::new(), 0, [0; 65536]);
-        loop {
-            ensure!(!stop.load(Ordering::Relaxed), "Dibatalkan");
-            let n = body.read(&mut buf).context("Unduhan terputus")?;
-            if n == 0 {
-                break;
-            }
-            hash.update(&buf[..n]);
-            out.write_all(&buf[..n])
-                .context("Gagal menulis. Periksa ruang disk.")?;
-            size += n as u64;
-        }
-        if size != file.size
-            || !hex::encode(hash.finalize()).eq_ignore_ascii_case(&file.hashes.sha512)
-        {
-            bail!("{} tidak cocok dengan data Modrinth", file.filename);
-        }
-        out.as_file().sync_all()?;
-        Ok(out)
-    }
-
-    pub fn icon(&self, url: &str) -> Result<Vec<u8>> {
-        let mut bytes = Vec::new();
-        self.reader(url)?
-            .take(MAX_ICON + 1)
-            .read_to_end(&mut bytes)?;
-        ensure!(bytes.len() as u64 <= MAX_ICON, "Ikon terlalu besar");
-        Ok(bytes)
+        let url = file
+            .url
+            .as_deref()
+            .context("Versi ini tidak punya berkas")?;
+        ensure!(url.starts_with(&self.files), "Alamat unduhan ditolak");
+        fetch::verified(fetch::get(url), file, dir, stop, "Modrinth")
     }
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::setup::tests::{Files, serve};
+    use crate::{
+        catalog::best,
+        setup::tests::{Files, serve},
+    };
     use serde_json::{Value, json};
+    use sha2::{Digest, Sha512};
 
     pub(crate) fn mock() -> (Api, Files, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
         let (base, files, hits) = serve();
@@ -256,17 +389,14 @@ pub(crate) mod tests {
         files: &Files,
         project: &str,
         kind: &str,
+        body: &[u8],
         dependencies: Value,
     ) -> Value {
-        let body = format!("isi {project} {kind}");
-        put(
-            files,
-            &format!("/cdn/{project}-{kind}.jar"),
-            body.as_bytes(),
-        );
+        put(files, &format!("/cdn/{project}-{kind}.jar"), body);
         json!({
             "id": format!("v{project}{kind}"),
             "project_id": project,
+            "version_number": "1.0",
             "version_type": kind,
             "game_versions": ["1.21.1"],
             "loaders": ["neoforge"],
@@ -276,28 +406,35 @@ pub(crate) mod tests {
                 "url": format!("{}{project}-{kind}.jar", api.files),
                 "primary": true,
                 "size": body.len(),
-                "hashes": {"sha512": hex::encode(Sha512::digest(body.as_bytes()))},
+                "hashes": {"sha512": hex::encode(Sha512::digest(body))},
             }],
         })
     }
 
     #[test]
-    fn cari_hanya_mod_yang_cocok_untuk_pemain() {
+    fn cari_hanya_yang_cocok_untuk_pemain() {
         let (api, files, hits) = mock();
         put(
             &files,
             "/v2/search",
-            json!({"hits": [{"project_id": "AAA", "title": "Jade", "author": "snownee",
-                "description": "Info blok", "downloads": 1200, "icon_url": null}]})
+            json!({"total_hits": 41, "hits": [{"project_id": "AAA", "slug": "jade", "title": "Jade",
+                "author": "snownee", "description": "Info blok", "downloads": 1200,
+                "icon_url": null, "date_modified": "2026-12-01T10:00:00Z"}]})
             .to_string()
             .as_bytes(),
         );
-        let found = api.search("jade").unwrap();
+        let (found, total) = api.search(Kind::Mod, "jade", Sort::Downloads, 20).unwrap();
+        assert_eq!(total, 41);
         assert_eq!(
-            (found[0].project_id.as_str(), found[0].downloads),
-            ("AAA", 1200)
+            (
+                found[0].id.as_str(),
+                found[0].downloads,
+                found[0].updated.as_str()
+            ),
+            ("AAA", 1200, "2026-12-01")
         );
-        let asked = hits.lock().unwrap()[0].clone();
+        api.search(Kind::Shader, "", Sort::Relevance, 0).unwrap();
+        let asked = hits.lock().unwrap().clone();
         for part in [
             "query=jade",
             "neoforge",
@@ -305,28 +442,33 @@ pub(crate) mod tests {
             "project_type%3Amod",
             "client_side%3Arequired",
             "client_side%3Aoptional",
+            "index=downloads",
+            "offset=20",
         ] {
-            assert!(asked.contains(part), "{part} tidak ada di {asked}");
+            assert!(asked[0].contains(part), "{part} tidak ada di {}", asked[0]);
         }
+        assert!(asked[1].contains("project_type%3Ashader") && !asked[1].contains("neoforge"));
     }
 
     #[test]
     fn versi_rilis_didahulukan_dari_beta() {
         let (api, files, _) = mock();
         let list = json!([
-            version(&api, &files, "AAA", "beta", json!([])),
-            version(&api, &files, "AAA", "release", json!([])),
+            version(&api, &files, "AAA", "beta", b"isi beta", json!([])),
+            version(&api, &files, "AAA", "release", b"isi", json!([])),
         ]);
         put(
             &files,
             "/v2/project/AAA/version",
             list.to_string().as_bytes(),
         );
-        assert_eq!(api.compatible("AAA").unwrap().id, "vAAArelease");
+        let list = api.releases("AAA", Kind::Mod).unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(best(list).unwrap().id, "vAAArelease");
 
         put(&files, "/v2/project/BBB/version", b"[]");
-        assert!(api.compatible("BBB").is_err());
-        assert!(api.compatible("../etc").is_err());
+        assert!(best(api.releases("BBB", Kind::Mod).unwrap()).is_none());
+        assert!(api.releases("../etc", Kind::Mod).is_err());
     }
 
     #[test]
@@ -334,16 +476,42 @@ pub(crate) mod tests {
         let (api, files, _) = mock();
         let dir = tempfile::tempdir().unwrap();
         let stop = AtomicBool::new(false);
-        let meta = version(&api, &files, "AAA", "release", json!([]));
-        let good: Version = serde_json::from_value(meta).unwrap();
-        let saved = api.download(&good.files[0], dir.path(), &stop).unwrap();
-        assert_eq!(std::fs::read(saved.path()).unwrap(), b"isi AAA release");
+        let meta = version(&api, &files, "AAA", "release", b"isi AAA", json!([]));
+        let good = release(serde_json::from_value(meta).unwrap()).unwrap().file;
+        let saved = api.download(&good, dir.path(), &stop).unwrap();
+        assert_eq!(std::fs::read(saved.path()).unwrap(), b"isi AAA");
 
-        let mut changed = good.files[0].clone();
-        changed.hashes.sha512 = "0".repeat(128);
+        let mut changed = good.clone();
+        changed.hash = Hash::Sha512("0".repeat(128));
         assert!(api.download(&changed, dir.path(), &stop).is_err());
-        let mut elsewhere = good.files[0].clone();
-        elsewhere.url = elsewhere.url.replace("/cdn/", "/lain/");
+        let mut elsewhere = good.clone();
+        elsewhere.url = elsewhere.url.map(|url| url.replace("/cdn/", "/lain/"));
         assert!(api.download(&elsewhere, dir.path(), &stop).is_err());
+    }
+
+    #[test]
+    fn halaman_proyek_dibaca() {
+        let (api, files, _) = mock();
+        put(
+            &files,
+            "/v2/project/jade",
+            json!({"id": "AAA", "slug": "jade", "title": "Jade", "description": "Info blok",
+                "body": "# Jade", "downloads": 5, "icon_url": null, "updated": "2026-12-01T00:00:00Z",
+                "categories": ["utility"], "gallery": [{"url": "https://cdn.modrinth.com/a.png", "title": null}],
+                "license": {"id": "MIT", "name": ""}, "source_url": "https://github.com/x",
+                "issues_url": "javascript:alert(1)", "wiki_url": null, "discord_url": null})
+            .to_string()
+            .as_bytes(),
+        );
+        put(
+            &files,
+            "/v2/project/jade/members",
+            br#"[{"role":"Owner","user":{"username":"snownee"}}]"#,
+        );
+        let page = api.detail("jade", Kind::Mod).unwrap();
+        assert_eq!(page.card.author, "snownee");
+        assert_eq!(page.page, "https://modrinth.com/mod/jade");
+        assert_eq!(page.license, "MIT");
+        assert_eq!(page.links.len(), 1, "{:?}", page.links);
     }
 }

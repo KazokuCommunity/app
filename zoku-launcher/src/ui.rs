@@ -1,12 +1,21 @@
-use super::*;
-mod log_page;
-mod mods_page;
+//! Tampilan launcher: warna, komponen bersama, dan kerangka jendela.
+use crate::{Action, Launcher, Load, Menu, Page, Popup, ProfileTab, SAWERIA, prefs::Variant, view};
+use anyhow::Result;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, AssetSource, Div, FontWeight, ObjectFit,
-    SharedString, StyledImage, WindowControlArea, ease_out_quint, img, linear_color_stop,
-    linear_gradient, relative, rgb, rgba, svg,
+    Animation, AnimationExt as _, AnyElement, AssetSource, ClickEvent, Context, Div, ElementId,
+    FontWeight, Hsla, ObjectFit, ScrollHandle, SharedString, Stateful, StyledImage, Window,
+    WindowControlArea, deferred, div, ease_out_quint, img, linear_color_stop, linear_gradient,
+    prelude::*, px, relative, rgb, rgba, svg,
 };
-use std::borrow::Cow;
+use std::{borrow::Cow, time::Duration};
+
+mod files;
+mod home;
+mod library;
+mod log;
+mod popups;
+mod profile;
+mod text;
 
 pub struct Assets;
 fn artwork(path: &'static str) -> gpui::Img {
@@ -27,11 +36,13 @@ impl AssetSource for Assets {
             }
             "avatar.png" => return Ok(Some(Cow::Borrowed(include_bytes!("../assets/avatar.png")))),
             "logo.png" => return Ok(Some(Cow::Borrowed(include_bytes!("../assets/logo.png")))),
-            "cube" => "M12 2L22 7V17L12 22L2 17V7Z M2 7L12 12L22 7 M12 12V22 M7 4.5L17 9.5",
-            "gear" => {
-                "M10.4 2H13.6L14.2 5L16.1 5.8L18.7 4.1L20.9 6.3L19.2 8.9L20 10.8L23 11.4V12.6L20 13.2L19.2 15.1L20.9 17.7L18.7 19.9L16.1 18.2L14.2 19L13.6 22H10.4L9.8 19L7.9 18.2L5.3 19.9L3.1 17.7L4.8 15.1L4 13.2L1 12.6V11.4L4 10.8L4.8 8.9L3.1 6.3L5.3 4.1L7.9 5.8L9.8 5Z M12 8.5A3.5 3.5 0 1 0 12 15.5A3.5 3.5 0 1 0 12 8.5Z"
-            }
+            "home" => "M4 11L12 4L20 11V20H15V14H9V20H4Z",
+            "cube" => "M12 2L22 7V17L12 22L2 17V7Z M2 7L12 12L22 7 M12 12V22",
+            "folder" => "M3 6H9L11 8H21V19H3Z",
             "log" => "M6 2H14L20 8V22H6Z M14 2V8H20 M9 13H17 M9 17H15",
+            "gear" => {
+                "M4 7H13 M17 7H20 M4 17H7 M11 17H20 M15 5A2 2 0 1 0 15 9A2 2 0 1 0 15 5Z M9 15A2 2 0 1 0 9 19A2 2 0 1 0 9 15Z"
+            }
             "lock" => "M5 11H19V21H5Z M8 11V7.5A4 4 0 0 1 16 7.5V11",
             "discord" => {
                 "M8 5Q5 5.5 4 6.5Q2 11 2 17Q4 19 7 19.5L8.5 17Q12 18 15.5 17L17 19.5Q20 19 22 17Q22 11 20 6.5Q19 5.5 16 5L15 6.8Q12 6.3 9 6.8Z M8.8 11V13 M15.2 11V13"
@@ -39,9 +50,22 @@ impl AssetSource for Assets {
             "heart" => {
                 "M20.8 4.6A5.5 5.5 0 0 0 13 4.6L12 5.7L11 4.6A5.5 5.5 0 0 0 3.2 12.4L12 21.2L20.8 12.4A5.5 5.5 0 0 0 20.8 4.6Z"
             }
-            "plus" => "M12 4V20M4 12H20",
-            "switch" => "M3 7H20L16 3 M21 17H4L8 21",
+            "search" => "M11 4A7 7 0 1 0 11 18A7 7 0 1 0 11 4Z M16 16L21 21",
+            "download" => "M12 3V15 M7 10L12 15L17 10 M4 20H20",
+            "refresh" => "M20 11A8 8 0 1 0 18 17 M20 4V11H13",
+            "trash" => "M4 7H20 M9 7V4H15V7 M6 7L7 21H17L18 7",
+            "upload" => "M12 16V4 M7 9L12 4L17 9 M4 20H20",
+            "copy" => "M9 9H20V20H9Z M5 15H4V4H15V5",
+            "external" => "M14 4H20V10 M20 4L11 13 M18 14V20H4V6H10",
+            "back" => "M15 5L8 12L15 19",
+            "next" => "M9 5L16 12L9 19",
+            "down" => "M5 9L12 16L19 9",
             "check" => "M4 12L10 18L20 6",
+            "warning" => "M12 3L22 20H2Z M12 10V14 M12 17V17.2",
+            "sun" => {
+                "M12 8A4 4 0 1 0 12 16A4 4 0 1 0 12 8Z M12 2V4 M12 20V22 M2 12H4 M20 12H22 M5 5L6.4 6.4 M17.6 17.6L19 19 M5 19L6.4 17.6 M17.6 6.4L19 5"
+            }
+            "picture" => "M3 5H21V19H3Z M3 16L9 10L14 15L17 12L21 16",
             "close" => "M6 6L18 18M18 6L6 18",
             "minimize" => "M5 12H19",
             "maximize" => "M6 6H18V18H6Z",
@@ -50,155 +74,244 @@ impl AssetSource for Assets {
         Ok(Some(Cow::Owned(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="{d}" fill="none" stroke="black" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>"#).into_bytes())))
     }
 }
-const BG: u32 = 0x110d10;
-const CARD: u32 = 0x1d181c;
-const LINE: u32 = 0x393237;
-const TEXT: u32 = 0xfef4f8;
-const DIM: u32 = 0xbcb2b8;
-const ORANGE: u32 = 0xff7a00;
-const AMBER: u32 = 0xffa726;
-const TITLEBAR: f32 = 32.;
-const PAGE_MS: u64 = 200;
-const HOVER_MS: u64 = 150;
-const VARIANTS: [(prefs::Variant, &str); 3] = [
-    (
-        prefs::Variant::Minimal,
-        "Hanya mod yang diperlukan. Lebih ringan untuk PC dengan RAM kecil.",
-    ),
-    (
-        prefs::Variant::Regular,
-        "Lengkap dengan mod opsional untuk tampilan dan kenyamanan.",
-    ),
-    (
-        prefs::Variant::HighEnd,
-        "Tampilan paling lengkap. Untuk PC dengan RAM 16 GB dan kartu grafis khusus.",
-    ),
-];
-#[derive(Clone, Copy, PartialEq)]
-pub enum Page {
-    Home,
-    Mods,
-    Log,
-    Settings,
-}
+
+// Palet mengikuti kazoku-website/tokens.css.
+const NIGHT: u32 = 0x15111a;
+const BOARD: u32 = 0x211a26;
+const BOARD_2: u32 = 0x2c2331;
+const RULE: u32 = 0x43364a;
+const TEXT: u32 = 0xf7ecee;
+const MUTED: u32 = 0xbfb0be;
+const LANTERN: u32 = 0xff9a3d;
+const LANTERN_HOT: u32 = 0xffb469;
+const INK: u32 = 0x241303;
+const TORII: u32 = 0xe5533f;
+const LEAF: u32 = 0x6fcf97;
+const DISPLAY: &str = if cfg!(windows) {
+    "Bahnschrift"
+} else {
+    "Roboto Condensed"
+};
+const MONO: &str = if cfg!(windows) {
+    "Consolas"
+} else {
+    "monospace"
+};
+const TITLEBAR: f32 = 34.;
+const FAST: Duration = Duration::from_millis(140);
+
+type Ui<'a> = Context<'a, Launcher>;
+
 fn row() -> Div {
     div().flex().items_center().gap_2()
 }
 fn col() -> Div {
     div().flex().flex_col().gap_2()
 }
-fn label(s: impl Into<SharedString>, size: f32, color: u32) -> Div {
+fn label(text: impl Into<SharedString>, size: f32, color: u32) -> Div {
     div()
         .text_size(px(size))
         .text_color(rgb(color))
-        .child(s.into())
+        .child(text.into())
 }
-fn strong(s: impl Into<SharedString>, size: f32) -> Div {
-    label(s, size, TEXT).font_weight(FontWeight::BOLD)
+fn strong(text: impl Into<SharedString>, size: f32) -> Div {
+    label(text, size, TEXT).font_weight(FontWeight::SEMIBOLD)
 }
-fn icon(name: &'static str, color: u32) -> impl IntoElement {
+fn title(text: impl Into<SharedString>, size: f32) -> Div {
+    label(text, size, TEXT)
+        .font_family(DISPLAY)
+        .font_weight(FontWeight::BOLD)
+        .line_height(relative(1.15))
+}
+fn icon(name: &'static str, size: f32, color: u32) -> impl IntoElement {
     svg()
         .path(name)
-        .size(px(19.))
+        .size(px(size))
         .flex_shrink_0()
         .text_color(rgb(color))
 }
-fn card() -> Div {
-    col()
-        .rounded(px(14.))
-        .border_1()
-        .border_color(rgb(LINE))
-        .bg(rgb(CARD))
-        .p_4()
+fn rule() -> Div {
+    div().h(px(1.)).w_full().flex_shrink_0().bg(rgb(RULE))
 }
-fn button(
-    id: &'static str,
-    name: &'static str,
-    a: Action,
-    cx: &mut Context<Launcher>,
-) -> impl IntoElement {
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tone {
+    Primary,
+    Plain,
+}
+fn button(id: impl Into<ElementId>, name: impl Into<SharedString>, tone: Tone) -> Stateful<Div> {
+    let (bg, over, line, text) = match tone {
+        Tone::Primary => (LANTERN, LANTERN_HOT, LANTERN, INK),
+        Tone::Plain => (BOARD_2, 0x3a2f40, RULE, TEXT),
+    };
     row()
         .id(id)
-        .px_4()
-        .h(px(37.))
-        .rounded(px(9.))
-        .bg(rgb(0x30292e))
+        .flex_shrink_0()
+        .justify_center()
+        .h(px(36.))
+        .px(px(14.))
+        .rounded(px(8.))
         .border_1()
-        .border_color(rgb(0x4c464a))
+        .border_color(rgb(line))
+        .bg(rgb(bg))
         .cursor_pointer()
-        .hover(|s| s.bg(rgb(0x493329)).border_color(rgb(ORANGE)))
-        .child(strong(name, 13.))
-        .on_click(cx.listener(move |ui, _, _, cx| ui.act(a, cx)))
+        .hover(move |s| s.bg(rgb(over)))
+        .active(|s| s.opacity(0.85))
+        .child(label(name, 13., text).font_weight(FontWeight::SEMIBOLD))
 }
-impl Launcher {
-    fn local_debug(&self) -> bool {
-        #[cfg(debug_assertions)]
-        if matches!(self.session, Some(Session::Local)) {
-            return true;
-        }
-        false
+/// Tombol yang sedang tidak bisa dipakai, dengan alasannya sebagai tulisan.
+fn unavailable(name: impl Into<SharedString>) -> Div {
+    row()
+        .flex_shrink_0()
+        .justify_center()
+        .h(px(36.))
+        .px(px(14.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(rgb(RULE))
+        .child(label(name, 13., MUTED))
+}
+fn icon_button(id: impl Into<ElementId>, name: &'static str) -> Stateful<Div> {
+    row()
+        .id(id)
+        .flex_shrink_0()
+        .size(px(36.))
+        .justify_center()
+        .rounded(px(8.))
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(BOARD_2)))
+        .active(|s| s.opacity(0.7))
+        .child(icon(name, 18., TEXT))
+}
+fn chip(text: impl Into<SharedString>, color: u32) -> Div {
+    row()
+        .flex_shrink_0()
+        .h(px(22.))
+        .px_2()
+        .rounded(px(5.))
+        .bg(rgb(BOARD_2))
+        .child(label(text, 12., color).font_weight(FontWeight::MEDIUM))
+}
+/// Sakelar nyala atau mati.
+fn switch(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .w(px(40.))
+        .h(px(22.))
+        .p(px(3.))
+        .rounded_full()
+        .cursor_pointer()
+        .bg(rgb(if on { LANTERN } else { RULE }))
+        .flex()
+        .when(on, |d| d.justify_end())
+        .child(
+            div()
+                .size(px(16.))
+                .rounded_full()
+                .bg(rgb(if on { INK } else { TEXT })),
+        )
+}
+fn card() -> Div {
+    col()
+        .p_4()
+        .rounded(px(12.))
+        .border_1()
+        .border_color(rgb(RULE))
+        .bg(rgb(BOARD))
+}
+fn empty(name: &'static str, text: impl Into<SharedString>) -> Div {
+    col()
+        .py(px(48.))
+        .items_center()
+        .gap_3()
+        .child(icon(name, 30., MUTED))
+        .child(label(text, 14., MUTED).max_w(px(420.)).text_center())
+}
+/// Penunjuk posisi gulir; ukurannya diambil dari gambar sebelumnya.
+fn scrollbar(handle: &ScrollHandle) -> Option<Div> {
+    let height = f32::from(handle.bounds().size.height);
+    let hidden = f32::from(handle.max_offset().height);
+    if hidden < 2. || height < 40. {
+        return None;
     }
-    fn profile(&self) -> String {
-        if self.selected == 0 {
-            "Profil resmi".into()
-        } else {
-            format!("Kustom {}", self.selected)
-        }
-    }
-    fn identity_label(&self) -> (String, &'static str) {
-        match &self.game {
-            Some(game) if game.access.is_some() => (game.name.clone(), "Microsoft"),
-            Some(game) => (game.name.clone(), "Offline"),
-            None => ("Pilih akun".into(), "Belum ada nama"),
-        }
-    }
-    /// Lapisan sorot yang memudar masuk dan keluar mengikuti kursor.
-    fn glow(&self, id: &'static str, radius: f32) -> AnyElement {
-        let layer = div()
+    let size = (height * height / (height + hidden)).max(28.);
+    let at = (-f32::from(handle.offset().y) / hidden).clamp(0., 1.) * (height - size);
+    Some(
+        div()
             .absolute()
-            .inset_0()
-            .rounded(px(radius))
-            .bg(rgba(0xff7a0038))
-            .border_1()
-            .border_color(rgba(0xffa726aa));
-        match self.hovered.get(id) {
-            Some(&on) => layer
-                .with_animation(
-                    (id, usize::from(on)),
-                    Animation::new(Duration::from_millis(HOVER_MS)),
-                    move |layer, t| layer.opacity(if on { t } else { 1. - t }),
-                )
-                .into_any_element(),
-            None => layer.opacity(0.).into_any_element(),
-        }
-    }
-    fn nav_button(
+            .right(px(3.))
+            .top(px(at))
+            .w(px(4.))
+            .h(px(size))
+            .rounded_full()
+            .bg(rgba(0xffffff33)),
+    )
+}
+/// Daerah yang bisa digulir beserta penunjuk posisinya.
+fn scroll(id: impl Into<ElementId>, handle: &ScrollHandle, content: impl IntoElement) -> Div {
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .child(
+            div()
+                .id(id)
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(handle)
+                .child(content),
+        )
+        .children(scrollbar(handle))
+}
+fn appear(content: Div, id: impl Into<ElementId>) -> AnyElement {
+    content
+        .with_animation(
+            id,
+            Animation::new(FAST).with_easing(ease_out_quint()),
+            |content, t| content.opacity(t),
+        )
+        .into_any_element()
+}
+
+impl Launcher {
+    /// Pilihan berjajar, seperti tab.
+    fn segments<T: Copy + PartialEq + 'static>(
         &self,
         id: &'static str,
-        name: &'static str,
-        action: Action,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let active = action == Action::Page(self.page);
-        div()
-            .id(id)
-            .relative()
-            .size(px(48.))
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(14.))
-            .bg(rgba(if active { 0x3a2620f0 } else { 0x0e0a0d99 }))
-            .cursor_pointer()
-            .child(self.glow(id, 14.))
-            .child(icon(name, if active { ORANGE } else { TEXT }))
-            .on_hover(cx.listener(move |ui, on: &bool, _, cx| {
-                ui.hovered.insert(id, *on);
-                cx.notify();
-            }))
-            .on_click(cx.listener(move |ui, _, _, cx| ui.act(action, cx)))
+        items: impl IntoIterator<Item = (T, SharedString)>,
+        active: T,
+        pick: impl Fn(&mut Self, T, &mut Window, &mut Ui) + Copy + 'static,
+        cx: &mut Ui,
+    ) -> Div {
+        let mut bar = row()
+            .gap_1()
+            .p(px(3.))
+            .flex_shrink_0()
+            .rounded(px(9.))
+            .bg(rgb(NIGHT));
+        for (index, (item, name)) in items.into_iter().enumerate() {
+            let on = item == active;
+            bar = bar.child(
+                row()
+                    .id((id, index))
+                    .h(px(30.))
+                    .px_3()
+                    .rounded(px(7.))
+                    .cursor_pointer()
+                    .when(on, |d| d.bg(rgb(BOARD_2)))
+                    .child(
+                        label(name, 13., if on { TEXT } else { MUTED })
+                            .font_weight(FontWeight::MEDIUM),
+                    )
+                    .on_click(cx.listener(move |ui, _, window, cx| pick(ui, item, window, cx))),
+            );
+        }
+        bar
     }
+
     fn titlebar(&self) -> Div {
         row()
             // Tanpa ini lapisan dasar (pemantau fokus) menganggap klik sudah
@@ -211,7 +324,7 @@ impl Launcher {
                 row()
                     .flex_1()
                     .h_full()
-                    .pl_3()
+                    .pl_4()
                     .window_control_area(WindowControlArea::Drag)
                     .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
                         // Windows menggeser jendela lewat window_control_area.
@@ -220,9 +333,9 @@ impl Launcher {
                         }
                     })
                     .child(label(
-                        concat!("ZokuLauncher  ", env!("CARGO_PKG_VERSION")),
+                        concat!("ZokuLauncher ", env!("CARGO_PKG_VERSION")),
                         12.,
-                        DIM,
+                        MUTED,
                     )),
             )
             .child(
@@ -234,811 +347,357 @@ impl Launcher {
                     .child(window_button("close", WindowControlArea::Close)),
             )
     }
-    fn brand(&self) -> Div {
-        row()
-            .absolute()
-            .top(px(16.))
-            .left(px(28.))
-            .gap_3()
+
+    fn sidebar(&self, compact: bool, cx: &mut Ui) -> Div {
+        let item = |id: &'static str, name: &'static str, picture, active: bool| {
+            row()
+                .id(id)
+                .relative()
+                .h(px(42.))
+                .gap_3()
+                .px(px(if compact { 0. } else { 14. }))
+                .when(compact, |d| d.justify_center())
+                .rounded(px(9.))
+                .cursor_pointer()
+                .when(active, |d| d.bg(rgba(0xff9a3d24)))
+                .hover(|d| d.bg(rgba(if active { 0xff9a3d30 } else { 0xffffff12 })))
+                .child(icon(picture, 19., if active { LANTERN } else { TEXT }))
+                .when(!compact, |d| {
+                    d.child(label(name, 14., TEXT).font_weight(if active {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::NORMAL
+                    }))
+                })
+        };
+        let mut nav = col().gap_1().px_3();
+        for (page, id, name, picture) in [
+            (Page::Home, "nav-home", "Beranda", "home"),
+            (Page::Library, "nav-library", "Pustaka", "cube"),
+            (Page::Files, "nav-files", "Terpasang", "folder"),
+            (Page::Log, "nav-log", "Log", "log"),
+        ] {
+            nav = nav.child(
+                item(id, name, picture, self.page == page).on_click(cx.listener(
+                    move |ui, _, _, cx| {
+                        // Menekan Pustaka lagi kembali ke hasil pencarian.
+                        ui.library.open = None;
+                        ui.go(page, cx)
+                    },
+                )),
+            );
+        }
+        let links = div()
+            .flex()
+            .when(compact, |d| d.flex_col().items_center())
+            .gap_1()
+            .px_3()
             .child(
-                artwork("logo.png")
-                    .size(px(52.))
-                    .rounded(px(12.))
+                icon_button("discord", "discord").on_click(cx.listener(|ui, _, _, cx| {
+                    match ui.discord.clone() {
+                        Some(link) => ui.open_link(&link, cx),
+                        None => {
+                            ui.message = "Tautan Discord belum tersedia dari server.".into();
+                            cx.notify()
+                        }
+                    }
+                })),
+            )
+            .child(
+                icon_button("saweria", "heart")
+                    .on_click(cx.listener(|ui, _, _, cx| ui.open_link(SAWERIA, cx))),
+            )
+            .child(
+                icon_button("settings", "gear")
+                    .on_click(cx.listener(|ui, _, w, cx| ui.open(Popup::Settings, w, cx))),
+            );
+        let (name, kind) = match &self.game {
+            Some(game) if game.microsoft => (game.name.clone(), "Akun Microsoft"),
+            Some(game) => (game.name.clone(), "Nama offline"),
+            None => ("Pilih akun".into(), "Belum ada nama"),
+        };
+        let account = row()
+            .id("account")
+            .m_3()
+            .p_2()
+            .gap_3()
+            .when(compact, |d| d.justify_center())
+            .rounded(px(10.))
+            .cursor_pointer()
+            .hover(|d| d.bg(rgba(0xffffff12)))
+            .on_click(cx.listener(|ui, _, w, cx| ui.open(Popup::Account, w, cx)))
+            .child(
+                artwork("avatar.png")
+                    .size(px(36.))
+                    .flex_shrink_0()
+                    .rounded_full()
                     .object_fit(ObjectFit::Cover),
             )
-            .child(
-                col()
-                    .gap_0()
-                    .child(strong("ZokuLauncher", 20.))
-                    .child(label("Kazoku Survival SMP", 12., AMBER)),
-            )
-    }
-    fn account_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let (name, kind) = self.identity_label();
-        row()
-            .absolute()
-            .top(px(12.))
-            .right(px(24.))
-            .id("account")
-            .occlude()
-            .gap_3()
-            .cursor_pointer()
-            .on_hover(cx.listener(|ui, on: &bool, _, cx| {
-                ui.hovered.insert("account", *on);
-                cx.notify();
-            }))
-            .on_click(cx.listener(|ui, _, window, cx| {
-                ui.focus.focus(window);
-                ui.act(Action::Account, cx)
-            }))
-            .child(
-                col()
-                    .gap_0()
-                    .items_end()
-                    .child(strong(name, 15.))
-                    .child(label(kind, 12., DIM)),
-            )
-            .child(
-                div()
-                    .relative()
-                    .size(px(56.))
-                    .child(
-                        artwork("avatar.png")
-                            .size_full()
-                            .rounded_full()
-                            .object_fit(ObjectFit::Cover),
-                    )
-                    .child(self.glow("account", 28.)),
-            )
-    }
-    fn menu(&self, cx: &mut Context<Self>) -> Div {
-        col()
-            .absolute()
-            .top(px(84.))
-            .right(px(28.))
-            .items_center()
-            .gap_3()
-            .child(self.nav_button("nav-settings", "gear", Action::Page(Page::Settings), cx))
-            .child(div().w(px(28.)).h(px(1.)).bg(rgba(0xffffff55)))
-            .child(self.nav_button("nav-mods", "cube", Action::Page(Page::Mods), cx))
-            .child(self.nav_button("nav-log", "log", Action::Page(Page::Log), cx))
-            .child(self.nav_button("nav-discord", "discord", Action::Discord, cx))
-            .child(self.nav_button("nav-saweria", "heart", Action::Saweria, cx))
-    }
-    fn panel(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (over, title) = match self.page {
-            Page::Mods => ("PUSTAKA GAME", "Mod"),
-            Page::Log => ("CATATAN GAME", "Log Minecraft"),
-            _ => ("KONFIGURASI LAUNCHER", "Pengaturan"),
-        };
-        let content = match self.page {
-            Page::Mods => self.mods(cx),
-            Page::Log => self.log_page(cx),
-            _ => self.settings(cx),
-        };
+            .when(!compact, |d| {
+                d.child(
+                    col()
+                        .gap_0()
+                        .min_w_0()
+                        .child(strong(name, 14.).truncate())
+                        .child(label(kind, 12., MUTED).truncate()),
+                )
+            });
         div()
-            .absolute()
-            .top(px(84.))
-            .bottom(px(8.))
             .flex()
             .flex_col()
-            .rounded(px(16.))
-            .border_1()
-            .border_color(rgb(LINE))
-            .bg(rgba(0x140f13f2))
+            .flex_shrink_0()
+            .w(px(if compact { 68. } else { 204. }))
+            .h_full()
+            .bg(rgba(0x15111ae6))
+            .border_r_1()
+            .border_color(rgba(0xffffff14))
             .occlude()
             .child(
                 row()
-                    .justify_between()
-                    .flex_shrink_0()
-                    .px_5()
-                    .pt_4()
-                    .pb_2()
+                    .h(px(74.))
+                    .gap_3()
+                    .when(compact, |d| d.justify_center())
+                    .px(px(if compact { 0. } else { 20. }))
                     .child(
-                        col()
-                            .gap_0()
-                            .child(label(over, 11., AMBER).font_weight(FontWeight::BOLD))
-                            .child(strong(title, 24.)),
-                    )
-                    .child(
-                        row()
-                            .id("close-panel")
-                            .relative()
-                            .size(px(36.))
-                            .justify_center()
-                            .rounded_full()
-                            .cursor_pointer()
-                            .hover(|d| d.bg(rgb(LINE)))
-                            .child(icon("close", TEXT))
-                            .on_click(
-                                cx.listener(|ui, _, _, cx| ui.act(Action::Page(Page::Home), cx)),
-                            ),
-                    ),
-            )
-            .child(
-                div()
-                    .id(("panel-scroll", self.page as usize))
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .px_5()
-                    .pb_5()
-                    .child(content),
-            )
-            .with_animation(
-                ("panel", self.page as usize),
-                Animation::new(Duration::from_millis(PAGE_MS)).with_easing(ease_out_quint()),
-                |panel, t| {
-                    let shift = 48. * (1. - t);
-                    panel
-                        .opacity(t)
-                        .left(px(24. + shift))
-                        .right(px(100. - shift))
-                },
-            )
-            .into_any_element()
-    }
-    /// Lapisan di belakang jendela yang terbuka; kliknya menutup jendela itu.
-    /// Bilah judul tidak ditutupi supaya launcher tetap bisa digeser.
-    fn shield(
-        &self,
-        id: &'static str,
-        close: Action,
-        cx: &mut Context<Self>,
-    ) -> gpui::Stateful<Div> {
-        div()
-            .id(id)
-            .absolute()
-            .top(px(TITLEBAR))
-            .bottom_0()
-            .left_0()
-            .right_0()
-            .occlude()
-            .on_click(cx.listener(move |ui, _, _, cx| ui.act(close, cx)))
-    }
-    /// Popup di tengah layar yang tertutup bila bagian luarnya diklik.
-    fn modal(
-        &self,
-        id: &'static str,
-        close: Action,
-        body: Div,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.shield(id, close, cx)
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x000000b0))
-            .child(body.occlude())
-            .with_animation(
-                id,
-                Animation::new(Duration::from_millis(PAGE_MS)).with_easing(ease_out_quint()),
-                |layer, t| layer.opacity(t),
-            )
-            .into_any_element()
-    }
-    /// Pilihan modpack sebelum unduhan pertama.
-    fn chooser(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut choices = div().flex().gap_3();
-        for (index, (variant, about)) in VARIANTS.into_iter().enumerate() {
-            let offer = self
-                .offers
-                .as_ref()
-                .map(|list| list.iter().find(|offer| offer.variant == variant));
-            let missing = matches!(offer, Some(None));
-            let detail = match offer {
-                Some(Some(offer)) => format!(
-                    "Versi {} · {} MB",
-                    offer.version,
-                    offer.size_bytes.div_ceil(1_000_000)
-                ),
-                _ => String::new(),
-            };
-            // Bila hanya satu yang terbit, itulah yang disorot.
-            let only = self.offers.as_ref().is_some_and(|list| list.len() == 1);
-            let suggested = !missing && (only || self.recommended == variant);
-            choices = choices.child(
-                col()
-                    .id(("pick", index))
-                    .flex_1()
-                    .min_w_0()
-                    .p_4()
-                    .rounded(px(12.))
-                    .border_1()
-                    .border_color(rgb(if suggested { ORANGE } else { LINE }))
-                    .when(suggested, |d| d.bg(rgb(0x2c201e)))
-                    .child(
-                        row()
-                            .justify_between()
-                            .child(strong(variant.title(), 18.))
-                            .when(suggested && !only, |d| {
-                                d.child(label("Disarankan", 12., AMBER))
-                            }),
-                    )
-                    .child(label(about, 13., DIM).flex_1())
-                    .child(label(detail, 12., DIM).h(px(18.)))
-                    .child(
-                        row()
-                            .h(px(37.))
-                            .justify_center()
+                        artwork("logo.png")
+                            .size(px(38.))
                             .rounded(px(9.))
-                            .bg(rgb(if suggested { 0xb85800 } else { 0x30292e }))
-                            .child(strong(
-                                if missing {
-                                    "Belum tersedia".into()
-                                } else {
-                                    format!("Unduh {}", variant.title())
-                                },
-                                14.,
-                            )),
+                            .object_fit(ObjectFit::Cover),
                     )
-                    .when(missing, |d| d.opacity(0.45))
-                    .when(!missing, |d| {
-                        d.cursor_pointer()
-                            .hover(|d| d.bg(rgb(0x352931)).border_color(rgb(AMBER)))
-                            .on_click(
-                                cx.listener(move |ui, _, _, cx| ui.act(Action::Pick(variant), cx)),
-                            )
-                    }),
-            );
-        }
-        let memory = self
-            .memory_gb
-            .map(|gb| format!("RAM komputer ini {gb} GB. "))
-            .unwrap_or_default();
-        let body = card()
-            .w(px(760.))
-            .p_5()
-            .gap_4()
-            .child(
-                col()
-                    .gap_1()
-                    .child(strong("Pilih versi modpack", 22.))
-                    .child(label(
-                        format!("{memory}Semuanya masuk ke server yang sama."),
-                        13.,
-                        DIM,
-                    )),
+                    .when(!compact, |d| d.child(title("Zoku", 24.))),
             )
-            .child(choices)
-            .child(
-                row()
-                    .justify_between()
-                    .child(label("Bisa diganti nanti di Pengaturan.", 12., DIM))
-                    .child(button("chooser-close", "Batal", Action::CloseChooser, cx)),
-            );
-        self.modal("chooser", Action::CloseChooser, body, cx)
+            .child(nav)
+            .child(div().flex_1())
+            .child(links)
+            .child(account)
     }
-    fn account_box(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (name, kind) = self.identity_label();
-        let mut content = col().gap_3().child(
-            col()
-                .gap_0()
-                .child(strong(name, 17.))
-                .child(label(kind, 12., DIM)),
-        );
-        if self.session.is_none() {
-            #[cfg(debug_assertions)]
-            {
-                content = content.child(button("local", "Coba tanpa akun", Action::Local, cx));
-            }
-            content = content.child(button(
-                "login",
-                "Masuk dengan ZokuAccount",
-                Action::Login,
-                cx,
-            ));
-        } else {
-            content = content
-                .child(
-                    row()
-                        .id("input")
-                        .cursor_pointer()
-                        .h(px(38.))
-                        .px_3()
-                        .rounded(px(8.))
-                        .border_1()
-                        .border_color(rgb(ORANGE))
-                        .bg(rgb(BG))
-                        .child(label(
-                            if self.draft.is_empty() {
-                                "Nama offline  ▏".into()
-                            } else {
-                                format!("{}▏", self.draft)
-                            },
-                            14.,
-                            TEXT,
-                        ))
-                        .on_click(cx.listener(|s, _, w, _| s.focus.focus(w))),
-                )
-                .child(button("offline", "Gunakan nama", Action::Offline, cx))
-                .child(button("ms", "Masuk Microsoft", Action::Microsoft, cx));
-        }
-        if !self.message.is_empty() {
-            content = content.child(label(self.message.clone(), 12., 0xffb889));
-        }
-        content
-            .absolute()
-            .right(px(100.))
-            .w(px(300.))
-            .p_4()
-            .rounded(px(14.))
-            .border_1()
-            .border_color(rgb(LINE))
-            .bg(rgba(0x1a1418fa))
-            .occlude()
-            .with_animation(
-                "account-box",
-                Animation::new(Duration::from_millis(PAGE_MS)).with_easing(ease_out_quint()),
-                |content, t| content.opacity(t).top(px(TITLEBAR + 64. + 12. * t)),
-            )
-            .into_any_element()
-    }
-    fn choices(&self, cx: &mut Context<Self>) -> Div {
-        let mut cards = div().flex().gap_3();
-        for (id, title, desc, a, active) in [
-            (
-                "cube",
-                "Profil resmi".to_owned(),
-                "Mod inti Kazoku",
-                Action::Official,
-                self.selected == 0,
-            ),
-            (
-                "switch",
-                if self.selected == 0 {
-                    "Ganti profil".into()
-                } else {
-                    self.profile()
-                },
-                "Pilih profil berikutnya",
-                Action::Next,
-                self.selected != 0,
-            ),
-            (
-                "plus",
-                "Buat kustom".into(),
-                "Tambahkan mod sendiri",
-                Action::Add,
-                false,
-            ),
-        ] {
-            cards = cards.child(
-                card()
-                    .flex_1()
-                    .min_w_0()
-                    .id((
-                        "choice",
-                        match a {
-                            Action::Official => 0usize,
-                            Action::Next => 1,
-                            _ => 2,
-                        },
-                    ))
-                    .cursor_pointer()
-                    .when(active, |d| d.border_color(rgb(ORANGE)).bg(rgb(0x2c201e)))
-                    .hover(|d| d.bg(rgb(0x352931)).border_color(rgb(AMBER)))
-                    .child(
-                        row()
-                            .justify_between()
-                            .child(icon(id, AMBER))
-                            .when(active, |d| d.child(icon("check", ORANGE))),
-                    )
-                    .child(
-                        col()
-                            .gap_1()
-                            .child(strong(title, 16.))
-                            .child(label(desc, 13., DIM)),
-                    )
-                    .on_click(cx.listener(move |s, _, _, cx| s.act(a, cx))),
-            );
-        }
-        cards
-    }
-    fn ram_slider(&self, cx: &mut Context<Self>) -> Div {
-        const MIN: u8 = 2;
-        let steps = f32::from(self.ram_max - MIN + 1);
-        // Tiap GB punya satu sel; tombol geser berada di tengah selnya.
-        let center = |gb: u8| (f32::from(gb - MIN) + 0.5) / steps;
-        let bar = |from: f32, to: f32, color: u32| {
-            div()
-                .absolute()
-                .top(px(12.))
-                .h(px(4.))
-                .left(relative(from))
-                .w(relative(to - from))
-                .rounded_full()
-                .bg(rgb(color))
+
+    /// Pemilih profil di kiri bilah bawah.
+    fn profile_picker(&self, cx: &mut Ui) -> Div {
+        let open = self.menu == Some(Menu::Profile);
+        let version = self
+            .installed_label(self.variant)
+            .and_then(|label| label.split(' ').next().map(str::to_owned));
+        let detail = match version {
+            Some(version) => format!("{version} · {} GB RAM", self.ram()),
+            None => "Belum terpasang".into(),
         };
-        let mut cells = div().absolute().inset_0().flex();
-        for gb in MIN..=self.ram_max {
-            cells = cells.child(
-                div()
-                    .id(("ram-step", usize::from(gb)))
-                    .flex_1()
-                    .h_full()
-                    .cursor_pointer()
-                    .on_mouse_down(
-                        gpui::MouseButton::Left,
-                        cx.listener(move |s, _, _, cx| s.act(Action::Ram(gb), cx)),
-                    )
-                    .on_mouse_move(cx.listener(move |s, e: &gpui::MouseMoveEvent, _, cx| {
-                        if e.pressed_button == Some(gpui::MouseButton::Left) {
-                            s.act(Action::Ram(gb), cx)
-                        }
-                    })),
-            );
-        }
-        col()
-            .gap_1()
-            .child(
-                div()
-                    .relative()
-                    .h(px(28.))
-                    .w_full()
-                    .child(bar(center(MIN), center(self.ram_max), LINE))
-                    .child(bar(center(MIN), center(self.ram), ORANGE))
-                    .child(
-                        div()
-                            .absolute()
-                            .top(px(5.))
-                            .left(relative(center(self.ram)))
-                            .ml(px(-9.))
-                            .size(px(18.))
-                            .rounded_full()
-                            .bg(rgb(ORANGE))
-                            .border_2()
-                            .border_color(rgb(TEXT)),
-                    )
-                    .child(cells),
-            )
-            .child(
-                row()
-                    .justify_between()
-                    .child(label(format!("{MIN} GB"), 12., DIM))
-                    .child(label(format!("{} GB", self.ram_max), 12., DIM)),
-            )
-    }
-    fn memory_card(&self, cx: &mut Context<Self>) -> Div {
-        let total = self
-            .memory_gb
-            .map(|gb| format!("RAM yang bisa dipakai komputer: {gb} GB"))
-            .unwrap_or_else(|| "RAM komputer tidak terbaca".into());
-        card()
-            .gap_3()
-            .child(
-                row()
-                    .justify_between()
-                    .child(strong("Memori game", 17.))
-                    .child(strong(format!("{} GB", self.ram), 17.).text_color(rgb(AMBER))),
-            )
-            .child(self.ram_slider(cx))
-            .child(label(total, 13., DIM))
-            .child(
-                row()
-                    .flex_wrap()
-                    .child(label(
-                        "Java 21 x64 dipasang otomatis bila belum ada",
-                        13.,
-                        TEXT,
-                    ))
-                    .when(self.session.is_some(), |d| {
-                        d.child(button("java", "Cek Java", Action::Java, cx))
-                    }),
-            )
-    }
-    fn variant_card(&self, cx: &mut Context<Self>) -> Div {
-        let mut choices = div().flex().gap_3();
-        for (index, (variant, about)) in VARIANTS.into_iter().enumerate() {
-            let active = self.variant == variant;
-            choices = choices.child(
-                col()
-                    .id(("variant", index))
-                    .flex_1()
-                    .min_w_0()
-                    .gap_1()
-                    .p_3()
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(rgb(if active { ORANGE } else { LINE }))
-                    .when(active, |d| d.bg(rgb(0x2c201e)))
-                    .cursor_pointer()
-                    .hover(|d| d.border_color(rgb(AMBER)))
-                    .child(
-                        row()
-                            .justify_between()
-                            .child(strong(variant.title(), 14.))
-                            .when(self.recommended == variant, |d| {
-                                d.child(label("Disarankan", 12., AMBER))
-                            }),
-                    )
-                    .child(label(about, 12., DIM))
-                    .on_click(cx.listener(move |s, _, _, cx| s.act(Action::Variant(variant), cx))),
-            );
-        }
-        card()
-            .gap_3()
-            .child(strong("Versi modpack", 17.))
-            .child(choices)
-            .child(label(
-                "Semuanya masuk ke server yang sama. Ganti versi lalu tekan UNDUH.",
-                12.,
-                DIM,
-            ))
-    }
-    fn java_args_card(&self, cx: &mut Context<Self>) -> Div {
-        let text = if self.java_args.is_empty() && !self.typing_args {
-            label("Contoh: -XX:+UseZGC -XX:+AlwaysPreTouch", 13., DIM)
-        } else {
-            let cursor = if self.typing_args { "▏" } else { "" };
-            label(format!("{}{cursor}", self.java_args), 13., TEXT)
-        };
-        let mut card = card()
-            .gap_3()
-            .child(strong("Argumen Java", 17.))
-            .child(label("Ditambahkan setelah argumen bawaan.", 13., DIM))
-            .child(
-                div()
-                    .id("java-args")
-                    .cursor_pointer()
-                    .w_full()
-                    .min_h(px(38.))
-                    .px_3()
-                    .py_2()
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(rgb(if self.typing_args { ORANGE } else { LINE }))
-                    .bg(rgb(BG))
-                    .overflow_hidden()
-                    .child(text)
-                    .on_click(cx.listener(|s, _, window, cx| {
-                        s.typing_args = true;
-                        s.typing_query = false;
-                        s.editing = false;
-                        s.focus.focus(window);
-                        cx.notify();
-                    })),
-            );
-        if let Err(error) = prefs::parse_java_args(&self.java_args) {
-            card = card.child(label(error.to_string(), 13., AMBER));
-        }
-        card.child(
+        let mut picker = row().relative().flex_shrink_0().child(
             row()
-                .child(button("paste-args", "Tempel", Action::PasteArgs, cx))
-                .child(button("clear-args", "Kosongkan", Action::ClearArgs, cx)),
+                .id("profile")
+                .h(px(54.))
+                .w(px(216.))
+                .px_3()
+                .gap_3()
+                .rounded(px(10.))
+                .border_1()
+                .border_color(rgb(if open { LANTERN } else { RULE }))
+                .bg(rgb(BOARD))
+                .cursor_pointer()
+                .hover(|d| d.bg(rgb(BOARD_2)))
+                .child(icon("cube", 20., LANTERN))
+                .child(
+                    col()
+                        .gap_0()
+                        .flex_1()
+                        .min_w_0()
+                        .child(strong(self.variant.title(), 14.))
+                        .child(label(detail, 12., MUTED).truncate()),
+                )
+                .child(icon("down", 14., MUTED))
+                .on_click(cx.listener(|ui, _, _, cx| {
+                    ui.menu = (ui.menu != Some(Menu::Profile)).then_some(Menu::Profile);
+                    cx.notify()
+                })),
+        );
+        if open {
+            let mut menu = col().gap_1().p_2();
+            for (index, variant) in Variant::ALL.into_iter().enumerate() {
+                let active = variant == self.variant;
+                let state = match (self.installed_label(variant), self.offer(variant)) {
+                    (Some(label), _) => label.split(' ').next().unwrap_or("").to_owned(),
+                    (None, Some(None)) => "Belum terbit".into(),
+                    (None, Some(Some(offer))) => {
+                        format!("Unduh {} MB", offer.size_bytes.div_ceil(1_000_000))
+                    }
+                    (None, None) => "Belum terpasang".into(),
+                };
+                menu = menu.child(
+                    row()
+                        .id(("menu-profile", index))
+                        .h(px(44.))
+                        .px_3()
+                        .gap_3()
+                        .rounded(px(8.))
+                        .cursor_pointer()
+                        .hover(|d| d.bg(rgb(BOARD_2)))
+                        .child(
+                            div()
+                                .w(px(16.))
+                                .when(active, |d| d.child(icon("check", 16., LANTERN))),
+                        )
+                        .child(strong(variant.title(), 14.).flex_1())
+                        .child(label(state, 12., MUTED))
+                        .on_click(cx.listener(move |ui, _, _, cx| ui.choose(variant, cx))),
+                );
+            }
+            picker = picker.child(
+                deferred(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .bottom(px(62.))
+                        .w(px(280.))
+                        .rounded(px(12.))
+                        .border_1()
+                        .border_color(rgb(RULE))
+                        .bg(rgb(BOARD))
+                        .shadow_lg()
+                        .occlude()
+                        .on_mouse_down_out(cx.listener(|ui, _, _, cx| {
+                            ui.menu = None;
+                            cx.notify()
+                        }))
+                        .child(menu),
+                )
+                .with_priority(1),
+            );
+        }
+        picker.child(
+            icon_button("profile-settings", "gear")
+                .size(px(54.))
+                .rounded(px(10.))
+                .border_1()
+                .border_color(rgb(RULE))
+                .bg(rgb(BOARD))
+                .on_click(
+                    cx.listener(|ui, _, w, cx| ui.open(Popup::Profile(ProfileTab::Memory), w, cx)),
+                ),
         )
     }
-    fn lookup(&self, state: &Lookup) -> Div {
-        match state {
-            Lookup::Idle => col(),
-            Lookup::Busy => col().child(label("Memeriksa…", 13., DIM)),
-            Lookup::Failed(error) => col().child(label(error.clone(), 13., AMBER)),
-            Lookup::Done(found) => col()
-                .child(label(found.summary.clone(), 14., TEXT))
-                .child(label(found.notes.clone(), 12., DIM)),
-        }
+
+    fn offer(&self, variant: Variant) -> Option<Option<&crate::pack::Offer>> {
+        let offers = self.offers.as_ref()?;
+        Some(offers.iter().find(|offer| offer.variant == variant))
     }
-    fn updates_card(&self, cx: &mut Context<Self>) -> Div {
-        let installed = self
-            .installed
-            .clone()
-            .unwrap_or_else(|| "belum terpasang".into());
-        let newer_launcher = matches!(&self.launcher_check, Lookup::Done(found) if found.newer);
-        let newer_pack = matches!(&self.modpack_check, Lookup::Done(found) if found.newer);
-        card()
-            .gap_3()
-            .child(strong("Pembaruan", 17.))
-            .child(
-                row()
-                    .justify_between()
-                    .flex_wrap()
-                    .child(label(
-                        concat!("ZokuLauncher ", env!("CARGO_PKG_VERSION")),
-                        14.,
-                        TEXT,
-                    ))
-                    .child(button(
-                        "check-launcher",
-                        "Cek pembaruan launcher",
-                        Action::CheckLauncher,
-                        cx,
-                    )),
-            )
-            .child(self.lookup(&self.launcher_check))
-            .when(newer_launcher, |d| {
-                d.child(row().child(button("upgrade", "Unduh installer", Action::Upgrade, cx)))
+
+    fn dock(&self, cx: &mut Ui) -> Div {
+        let (name, action) =
+            view::primary(self.busy, self.playing, self.ready, self.game.is_some());
+        let done = self
+            .busy
+            .filter(|_| !self.playing)
+            .and(view::progress(&self.message));
+        let quiet = matches!(action, Some(Action::Pause | Action::Stop));
+        let main = div()
+            .id("play")
+            .relative()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .w(px(196.))
+            .h(px(54.))
+            .rounded(px(10.))
+            .overflow_hidden()
+            .bg(rgb(if quiet { BOARD_2 } else { LANTERN }))
+            .when(quiet, |d| d.border_1().border_color(rgb(RULE)))
+            .cursor_pointer()
+            .hover(move |d| d.bg(rgb(if quiet { 0x3a2f40 } else { LANTERN_HOT })))
+            .active(|d| d.opacity(0.88))
+            // Tombolnya sendiri terisi selama mengunduh.
+            .when_some(done, |d, done| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .h_full()
+                        .w(relative(done))
+                        .bg(rgba(0xff9a3d66)),
+                )
             })
-            .child(div().h(px(1.)).w_full().bg(rgb(LINE)))
-            .child(
-                row()
-                    .justify_between()
-                    .flex_wrap()
-                    .child(label(format!("Modpack {installed}"), 14., TEXT))
-                    .child(button(
-                        "check-modpack",
-                        "Cek pembaruan modpack",
-                        Action::CheckModpack,
-                        cx,
-                    )),
-            )
-            .child(self.lookup(&self.modpack_check))
-            .when(newer_pack, |d| {
-                d.child(label(
-                    "Dipasang otomatis saat Anda menekan UNDUH atau MAIN.",
-                    12.,
-                    DIM,
-                ))
-            })
-    }
-    fn settings(&self, cx: &mut Context<Self>) -> Div {
-        let signed = self.session.is_some();
-        let mut body = col()
-            .gap_3()
-            .child(self.variant_card(cx))
-            .child(self.memory_card(cx))
-            .child(self.java_args_card(cx));
-        if signed {
-            body = body.child(
-                card()
-                    .gap_3()
-                    .child(strong("Direktori game", 17.))
-                    .child(label(self.profile(), 13., DIM))
-                    .child(
-                        row()
-                            .flex_wrap()
-                            .child(button(
-                                "game-dir",
-                                "Buka folder game",
-                                Action::GameFolder,
-                                cx,
-                            ))
-                            .child(button(
-                                "verify",
-                                "Verifikasi ulang file",
-                                Action::Install,
-                                cx,
-                            )),
-                    ),
-            );
-        }
-        body = body.child(self.updates_card(cx));
-        if let Some(Session::Account(c)) = &self.session {
-            body = body.child(
-                row()
-                    .justify_between()
-                    .child(label(format!("ID Support  {}", c.id), 13., DIM))
-                    .child(button("logout", "Keluar", Action::Logout, cx)),
-            );
-        } else if signed && self.game.is_some() {
-            body = body.child(row().justify_end().child(button(
-                "logout",
-                "Hapus identitas",
-                Action::Logout,
-                cx,
-            )));
-        }
-        body
-    }
-    fn dock(&self, cx: &mut Context<Self>) -> Div {
-        let (title, action) = view::primary(
-            self.busy,
-            self.playing,
-            self.session.is_some(),
-            self.instance_ready || self.local_debug(),
-            self.game.is_some(),
-        );
-        let fraction = self.busy.and(view::progress(&self.message));
-        let online = self.status == "Online";
-        let mut info = col().gap_1().flex_1().min_w_0();
-        if !self.editing && !self.message.is_empty() {
-            // Satu baris saja bila tombol di bawahnya ikut tampil.
-            let height = if self.offer_disable { 18. } else { 36. };
-            info = info.child(div().max_h(px(height)).overflow_hidden().child(label(
-                self.message.clone(),
-                12.,
-                0xffb889,
-            )));
+            .child(title(name, 24.).text_color(rgb(if quiet { TEXT } else { INK })))
+            .when_some(action, |d, action| {
+                d.on_click(cx.listener(move |ui, _, w, cx| ui.act(action, w, cx)))
+            });
+        let mut info = col().gap_1().flex_1().min_w_0().px_2();
+        if !self.message.is_empty() {
+            info = info.child(label(self.message.clone(), 13., TEXT).line_clamp(2));
         }
         if self.offer_disable {
             info = info.child(
                 row().child(
-                    row()
-                        .id("disable-mods")
-                        .occlude()
-                        .h(px(26.))
-                        .px_3()
-                        .rounded(px(8.))
-                        .border_1()
-                        .border_color(rgb(ORANGE))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(rgb(0x493329)))
-                        .child(strong("Matikan semua mod tambahan", 12.))
-                        .on_click(cx.listener(|ui, _, _, cx| ui.act(Action::DisableMods, cx))),
+                    button("disable-mods", "Matikan mod tambahan", Tone::Plain)
+                        .h(px(28.))
+                        .on_click(cx.listener(|ui, _, _, cx| ui.disable_extras(cx))),
                 ),
             );
         }
-        // Selebar isinya saja, supaya sisa bilah bawah tetap menutup panel.
-        info = info.child(
-            row().child(
-                row()
-                    .id("server-status")
-                    .occlude()
-                    .max_w_full()
-                    .cursor_pointer()
-                    .child(label("SERVER", 12., DIM).font_weight(FontWeight::BOLD))
-                    .child(div().size(px(8.)).rounded_full().bg(rgb(if online {
-                        0x22c55e
-                    } else {
-                        AMBER
-                    })))
-                    .child(strong(self.status.clone(), 13.))
-                    .when_some(self.players, |d, (online, max)| {
-                        d.child(strong(format!("{online}/{max}"), 13.))
-                            .child(label("pemain", 12., DIM))
-                    })
-                    .when_some(self.maintenance.clone(), |d, msg| {
-                        d.child(label(msg, 12., AMBER).min_w_0().truncate())
-                    })
-                    .on_click(cx.listener(|s, _, _, cx| s.act(Action::Status, cx))),
-            ),
-        );
-        col()
+        row()
             .flex_shrink_0()
-            .gap_0()
-            .child(div().h(px(3.)).w_full().when_some(fraction, |track, done| {
-                track
-                    .bg(rgba(0xffffff22))
-                    .child(div().h_full().w(relative(done)).bg(rgb(ORANGE)))
-            }))
-            .child(
-                row()
-                    .h(px(84.))
-                    .px(px(28.))
-                    .gap_4()
-                    .child(info)
-                    .child(
-                        row()
-                            .id("play")
-                            .occlude()
-                            .relative()
-                            .h(px(52.))
-                            .px_5()
-                            .flex_shrink_0()
-                            .justify_center()
-                            .rounded(px(12.))
-                            .child(self.glow("play", 12.))
-                            .child(
-                                label(title, 30., if action.is_some() { TEXT } else { DIM })
-                                    .font_weight(FontWeight::EXTRA_BOLD),
-                            )
-                            .on_hover(cx.listener(|ui, on: &bool, _, cx| {
-                                ui.hovered.insert("play", *on);
-                                cx.notify();
-                            }))
-                            .when_some(action, |d, a| {
-                                d.cursor_pointer()
-                                    .on_click(cx.listener(move |s, _, _, cx| s.act(a, cx)))
-                            }),
-                    )
-                    .child(div().w(px(1.)).h(px(34.)).bg(rgba(0xffffff55)))
-                    .child(
-                        col()
-                            .gap_0()
-                            .flex_shrink_0()
-                            .child(strong(format!("Kazoku {}", self.variant.title()), 14.))
-                            .child(label(
-                                format!(
-                                    "{}  •  NeoForge {}",
-                                    setup::VERSION,
-                                    setup::LOADER.trim_start_matches("neoforge-")
-                                ),
-                                12.,
-                                DIM,
-                            )),
-                    ),
-            )
+            .h(px(86.))
+            .px_5()
+            .gap_4()
+            .bg(rgba(0x15111aeb))
+            .border_t_1()
+            .border_color(rgba(0xffffff14))
+            .occlude()
+            .child(self.profile_picker(cx))
+            .child(info)
+            .child(main)
+    }
+
+    fn disable_extras(&mut self, cx: &mut Ui) {
+        self.offer_disable = false;
+        self.popups.retain(|p| !matches!(p, Popup::Crash(_)));
+        self.change_files(crate::extras::disable_all, cx);
+    }
+
+    /// Kepala halaman selain Beranda.
+    fn heading(&self, name: &'static str) -> Div {
+        row()
+            .flex_shrink_0()
+            .justify_between()
+            .h(px(64.))
+            .child(title(name, 28.))
+    }
+    fn body(&self, cx: &mut Ui) -> AnyElement {
+        let content = match self.page {
+            Page::Home => return self.home(cx),
+            Page::Library => self.library_page(cx),
+            Page::Files => self.files_page(cx),
+            Page::Log => self.log_page(cx),
+        };
+        let page = div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .px_6()
+            .bg(rgba(0x15111af2))
+            .occlude()
+            .child(content);
+        appear(page, ("page", self.page as usize))
+    }
+
+    /// Penjelasan tunggal untuk keadaan memuat dan gagal.
+    fn waiting<T>(
+        &self,
+        state: &Load<T>,
+        retry: impl Fn(&mut Self, &ClickEvent, &mut Window, &mut Ui) + 'static,
+        cx: &mut Ui,
+    ) -> Option<Div> {
+        match state {
+            Load::Failed(error) => Some(
+                empty("warning", error.clone())
+                    .child(button("retry", "Coba lagi", Tone::Plain).on_click(cx.listener(retry))),
+            ),
+            Load::Idle | Load::Busy => Some(empty("refresh", "Memuat…")),
+            Load::Done(_) => None,
+        }
     }
 }
+
 fn window_button(name: &'static str, area: WindowControlArea) -> impl IntoElement {
     let close = area == WindowControlArea::Close;
     div()
@@ -1050,8 +709,14 @@ fn window_button(name: &'static str, area: WindowControlArea) -> impl IntoElemen
         .justify_center()
         .occlude()
         .window_control_area(area)
-        .hover(move |d| d.bg(rgb(if close { 0xc42b1c } else { LINE })))
-        .child(icon(name, TEXT))
+        .hover(move |d| {
+            d.bg(if close {
+                Hsla::from(rgb(0xc42b1c))
+            } else {
+                Hsla::from(rgba(0xffffff1f))
+            })
+        })
+        .child(icon(name, 15., TEXT))
         // Windows menangani tombol ini sendiri; platform lain lewat klik.
         .when(cfg!(not(windows)), |d| {
             d.on_click(move |_, window, _| match area {
@@ -1061,39 +726,10 @@ fn window_button(name: &'static str, area: WindowControlArea) -> impl IntoElemen
             })
         })
 }
-fn append_query(query: &mut String, text: &str) {
-    for c in text.chars().filter(|c| !c.is_control()) {
-        if query.chars().count() < 60 {
-            query.push(c);
-        }
-    }
-}
-fn append_offline_name(draft: &mut String, text: &str) -> bool {
-    if text.is_empty()
-        || draft.len() + text.len() > 16
-        || !text.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
-    {
-        return false;
-    }
-    draft.push_str(text);
-    true
-}
-
-#[test]
-fn offline_name_paste_respects_input_limits() {
-    let mut draft = String::from("Zoku");
-    assert!(append_offline_name(&mut draft, "QA_123456789"));
-    assert_eq!(draft, "ZokuQA_123456789");
-    assert!(!append_offline_name(&mut draft, "x"));
-
-    draft.clear();
-    assert!(!append_offline_name(&mut draft, "invalid name"));
-    assert!(!append_offline_name(&mut draft, "Zokū"));
-    assert!(draft.is_empty());
-}
 
 impl Render for Launcher {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let compact = window.viewport_size().width < px(1000.);
         let shade = |angle, from, to| {
             div().absolute().bg(linear_gradient(
                 angle,
@@ -1101,144 +737,50 @@ impl Render for Launcher {
                 linear_color_stop(rgba(to), 1.),
             ))
         };
-        let mut stage = div()
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .child(self.brand())
-            .child(self.account_row(cx))
-            .child(self.menu(cx));
-        if self.page != Page::Home {
-            stage = stage.child(self.panel(cx));
-        }
-        // Tombol di atas lapisan ini tetap bekerja selagi panel terbuka.
-        let behind_panel = (self.page != Page::Home)
-            .then(|| self.shield("panel-shield", Action::Page(Page::Home), cx));
-        let mut popups = Vec::new();
-        if self.editing {
-            popups.push(
-                self.shield("account-shield", Action::CloseAccount, cx)
-                    .into_any_element(),
-            );
-            popups.push(self.account_box(cx));
-        }
-        if self.choosing {
-            popups.push(self.chooser(cx));
-        }
-        if let Some(found) = &self.crash {
-            popups.push(self.crash_popup(found, cx));
-        }
         div()
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
-                let key = e.keystroke.key.as_str();
-                let modifiers = e.keystroke.modifiers;
-                if this.crash.is_some() && key == "escape" {
-                    this.act(Action::CloseCrash, cx)
-                } else if this.choosing && key == "escape" {
-                    this.act(Action::CloseChooser, cx)
-                } else if this.editing {
-                    match key {
-                        "v" if modifiers.secondary() && !modifiers.alt && !modifiers.shift => {
-                            if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text())
-                            {
-                                if append_offline_name(&mut this.draft, text.trim()) {
-                                    this.message.clear();
-                                } else {
-                                    this.message = "Nama offline memakai huruf, angka, atau garis bawah, maksimal 16 karakter.".into();
-                                }
-                            }
-                        }
-                        _ if modifiers.control || modifiers.alt || modifiers.platform => {}
-                        "enter" => this.act(Action::Offline, cx),
-                        "escape" => this.editing = false,
-                        "backspace" => {
-                            this.draft.pop();
-                        }
-                        _ => {
-                            let s = e.keystroke.key_char.as_deref().unwrap_or(key);
-                            if s.len() == 1 && append_offline_name(&mut this.draft, s) {
-                                this.message.clear();
-                            }
-                        }
+            .on_key_down(cx.listener(|ui, e: &gpui::KeyDownEvent, _, cx| {
+                if e.keystroke.key == "escape" {
+                    if ui.menu.take().is_some() {
+                        cx.notify();
+                    } else if !ui.popups.is_empty() {
+                        ui.close_popup(cx);
+                    } else if ui.page == Page::Library && ui.library.open.take().is_some() {
+                        cx.notify();
                     }
-                    cx.notify();
-                } else if this.typing_args {
-                    let mut text = this.java_args.clone();
-                    match key {
-                        "v" if modifiers.secondary() && !modifiers.alt => {
-                            return this.act(Action::PasteArgs, cx);
-                        }
-                        "c" if modifiers.secondary() && !modifiers.alt => {
-                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
-                            return;
-                        }
-                        // Ctrl+Backspace menghapus satu argumen.
-                        "backspace" if modifiers.secondary() => {
-                            let kept = text.trim_end().rfind(' ').map_or(0, |at| at + 1);
-                            text.truncate(kept);
-                        }
-                        _ if modifiers.control || modifiers.platform => return,
-                        "enter" | "escape" => {
-                            this.typing_args = false;
-                            cx.notify();
-                            return;
-                        }
-                        "backspace" => {
-                            text.pop();
-                        }
-                        // Windows tidak mengisi key_char untuk spasi.
-                        "space" => text.push(' '),
-                        _ => match &e.keystroke.key_char {
-                            Some(typed) => text.push_str(typed),
-                            None => return,
-                        },
-                    }
-                    this.set_java_args(&text, cx);
-                } else if this.typing_query {
-                    match key {
-                        "v" if modifiers.secondary() && !modifiers.alt => {
-                            if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text())
-                            {
-                                append_query(&mut this.query, &text);
-                            }
-                        }
-                        _ if modifiers.control || modifiers.platform => return,
-                        "enter" => return this.act(Action::Search, cx),
-                        "escape" => this.typing_query = false,
-                        "backspace" => {
-                            this.query.pop();
-                        }
-                        "space" => append_query(&mut this.query, " "),
-                        _ => match &e.keystroke.key_char {
-                            Some(typed) => append_query(&mut this.query, typed),
-                            None => return,
-                        },
-                    }
-                    cx.notify();
-                } else if key == "escape" && this.page != Page::Home {
-                    this.act(Action::Page(Page::Home), cx)
-                } else if key == "enter" && this.session.is_none() {
-                    this.act(Action::Login, cx)
                 }
             }))
             .size_full()
             .relative()
-            .bg(rgb(BG))
+            .bg(rgb(NIGHT))
             .text_color(rgb(TEXT))
             .text_size(px(14.))
-            .child(
-                artwork("background.webp")
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .object_fit(ObjectFit::Cover),
-            )
-            .child(div().absolute().top_0().left_0().size_full().bg(rgba(0x0b080d66)))
-            .child(shade(180., 0x0b080dcc, 0x0b080d00).top_0().left_0().w_full().h(px(140.)))
-            .child(shade(0., 0x0b080df5, 0x0b080d00).bottom_0().left_0().w_full().h(px(220.)))
-            .children(behind_panel)
+            .line_height(relative(1.45))
+            // Foto hanya digambar di Beranda; halaman lain menutupinya.
+            .when(self.page == Page::Home, |d| {
+                d.child(
+                    artwork("background.webp")
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .object_fit(ObjectFit::Cover),
+                )
+                .child(
+                    shade(90., 0x15111acc, 0x15111a00)
+                        .top_0()
+                        .left_0()
+                        .h_full()
+                        .w(relative(0.7)),
+                )
+                .child(
+                    shade(0., 0x15111ae6, 0x15111a00)
+                        .bottom_0()
+                        .left_0()
+                        .w_full()
+                        .h(px(320.)),
+                )
+            })
             .child(
                 div()
                     .absolute()
@@ -1246,11 +788,32 @@ impl Render for Launcher {
                     .left_0()
                     .size_full()
                     .flex()
-                    .flex_col()
-                    .child(self.titlebar())
-                    .child(stage)
-                    .child(self.dock(cx)),
+                    .child(self.sidebar(compact, cx))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .child(
+                                self.titlebar()
+                                    .when(self.page != Page::Home, |d| d.bg(rgba(0x15111af2))),
+                            )
+                            .child(div().flex_1().min_h_0().child(self.body(cx)))
+                            .child(self.dock(cx)),
+                    ),
             )
-            .children(popups)
+            .children(self.popup_layer(window, cx))
+            // Bilah judul tetap di atas popup supaya launcher bisa digeser dan ditutup.
+            .when(!self.popups.is_empty(), |d| {
+                d.child(
+                    self.titlebar()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .left(px(if compact { 68. } else { 204. })),
+                )
+            })
     }
 }

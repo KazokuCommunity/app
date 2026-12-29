@@ -4,6 +4,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
     io::{Read, Write},
+    path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
 };
 
@@ -62,47 +63,104 @@ pub fn check() -> Result<Option<String>> {
     Ok(latest()?.map(|(_, version, _)| version.to_string()))
 }
 
-pub fn download(stop: &AtomicBool) -> Result<String> {
+/// Mengunduh installer terbaru ke `folder` dan memeriksanya; `None` bila sudah terbaru.
+pub fn download(
+    folder: &Path,
+    stop: &AtomicBool,
+    progress: impl Fn(String),
+) -> Result<Option<PathBuf>> {
     let Some((item, version, id)) = latest()? else {
-        return Ok("Versi launcher sudah sesuai.".into());
+        return Ok(None);
     };
-    let os = std::env::consts::OS;
+    crate::pack::directory(folder)?;
+    let ext = if cfg!(windows) { "exe" } else { "tar.gz" };
+    let path = folder.join(format!("ZokuLauncher-{version}.{ext}"));
+    // Sisa pembaruan sebelumnya tidak diperlukan lagi.
+    for old in std::fs::read_dir(folder)?.flatten() {
+        if old.path() != path && old.file_type().is_ok_and(|kind| kind.is_file()) {
+            let _ = std::fs::remove_file(old.path());
+        }
+    }
     let api = origin()?;
-    let http = agent();
-    let download = http
+    let download = agent()
         .get(&format!("{api}/api/v1/public/downloads/{id}"))
+        .timeout(std::time::Duration::from_secs(1800))
         .set("Accept-Encoding", "identity")
-        .call()?;
+        .call()
+        .context("Installer tidak bisa diunduh. Periksa internet lalu coba lagi.")?;
     ensure!(download.status() == 200, "Rilis tidak aktif");
     let mut body = download.into_reader().take(item.size_bytes + 1);
-    let dir = dirs::download_dir().context("Folder unduhan tidak ditemukan")?;
-    let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(folder)?;
     let mut buf = [0; 65536];
     let mut hash = Sha256::new();
-    let mut size = 0;
+    let (mut size, mut shown) = (0, u64::MAX);
     loop {
         ensure!(!stop.load(Ordering::Relaxed), "Unduhan dibatalkan");
-        let n = body.read(&mut buf)?;
+        let n = body.read(&mut buf).context("Unduhan terputus")?;
         if n == 0 {
             break;
         }
         hash.update(&buf[..n]);
-        tmp.write_all(&buf[..n])?;
+        tmp.write_all(&buf[..n])
+            .context("Gagal menulis. Periksa ruang disk.")?;
         size += n as u64;
+        if size / 100_000 != shown {
+            shown = size / 100_000;
+            progress(format!(
+                "Mengunduh ZokuLauncher {version} · {}/{} KB",
+                size / 1000,
+                item.size_bytes / 1000
+            ));
+        }
     }
     ensure!(
         size == item.size_bytes && hex::encode(hash.finalize()) == item.sha256,
-        "Installer tidak cocok"
+        "Installer tidak cocok dengan data server. Coba lagi."
     );
-    let ext = if os == "windows" { "exe" } else { "tar.gz" };
-    let path = dir.join(format!("ZokuLauncher-{version}-{id}.{ext}"));
     tmp.as_file().sync_all()?;
-    tmp.persist_noclobber(&path)
-        .context("Periksa file yang sudah ada di Unduhan")?;
-    Ok(format!(
-        "Installer terverifikasi. Tutup launcher lalu pasang dari {}",
-        path.display()
-    ))
+    tmp.persist(&path)?;
+    Ok(Some(path))
+}
+
+/// Menjalankan installer yang sudah diperiksa. Launcher harus segera ditutup setelah ini;
+/// installer membukanya lagi bila selesai.
+pub fn install(path: &Path) -> Result<()> {
+    #[cfg(windows)]
+    let mut command = {
+        let mut command = std::process::Command::new(path);
+        command.args([
+            "/SILENT",
+            "/SP-",
+            "/SUPPRESSMSGBOXES",
+            "/NORESTART",
+            "/CLOSEAPPLICATIONS",
+            // Tanpa ini installer menyerah bila launcher belum sempat tertutup.
+            "/FORCECLOSEAPPLICATIONS",
+            "/BUKALAGI=1",
+        ]);
+        command
+    };
+    #[cfg(not(windows))]
+    let mut command = {
+        let folder = path.with_extension("").with_extension("");
+        crate::pack::directory(&folder)?;
+        let status = std::process::Command::new("tar")
+            .arg("xzf")
+            .arg(path)
+            .arg("-C")
+            .arg(&folder)
+            .status()
+            .context("Perintah tar tidak tersedia")?;
+        ensure!(status.success(), "Installer tidak bisa dibuka");
+        let mut command = std::process::Command::new("sh");
+        command.arg(folder.join("install.sh")).arg("--open");
+        command
+    };
+    command
+        .stdin(std::process::Stdio::null())
+        .spawn()
+        .context("Installer tidak bisa dijalankan")?;
+    Ok(())
 }
 
 #[cfg(test)]

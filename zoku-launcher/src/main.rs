@@ -2,28 +2,45 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod account;
+mod catalog;
 mod check;
 mod crash;
+mod curseforge;
 mod extras;
+mod fetch;
+mod field;
+mod jar;
+mod library;
+mod markup;
+mod mclogs;
 mod minecraft;
 mod modrinth;
 mod pack;
+mod packs;
 mod prefs;
+mod problem;
+mod profil;
 mod profiles;
 mod remote;
 mod setup;
 mod ui;
 mod update;
 mod view;
-use ui::Page;
+mod work;
 
 use account::{Client, Game};
-use anyhow::{Context as _, Result};
+use catalog::Kind;
+use field::Field;
 use gpui::{
-    App, Application, Bounds, Context, Timer, TitlebarOptions, Window, WindowBounds,
-    WindowDecorations, WindowOptions, div, prelude::*, px, size,
+    App, AppContext as _, Application, Bounds, Context, Entity, Focusable as _, Subscription,
+    Timer, TitlebarOptions, UniformListScrollHandle, Window, WindowBounds, WindowDecorations,
+    WindowOptions, px, size,
 };
+use library::{Library, Load, Pictures, quietly};
+use prefs::{Prefs, Profile, Variant};
+use problem::Problem;
 use std::{
+    collections::BTreeMap,
     path::PathBuf,
     sync::{
         Arc,
@@ -32,554 +49,628 @@ use std::{
     },
     time::Duration,
 };
+use work::{Job, Session, Update, guest, official_root};
 
-#[derive(Clone, Copy, PartialEq)]
-enum Action {
-    #[cfg(debug_assertions)]
-    Local,
+/// Pekerjaan yang dijalankan di latar, satu per satu.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Action {
     Login,
     Logout,
     Microsoft,
-    Offline,
     Java,
     Install,
+    /// Seperti Install, tetapi semua berkas dibaca ulang.
+    Verify,
     Play,
-    Pause,
-    /// Menutup Minecraft yang sedang berjalan.
-    Stop,
-    Account,
-    Page(Page),
-    Status,
-    Ram(u8),
-    Variant(prefs::Variant),
-    Official,
-    GameFolder,
+    Upgrade,
+    /// Memasang dari pustaka.
+    AddMod,
+    Upload,
+    // Profil kustom, ditunda.
     Next,
     Add,
     Archive,
     Folder,
-    Upgrade,
-    CheckLauncher,
-    CheckModpack,
-    PasteArgs,
-    ClearArgs,
-    Discord,
-    Saweria,
-    /// Varian dari popup unduhan pertama.
-    Pick(prefs::Variant),
-    CloseChooser,
-    CloseAccount,
-    /// Sedang memasang mod dari Modrinth.
-    AddMod,
-    ModsTab(bool),
-    Search,
-    DisableMods,
-    RefreshLog,
-    CopyLog,
-    OpenLogs,
-    CopyCrash,
-    CloseCrash,
+    // Hanya untuk tombol utama.
+    Pause,
+    /// Menutup Minecraft yang sedang berjalan.
+    Stop,
+    Account,
 }
-enum Update {
-    Progress(String),
-    Started,
-    Logout,
-    Login(Client),
-    Selected(u64),
-    Profile(Game),
-    Done(String),
-    Installed(String),
-    Failed(String),
-    Crashed(Box<crash::Crash>),
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    Home,
+    Library,
+    Files,
+    Log,
 }
-/// Hasil cek pembaruan yang ditampilkan di Pengaturan.
-#[derive(Clone, Default)]
-enum Lookup {
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum ProfileTab {
     #[default]
-    Idle,
-    Busy,
-    Done(check::Check),
-    Failed(String),
+    Memory,
+    Window,
+    Files,
 }
-/// Hasil pencarian Modrinth di halaman Mod.
-#[derive(Default)]
-enum Search {
-    #[default]
-    Idle,
-    Busy,
-    Done(Vec<modrinth::Hit>),
-    Failed(String),
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Document {
+    Terms,
+    Privacy,
 }
-#[derive(Clone)]
-enum Session {
-    Account(Client),
-    Player(Client),
-    #[cfg(debug_assertions)]
-    Local,
+
+/// Jendela kecil di atas halaman; yang terakhir dibuka ada paling depan.
+pub enum Popup {
+    /// Persetujuan ketentuan saat launcher pertama kali dibuka.
+    Agree,
+    Read(Document),
+    Account,
+    /// Pilihan modpack sebelum unduhan pertama.
+    Chooser,
+    Profile(ProfileTab),
+    Settings,
+    Update,
+    Notes(check::Note),
+    Problem(Problem),
+    Crash(Box<crash::Crash>),
+    Upload,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Menu {
+    Profile,
+    Sort,
+}
+
+/// Versi Ketentuan Layanan; dinaikkan bila isinya berubah penting.
+const TERMS: u32 = 1;
+const VERSION_LABEL: &str = profil::VERSION;
+const SAWERIA: &str = "https://saweria.co/zhartf";
+/// Nama login tersimpan di Windows Credential Manager atau keyring Linux.
+const SECRET: &str = "https://zokulauncher.kazoku/microsoft";
+
+struct Fields {
+    name: Entity<Field>,
+    query: Entity<Field>,
+    java_args: Entity<Field>,
+    width: Entity<Field>,
+    height: Entity<Field>,
 }
 
 struct Launcher {
     page: Page,
+    popups: Vec<Popup>,
+    menu: Option<Menu>,
+    popup_scroll: gpui::ScrollHandle,
+    focus: gpui::FocusHandle,
+    fields: Fields,
+    _listen: Vec<Subscription>,
+
     status: String,
     maintenance: Option<String>,
     players: Option<(u32, u32)>,
     discord: Option<String>,
-    ram: u8,
-    ram_max: u8,
-    memory_gb: Option<u64>,
-    variant: prefs::Variant,
-    recommended: prefs::Variant,
-    java_args: String,
-    typing_args: bool,
+    notes: Vec<check::Note>,
+
+    prefs: Prefs,
     prefs_path: Option<PathBuf>,
-    installed: Option<String>,
-    launcher_check: Lookup,
-    modpack_check: Lookup,
+    memory: Option<u64>,
+    ram_max: u8,
+    variant: Variant,
+    recommended: Variant,
+
+    installed: BTreeMap<Variant, String>,
+    ready: bool,
+    /// Modpack yang sudah terbit; `None` selama belum diketahui.
+    offers: Option<Vec<pack::Offer>>,
+    launcher_check: Load<check::Check>,
+    modpack_check: Load<check::Check>,
+
+    session: Session,
     selected: u64,
-    focus: gpui::FocusHandle,
-    session: Option<Session>,
     game: Option<Game>,
-    draft: String,
-    message: String,
+
     busy: Option<Action>,
-    editing: bool,
-    instance_ready: bool,
+    message: String,
     stop: Arc<AtomicBool>,
     playing: bool,
     /// Terpisah dari `stop`, karena menutup launcher tidak boleh menutup game.
     quit: Arc<AtomicBool>,
-    hovered: std::collections::HashMap<&'static str, bool>,
+
     mods: Vec<String>,
     extras: Vec<extras::Extra>,
-    searching: bool,
-    query: String,
-    typing_query: bool,
-    search: Search,
-    /// Proyek Modrinth yang sudah dibawa modpack resmi.
-    official: std::collections::HashSet<String>,
-    icons: std::collections::HashMap<String, Arc<gpui::Image>>,
+    shaders: Vec<packs::Item>,
+    resources: Vec<packs::Item>,
+    saved_packs: Vec<packs::Saved>,
+    files_kind: Kind,
+    files_scroll: gpui::ScrollHandle,
     offer_disable: bool,
-    /// Penjelasan crash yang sedang ditampilkan sebagai popup.
-    crash: Option<crash::Crash>,
-    /// Popup pilihan modpack sebelum unduhan pertama.
-    choosing: bool,
-    /// Pilihan sudah dibuat di sesi ini, jadi melanjutkan unduhan tidak bertanya lagi.
-    picked: bool,
-    /// Modpack yang sudah terbit; `None` selama belum diketahui.
-    offers: Option<Vec<pack::Offer>>,
-    log: Vec<String>,
-    log_name: String,
-    log_scroll: gpui::ScrollHandle,
-}
-// Support (login ZokuAccount dan profil kustom) ditunda, lihat docs/RENCANA.md.
-const SUPPORT: bool = false;
+    library: Library,
+    pictures: Pictures,
 
-const SAWERIA: &str = "https://saweria.co/zhartf";
-
-fn guest() -> Option<Session> {
-    Some(Session::Player(Client::public()))
+    log: Arc<Vec<String>>,
+    log_path: Option<PathBuf>,
+    log_scroll: UniformListScrollHandle,
+    upload: Load<String>,
 }
 
-fn run(
-    action: Action,
-    selected: u64,
-    session: Option<Session>,
-    game: Option<Game>,
-    stop: Arc<AtomicBool>,
-    quit: Arc<AtomicBool>,
-    ram: u8,
-    variant: prefs::Variant,
-    java_args: &[String],
-    tx: &mpsc::Sender<Update>,
-) -> Result<Update> {
-    let report = |line| {
-        let _ = tx.send(Update::Progress(line));
-    };
-    match action {
-        Action::Logout => {
-            if let Some(Session::Account(client)) = session {
-                client.revoke()?;
-            }
-            return Ok(Update::Logout);
-        }
-        Action::Upgrade => return Ok(Update::Done(update::download(&stop)?)),
-        Action::Login => return Ok(Update::Login(Client::login(&stop, report)?)),
-        Action::Microsoft => return Ok(Update::Profile(Game::microsoft(&stop)?)),
-        Action::Java => {
-            minecraft::java()?;
-            return Ok(Update::Done("Java 21 x64 siap digunakan".into()));
-        }
-        _ => {}
+/// Folder data milik pemain. Build debug bisa memakai folder uji.
+fn data_dir() -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(path) = std::env::var_os("ZOKU_DATA_DIR") {
+        return Some(path.into());
     }
-    let session = session.context("Silakan masuk")?;
-    let base = data_dir()
-        .context("Folder data tidak ditemukan")?
-        .join("Kazoku");
-    let custom = selected != 0;
-    let manage = matches!(
-        action,
-        Action::Next | Action::Add | Action::Archive | Action::Folder
-    );
-    anyhow::ensure!(
-        SUPPORT || !(custom || manage),
-        "Profil kustom dinonaktifkan sementara"
-    );
-    let root = match &session {
-        Session::Account(c) => {
-            let me = c.api("me", None)?;
-            anyhow::ensure!(me["account_id"] == c.id, "Akun berubah. Masuk kembali.");
-            if custom || manage {
-                anyhow::ensure!(
-                    me["support_active"] == true,
-                    "Support tidak aktif. Pilih profil resmi."
-                );
-            }
-            if manage {
-                return profiles::manage(profiles::folder(c)?, action, selected);
-            }
-            if custom {
-                let path = profiles::folder(c)?.join(selected.to_string());
-                anyhow::ensure!(path.is_dir(), "Profil sudah diarsipkan");
-                path
-            } else {
-                base.join("original")
-            }
-        }
-        Session::Player(_) => base.join("original"),
-        #[cfg(debug_assertions)]
-        Session::Local => {
-            let local = match std::env::var_os("ZOKU_TEST_ROOT") {
-                Some(path) => {
-                    let path = std::path::PathBuf::from(path);
-                    anyhow::ensure!(
-                        path.is_absolute(),
-                        "ZOKU_TEST_ROOT harus berupa jalur absolut"
-                    );
-                    path.join("uji-lokal")
-                }
-                None => base.join("uji-lokal"),
-            };
-            pack::directory(&local)?;
-            let profiles = local.join("profiles");
-            if manage {
-                return profiles::manage(profiles, action, selected);
-            }
-            if custom {
-                pack::directory(&profiles)?;
-                profiles.join(selected.to_string())
-            } else {
-                local
-            }
-        }
-    };
-    let _lock = if custom {
-        profiles::lock_custom(&root)?
-    } else {
-        pack::lock(&root)?
-    };
-    if action == Action::GameFolder {
-        let game = root.join("game");
-        pack::directory(&game)?;
-        open::that(game)?;
-        return Ok(Update::Done("Folder game dibuka".into()));
-    }
-    let install = || match &session {
-        Session::Account(client) | Session::Player(client) => {
-            pack::install_profile(&root, client, &stop, &report, custom, variant)
-        }
-        #[cfg(debug_assertions)]
-        Session::Local => {
-            report("Memasang zokuLoginSystem dari build lokal…".into());
-            pack::install_local(&root, &stop, custom)?;
-            Ok("uji lokal".into())
-        }
-    };
-    let mut version = install()?;
-    let mut note = String::new();
-    if !custom && matches!(action, Action::Install | Action::Play) {
-        // Tanpa jaringan ke Modrinth, pemeriksaan ini dilewati.
-        let off = extras::disable_duplicates(&root, &modrinth::Api::official()).unwrap_or_default();
-        if !off.is_empty() {
-            note = format!(
-                " · {} dimatikan karena sudah ada di modpack",
-                off.join(", ")
-            );
-            version = install()?;
-        }
-    }
-    if !custom {
-        // Dibaca halaman Pengaturan untuk membandingkan versi.
-        let record = format!("{version}\n{}", variant.name());
-        std::fs::write(root.join(VERSION_FILE), record)?;
-    }
-    if matches!(action, Action::Install | Action::Play) {
-        setup::prepare(&stop, &report)?;
-    }
-    if action == Action::Play {
-        anyhow::ensure!(!stop.load(Ordering::Relaxed), "Dibatalkan");
-        let game = game.context("Pilih akun game")?;
-        minecraft::play(&root, &game, ram, java_args, &quit, || {
-            let _ = tx.send(Update::Started);
-        })?;
-        if quit.load(Ordering::Relaxed) {
-            return Ok(Update::Installed("Minecraft dihentikan".into()));
-        }
-    }
-    Ok(Update::Installed(format!(
-        "Instance {version} siap dimainkan{note}"
-    )))
+    dirs::data_local_dir()
 }
+
 impl Launcher {
-    fn act(&mut self, action: Action, cx: &mut Context<Self>) {
-        if let Action::Page(page) = action {
-            // Tombol halaman yang sedang terbuka menutupnya lagi.
-            self.page = if self.page == page { Page::Home } else { page };
-            self.editing = false;
-            self.typing_args = false;
-            self.typing_query = false;
-            if self.busy.is_none() {
-                self.message.clear();
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        focus.focus(window);
+        let prefs_path = data_dir().map(|base| base.join("Kazoku/launcher.json"));
+        let prefs = prefs_path.as_deref().map(prefs::load).unwrap_or_default();
+        let memory = prefs::total_memory();
+        let recommended = prefs::recommended(memory);
+        let variant = prefs.variant.unwrap_or(recommended);
+        let game = match &prefs.account {
+            Some(saved) => Game::remembered(&saved.name, &saved.uuid),
+            None => prefs
+                .offline_name
+                .as_deref()
+                .and_then(|name| Game::offline(name).ok()),
+        };
+        let field = |cx: &mut Context<Self>, hint: &'static str, limit, allowed| {
+            cx.new(|cx| Field::new(hint, limit, allowed, cx))
+        };
+        let fields = Fields {
+            name: field(cx, "Nama pemain", 16, field::player_name),
+            query: field(
+                cx,
+                "Cari nama atau fungsi, misalnya minimap",
+                60,
+                field::any,
+            ),
+            java_args: field(cx, "Contoh: -XX:+AlwaysPreTouch", 2000, field::any),
+            width: field(cx, "1280", 5, field::digit),
+            height: field(cx, "720", 5, field::digit),
+        };
+        if let Some(name) = &prefs.offline_name {
+            fields.name.update(cx, |field, cx| field.set(name, cx));
+        }
+        use field::Event::*;
+        let _listen = vec![
+            cx.subscribe(&fields.name, |ui, _, event, cx| match event {
+                Submitted => ui.use_offline(cx),
+                Cancelled => ui.close_popup(cx),
+                Changed => {}
+            }),
+            cx.subscribe(&fields.query, |ui, _, event, cx| match event {
+                Submitted => ui.search(0, cx),
+                Cancelled => {
+                    ui.fields.query.update(cx, |field, cx| field.set("", cx));
+                    ui.search(0, cx)
+                }
+                Changed => {}
+            }),
+            cx.subscribe(&fields.java_args, |ui, field, event, cx| match event {
+                Changed => {
+                    let text = field.read(cx).text().to_owned();
+                    ui.change_profile(|profile| profile.java_args = text, cx);
+                }
+                _ => ui.close_popup(cx),
+            }),
+            cx.subscribe(&fields.width, |ui, _, event, cx| ui.window_size(event, cx)),
+            cx.subscribe(&fields.height, |ui, _, event, cx| ui.window_size(event, cx)),
+        ];
+        let mut ui = Self {
+            page: Page::Home,
+            popups: Vec::new(),
+            menu: None,
+            popup_scroll: Default::default(),
+            focus,
+            fields,
+            _listen,
+            status: "Memeriksa…".into(),
+            maintenance: None,
+            players: None,
+            discord: None,
+            notes: Vec::new(),
+            prefs_path,
+            memory,
+            ram_max: prefs::ram_max(memory),
+            variant,
+            recommended,
+            installed: BTreeMap::new(),
+            ready: false,
+            offers: None,
+            launcher_check: Load::Idle,
+            modpack_check: Load::Idle,
+            session: guest(),
+            selected: 0,
+            game,
+            busy: None,
+            message: String::new(),
+            stop: Arc::default(),
+            playing: false,
+            quit: Arc::default(),
+            mods: Vec::new(),
+            extras: Vec::new(),
+            shaders: Vec::new(),
+            resources: Vec::new(),
+            saved_packs: Vec::new(),
+            files_kind: Kind::Mod,
+            files_scroll: Default::default(),
+            offer_disable: false,
+            library: Library::default(),
+            pictures: Pictures::default(),
+            log: Arc::default(),
+            log_path: None,
+            log_scroll: UniformListScrollHandle::new(),
+            upload: Load::Idle,
+            prefs,
+        };
+        if ui.prefs.terms < TERMS {
+            ui.popups.push(Popup::Agree);
+        }
+        #[cfg(debug_assertions)]
+        if std::env::args().any(|arg| arg == "--uji-lokal") {
+            ui.session = Session::Local;
+        }
+        ui.place_profile();
+        ui.refresh_installed();
+        ui.load_status(cx);
+        ui.load_offers(cx);
+        ui.load_notes(cx);
+        ui.restore_login(cx);
+        ui.daily_check(cx);
+        // Jumlah pemain disegarkan selama launcher terbuka.
+        cx.spawn(async move |this, cx| {
+            loop {
+                Timer::after(Duration::from_secs(60)).await;
+                if this.update(cx, |ui, cx| ui.load_status(cx)).is_err() {
+                    break;
+                }
             }
-            if self.page == Page::Mods {
-                self.load_mods();
+        })
+        .detach();
+        ui
+    }
+
+    // Setelan.
+
+    fn profile(&self) -> Profile {
+        self.prefs
+            .profiles
+            .get(&self.variant)
+            .cloned()
+            .unwrap_or_default()
+    }
+    fn ram(&self) -> u8 {
+        self.profile()
+            .ram
+            .unwrap_or_else(|| prefs::suggested_ram(self.variant, self.memory))
+            .clamp(2, self.ram_max)
+    }
+    fn change_profile(&mut self, change: impl FnOnce(&mut Profile), cx: &mut Context<Self>) {
+        let mut profile = self.profile();
+        change(&mut profile);
+        if profile == Profile::default() {
+            self.prefs.profiles.remove(&self.variant);
+        } else {
+            self.prefs.profiles.insert(self.variant, profile);
+        }
+        self.save_prefs();
+        cx.notify();
+    }
+    fn save_prefs(&mut self) {
+        // Selama sama dengan saran, pilihan ikut berubah bila RAM ditambah.
+        self.prefs.variant = (self.variant != self.recommended).then_some(self.variant);
+        let Some(path) = &self.prefs_path else { return };
+        if prefs::save(path, &self.prefs).is_err() {
+            self.message = "Setelan tidak dapat disimpan".into();
+        }
+    }
+    /// Mengisi kolom teks dari profil yang sedang dibuka.
+    fn fill_profile_fields(&mut self, cx: &mut Context<Self>) {
+        let profile = self.profile();
+        let (width, height) = profile
+            .window
+            .map(|(w, h)| (w.to_string(), h.to_string()))
+            .unwrap_or_default();
+        for (field, text) in [
+            (&self.fields.java_args, &profile.java_args),
+            (&self.fields.width, &width),
+            (&self.fields.height, &height),
+        ] {
+            field.update(cx, |field, cx| field.set(text, cx));
+        }
+    }
+    fn window_size(&mut self, event: &field::Event, cx: &mut Context<Self>) {
+        if !matches!(event, field::Event::Changed) {
+            return self.close_popup(cx);
+        }
+        let read = |field: &Entity<Field>| field.read(cx).text().parse::<u16>().ok();
+        // Ukuran yang belum lengkap atau terlalu kecil berarti memakai bawaan Minecraft.
+        let size = read(&self.fields.width)
+            .zip(read(&self.fields.height))
+            .filter(|(w, h)| (320..=16384).contains(w) && (240..=16384).contains(h));
+        self.change_profile(|profile| profile.window = size, cx);
+    }
+
+    // Profil modpack.
+
+    fn installed_label(&self, variant: Variant) -> Option<String> {
+        self.installed.get(&variant).cloned()
+    }
+    /// Membaca lagi versi yang terpasang di tiap profil.
+    fn refresh_installed(&mut self) {
+        self.installed.clear();
+        let Some(root) = official_root() else { return };
+        for variant in Variant::ALL {
+            if let Some(record) = profil::version(&root, variant)
+                && prefs::matches_variant(&record, variant)
+                && let Some(label) = record.lines().next()
+            {
+                self.installed.insert(variant, label.trim().to_owned());
             }
-            if self.page == Page::Log {
-                // Popup ditutup supaya lognya terlihat.
-                self.crash = None;
-                self.load_log();
+        }
+        // Tombol utama hanya menjadi MAIN bila pilihan pemain sudah lengkap.
+        self.ready = setup::installed() && self.installed.contains_key(&self.variant);
+        // Mode uji memasang mod dari build lokal, tanpa modpack dari server.
+        #[cfg(debug_assertions)]
+        if matches!(self.session, Session::Local) {
+            self.ready = true;
+        }
+    }
+    /// Menaruh folder mod profil pilihan di tempat yang dibaca Minecraft.
+    fn place_profile(&mut self) {
+        let Some(root) = official_root().filter(|root| root.is_dir()) else {
+            return;
+        };
+        let result = pack::lock(&root).and_then(|_lock| profil::switch(&root, self.variant));
+        if let Err(error) = result {
+            // Pilihan mengikuti folder yang benar-benar ada di game.
+            if let Some(active) = profil::active(&root) {
+                self.variant = active;
             }
-            cx.notify();
+            self.fail(Action::Install, error);
+        }
+        self.load_files();
+    }
+    fn choose(&mut self, variant: Variant, cx: &mut Context<Self>) {
+        self.menu = None;
+        if self.busy.is_some() {
+            self.message = "Tunggu sampai selesai, atau tutup Minecraft dulu.".into();
+        } else if self.variant != variant {
+            self.variant = variant;
+            self.modpack_check = Load::Idle;
+            self.place_profile();
+            self.refresh_installed();
+            self.save_prefs();
+            self.message = if self.ready {
+                format!("Profil {} dipakai", self.variant.title())
+            } else {
+                format!("Tekan UNDUH untuk memasang {}", self.variant.title())
+            };
+            self.fill_profile_fields(cx);
+        }
+        cx.notify();
+    }
+
+    // Popup.
+
+    fn open(&mut self, popup: Popup, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        match &popup {
+            Popup::Profile(_) => self.fill_profile_fields(cx),
+            Popup::Account => window.focus(&self.fields.name.focus_handle(cx)),
+            Popup::Chooser => self.load_offers(cx),
+            _ => self.focus.focus(window),
+        }
+        self.popup_scroll.set_offset(Default::default());
+        self.popups.push(popup);
+        cx.notify();
+    }
+    fn close_popup(&mut self, cx: &mut Context<Self>) {
+        // Ketentuan tidak bisa ditutup tanpa dijawab.
+        if !matches!(self.popups.last(), Some(Popup::Agree)) {
+            self.popups.pop();
+        }
+        cx.notify();
+    }
+    /// Menampilkan galat sebagai popup, kecuali pemain sendiri yang membatalkan.
+    fn fail(&mut self, action: Action, error: anyhow::Error) {
+        let text = error.to_string();
+        if problem::cancelled(&text) {
+            self.message = text;
             return;
         }
+        let found = problem::explain(action, error);
+        self.message = found.title.clone();
+        // Popup masalah yang lama diganti, bukan ditumpuk.
+        self.popups.retain(|p| !matches!(p, Popup::Problem(_)));
+        self.popups.push(Popup::Problem(found));
+    }
+    fn go(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.menu = None;
+        self.page = page;
+        match page {
+            Page::Library if matches!(self.library.hits, Load::Idle) => self.search(0, cx),
+            Page::Files => self.load_files(),
+            Page::Log => self.load_log(),
+            _ => {}
+        }
+        cx.notify();
+    }
+    fn open_link(&mut self, link: &str, cx: &mut Context<Self>) {
+        if !link.starts_with("https://") || open::that_detached(link).is_err() {
+            self.message = format!("Buka {link} di browser");
+            cx.notify();
+        }
+    }
+    fn open_folder(&mut self, folder: &str, cx: &mut Context<Self>) {
+        let opened = official_root()
+            .map(|root| root.join(folder))
+            .is_some_and(|f| pack::directory(&f).is_ok() && open::that_detached(f).is_ok());
+        if !opened {
+            self.message = "Folder tidak bisa dibuka".into();
+            cx.notify();
+        }
+    }
+
+    // Akun.
+
+    fn use_offline(&mut self, cx: &mut Context<Self>) {
+        let name = self.fields.name.read(cx).text().to_owned();
+        match Game::offline(&name) {
+            Ok(game) => {
+                self.prefs.offline_name = Some(name);
+                self.prefs.account = None;
+                self.game = Some(game);
+                self.popups.retain(|p| !matches!(p, Popup::Account));
+                self.message = "Nama offline dipakai".into();
+                self.forget_login(cx);
+                self.save_prefs();
+            }
+            Err(error) => self.message = error.to_string(),
+        }
+        cx.notify();
+    }
+    fn use_microsoft(&mut self, game: Game, cx: &mut Context<Self>) {
+        self.prefs.account = Some(prefs::Account {
+            name: game.name.clone(),
+            uuid: game.uuid.clone(),
+        });
+        if let Some(refresh) = &game.refresh {
+            let saving = cx.write_credentials(SECRET, &game.name, refresh.as_bytes());
+            cx.spawn(async move |this, cx| {
+                if saving.await.is_err() {
+                    let _ = this.update(cx, |ui, cx| {
+                        ui.message =
+                            "Login tidak bisa disimpan, jadi Anda perlu masuk lagi nanti.".into();
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
+        }
+        self.game = Some(game);
+        self.save_prefs();
+    }
+    /// Mengambil login Microsoft dari penyimpanan rahasia sistem.
+    fn restore_login(&mut self, cx: &mut Context<Self>) {
+        if self.prefs.account.is_none() {
+            return;
+        }
+        let reading = cx.read_credentials(SECRET);
+        cx.spawn(async move |this, cx| {
+            let saved = reading.await.ok().flatten();
+            let _ = this.update(cx, |ui, _| {
+                if let Some(game) = ui.game.as_mut().filter(|game| game.microsoft) {
+                    game.refresh = saved.and_then(|(_, token)| String::from_utf8(token).ok());
+                }
+            });
+        })
+        .detach();
+    }
+    fn forget_login(&mut self, cx: &mut Context<Self>) {
+        cx.delete_credentials(SECRET).detach();
+    }
+    fn sign_out(&mut self, cx: &mut Context<Self>) {
+        self.game = None;
+        self.prefs.account = None;
+        self.prefs.offline_name = None;
+        self.fields.name.update(cx, |field, cx| field.set("", cx));
+        self.forget_login(cx);
+        self.save_prefs();
+        self.message = "Akun dihapus dari launcher ini".into();
+        cx.notify();
+    }
+
+    // Pekerjaan utama.
+
+    fn launch(&self) -> anyhow::Result<minecraft::Launch> {
+        let profile = self.profile();
+        Ok(minecraft::Launch {
+            ram: self.ram(),
+            java: profile.java.clone(),
+            args: profile.args()?,
+            window: profile.window,
+            fullscreen: profile.fullscreen,
+            join: profile.join,
+        })
+    }
+    fn act(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         match action {
-            Action::Status => return self.refresh_status(cx),
-            Action::CheckLauncher => return self.check_launcher(cx),
-            Action::CheckModpack => return self.check_modpack(cx),
-            Action::PasteArgs => {
-                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    let joined = format!("{} {}", self.java_args, text.trim());
-                    self.set_java_args(joined.trim_start(), cx);
+            Action::Account => return self.open(Popup::Account, window, cx),
+            Action::Stop => {
+                if self.playing {
+                    self.quit.store(true, Ordering::Relaxed);
+                    self.message = "Menutup Minecraft…".into();
+                    cx.notify();
                 }
                 return;
             }
-            Action::ClearArgs => return self.set_java_args("", cx),
-            Action::ModsTab(searching) => {
-                self.searching = searching;
-                self.typing_query = false;
-                if searching && matches!(self.search, Search::Idle) {
-                    self.search_mods(cx);
-                }
+            Action::Pause => {
+                self.stop.store(true, Ordering::Relaxed);
+                self.message = "Menghentikan…".into();
                 cx.notify();
                 return;
             }
-            Action::Search => return self.search_mods(cx),
-            Action::DisableMods => return self.change_mods(extras::disable_all, cx),
-            Action::RefreshLog => self.load_log(),
-            Action::CopyLog => {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(self.log.join("\n")));
-                self.message = "Log disalin".into();
-            }
-            Action::OpenLogs => {
-                let folder = official_root().map(|root| root.join("game/logs"));
-                if !folder.is_some_and(|f| f.is_dir() && open::that_detached(f).is_ok()) {
-                    self.message = "Folder log belum ada".into();
-                }
-            }
-            Action::CopyCrash => {
-                if let Some(crash) = &self.crash {
-                    let text = format!(
-                        "{}\n{}\n{}\n{}\n\n{}",
-                        crash.cause,
-                        crash.advice,
-                        crash.suspects.join(", "),
-                        crash
-                            .report
-                            .as_deref()
-                            .map(|path| path.display().to_string())
-                            .unwrap_or_default(),
-                        crash.excerpt.join("\n")
-                    );
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
-                    self.message = "Rincian crash disalin".into();
-                }
-            }
-            Action::CloseCrash => self.crash = None,
-            Action::Discord => {
-                if self.discord.is_none() {
-                    self.message =
-                        "Tautan Discord belum tersedia. Coba lagi setelah server bisa dihubungi."
-                            .into();
-                }
-                if let Some(link) = self.discord.clone() {
-                    self.open_link(&link, cx);
-                }
-                return;
-            }
-            Action::Saweria => return self.open_link(SAWERIA, cx),
-            Action::CloseChooser => {
-                self.choosing = false;
-                cx.notify();
-                return;
-            }
-            Action::CloseAccount => {
-                self.editing = false;
-                if self.busy.is_none() {
-                    self.message.clear();
-                }
-                cx.notify();
-                return;
-            }
-            Action::Pick(variant) => {
-                self.choosing = false;
-                self.picked = true;
-                self.act(Action::Variant(variant), cx);
-                return self.act(Action::Install, cx);
+            _ if self.busy.is_some() => return,
+            // Unduhan pertama bertanya dulu, karena ukurannya besar.
+            Action::Install if self.installed.is_empty() && !self.chosen() => {
+                return self.open(Popup::Chooser, window, cx);
             }
             _ => {}
         }
-        if action == Action::Stop {
-            if self.playing {
-                self.quit.store(true, Ordering::Relaxed);
-                self.message = "Menutup Minecraft…".into();
-                cx.notify();
-            }
-            return;
-        }
-        if action == Action::Pause {
-            self.stop.store(true, Ordering::Relaxed);
-            self.message = "Menghentikan proses…".into();
-            cx.notify();
-            return;
-        }
-        #[cfg(debug_assertions)]
-        if action == Action::Local
-            && self.busy.is_none()
-            && !matches!(self.session, Some(Session::Account(_)))
-        {
-            self.session = Some(Session::Local);
-            self.message = "Ketik nama offline lalu tekan Enter.".into();
-            self.editing = true;
-            cx.notify();
-            return;
-        }
-        if self.busy.is_some()
-            || self.session.is_none()
-                && !matches!(action, Action::Login | Action::Upgrade | Action::Ram(_))
-        {
-            return;
-        }
-        if action == Action::Install
-            && self.installed.is_none()
-            && !self.picked
-            && matches!(self.session, Some(Session::Account(_) | Session::Player(_)))
-        {
-            self.choosing = true;
-            self.editing = false;
-            self.load_offers(cx);
-            cx.notify();
-            return;
-        }
-        match action {
-            Action::Ram(gb) => {
-                let gb = gb.clamp(2, self.ram_max);
-                if self.ram != gb {
-                    self.ram = gb;
-                    self.save_prefs();
-                }
-            }
-            Action::Variant(variant) => {
-                if self.variant != variant {
-                    self.variant = variant;
-                    // Tombol utama kembali ke UNDUH bila varian ini belum terpasang.
-                    self.instance_ready = self.ready();
-                    self.modpack_check = Lookup::Idle;
-                    self.save_prefs();
-                }
-            }
-            Action::Official => {
-                self.selected = 0;
-                self.instance_ready = self.ready();
-                self.message = "Profil resmi dipilih".into();
-            }
-            Action::Logout if !matches!(self.session, Some(Session::Account(_))) => {
-                self.page = Page::Home;
-                self.selected = 0;
-                self.session = guest();
-                self.instance_ready = self.ready();
-                self.game = None;
-                self.draft.clear();
-                self.editing = true;
-                self.draft.clear();
-                self.message = "Identitas game dihapus".into();
-                self.save_prefs();
-            }
-            Action::Account => {
-                self.editing = !self.editing;
-                self.typing_args = false;
-                self.typing_query = false;
-                self.message = match &self.session {
-                    _ if !self.editing => String::new(),
-                    Some(Session::Account(c)) => format!("ID ZokuAccount untuk Support · {}", c.id),
-                    _ => "Ketik nama offline lalu tekan Enter".into(),
-                }
-            }
-            Action::Offline => match Game::offline(&self.draft) {
-                Ok(g) => {
-                    self.game = Some(g);
-                    self.editing = false;
-                    self.message = "Identitas offline dipilih".into();
-                    self.save_prefs();
-                }
-                Err(e) => self.message = e.to_string(),
-            },
-            _ => {
-                let java_args = match prefs::parse_java_args(&self.java_args) {
-                    Ok(args) => args,
-                    Err(e) if action == Action::Play => {
-                        self.message = format!("{e} · Perbaiki di Pengaturan.");
-                        cx.notify();
-                        return;
-                    }
-                    Err(_) => Vec::new(),
-                };
-                self.busy = Some(action);
-                self.offer_disable = false;
-                if action == Action::Microsoft {
-                    self.editing = false;
-                }
-                self.message = match action {
-                    Action::Microsoft => "Lanjutkan login Microsoft di browser",
-                    Action::Login => "Menghubungi ZokuAccount…",
-                    Action::Upgrade => "Memeriksa pembaruan launcher…",
-                    Action::Java => "Memeriksa Java…",
-                    _ => "Memeriksa profil…",
-                }
-                .into();
-                let (tx, rx) = mpsc::channel();
-                self.stop = Arc::new(AtomicBool::new(false));
-                self.quit = Arc::new(AtomicBool::new(false));
-                let (client, game, stop, quit) = (
-                    self.session.clone(),
-                    self.game.clone(),
-                    self.stop.clone(),
-                    self.quit.clone(),
+        self.begin(action, cx);
+    }
+    /// Pemain sudah memilih modpack lewat popup yang masih terbuka.
+    fn chosen(&self) -> bool {
+        matches!(self.popups.last(), Some(Popup::Chooser))
+    }
+    fn begin(&mut self, action: Action, cx: &mut Context<Self>) {
+        let launch = match self.launch() {
+            Ok(launch) => launch,
+            Err(error) if action == Action::Play => {
+                self.fail(
+                    action,
+                    error.context("Argumen Java di Pengaturan profil salah"),
                 );
-                let selected = self.selected;
-                let ram = self.ram;
-                let variant = self.variant;
-                std::thread::spawn(move || {
-                    let result = run(
-                        action, selected, client, game, stop, quit, ram, variant, &java_args, &tx,
-                    )
-                    .unwrap_or_else(|e| match e.downcast::<crash::Crashed>() {
-                        Ok(crash::Crashed(found)) => Update::Crashed(Box::new(found)),
-                        Err(e) => Update::Failed(e.to_string()),
-                    });
-                    let _ = tx.send(result);
-                });
-                self.follow(action, selected, rx, cx);
+                cx.notify();
+                return;
             }
+            Err(_) => Default::default(),
+        };
+        self.busy = Some(action);
+        self.offer_disable = false;
+        self.message = match action {
+            Action::Microsoft => "Lanjutkan login di browser",
+            Action::Login => "Menghubungi ZokuAccount…",
+            Action::Upgrade => "Menyiapkan pembaruan…",
+            Action::Java => "Memeriksa Java…",
+            Action::Verify => "Memeriksa semua berkas…",
+            _ => "Memeriksa modpack…",
         }
+        .into();
+        let (tx, rx) = mpsc::channel();
+        self.stop = Arc::default();
+        self.quit = Arc::default();
+        let selected = self.selected;
+        Job {
+            action,
+            selected,
+            session: self.session.clone(),
+            game: self.game.clone(),
+            variant: self.variant,
+            launch,
+            stop: self.stop.clone(),
+            quit: self.quit.clone(),
+        }
+        .start(tx);
+        self.follow(action, selected, rx, cx);
         cx.notify();
     }
     /// Meneruskan kemajuan dan hasil pekerjaan latar ke tampilan.
@@ -592,369 +683,128 @@ impl Launcher {
     ) {
         cx.spawn(async move |this, cx| {
             loop {
-                Timer::after(Duration::from_millis(100)).await;
-                let mut msg = match rx.try_recv() {
-                    Ok(msg) => msg,
-                    Err(mpsc::TryRecvError::Empty) => continue,
-                    Err(_) => Update::Failed("Proses berhenti".into()),
-                };
-                while matches!(msg, Update::Progress(_)) {
+                Timer::after(Duration::from_millis(80)).await;
+                let mut news = Vec::new();
+                loop {
                     match rx.try_recv() {
-                        Ok(next) => msg = next,
-                        Err(_) => break,
+                        // Hanya kemajuan terakhir yang perlu digambar.
+                        Ok(update) => {
+                            if matches!(update, Update::Progress(_))
+                                && matches!(news.last(), Some(Update::Progress(_)))
+                            {
+                                news.pop();
+                            }
+                            news.push(update);
+                        }
+                        Err(mpsc::TryRecvError::Empty) => break,
+                        Err(_) => {
+                            if !news.iter().any(finished) {
+                                news.push(Update::Failed(anyhow::anyhow!("Proses berhenti")));
+                            }
+                            break;
+                        }
                     }
                 }
-                let done = !matches!(msg, Update::Progress(_) | Update::Started);
-                if this
-                    .update(cx, |ui, cx| {
-                        if done {
-                            ui.busy = None;
-                            ui.playing = false;
-                        }
-                        if done && action == Action::AddMod {
-                            ui.load_mods();
-                        }
-                        match msg {
-                            Update::Logout => {
-                                ui.selected=0;
-                                ui.session=guest();
-                                ui.instance_ready=ui.ready();
-                                ui.game=None;
-                                ui.draft.clear();
-                                ui.editing=false;
-                                ui.page=Page::Home;
-                                ui.message="Sesi ZokuAccount berakhir".into();
-                            }
-                            Update::Selected(id) => {
-                                ui.selected = id;
-                                ui.instance_ready=ui.ready();
-                                ui.message = if action == Action::Archive {
-                                    format!("Kustom {selected} diarsipkan. Berkas tetap tersimpan.")
-                                } else if id == 0 {
-                                    "Profil resmi".into()
-                                } else {
-                                    "Tambahkan hanya JAR tepercaya lewat folder Mod tambahan.".into()
-                                };
-                            }
-                            Update::Failed(s) => {
-                                if action==Action::Install{
-                                    ui.installed = installed_version();
-                                    ui.instance_ready=ui.ready();
-                                }
-                                let profile_action = matches!(action, Action::Install | Action::Play
-                                    | Action::Next | Action::Folder | Action::Archive | Action::Add | Action::GameFolder);
-                                if ui.selected != 0 && profile_action {
-                                    ui.selected = 0;
-                                    ui.instance_ready=ui.ready();
-                                    ui.message = format!("{s} · Kembali ke profil resmi. Berkas kustom tetap disimpan.");
-                                } else {
-                                    ui.message = s;
-                                }
-                            }
-                            Update::Crashed(found) => {
-                                ui.message = format!("Minecraft berhenti: {}", found.cause);
-                                ui.load_mods();
-                                ui.offer_disable = ui.extras.iter().any(|e| e.enabled);
-                                ui.editing = false;
-                                if ui.page == Page::Log {
-                                    ui.load_log();
-                                }
-                                ui.crash = Some(*found);
-                            }
-                            Update::Started => {
-                                ui.playing = true;
-                                ui.message = "Minecraft berjalan".into();
-                            }
-                            Update::Progress(s) | Update::Done(s) => {
-                                ui.message = s
-                            }
-                            Update::Installed(s) => {
-                                ui.instance_ready=true;
-                                ui.load_mods();
-                                ui.installed = installed_version();
-                                ui.modpack_check = Lookup::Idle;
-                                ui.message=s;
-                            }
-                            Update::Profile(g) => {
-                                ui.game = Some(g);
-                                ui.message = "Profil Microsoft terverifikasi".into();
-                                ui.save_prefs();
-                            }
-                            Update::Login(c) => {
-                                ui.session = Some(Session::Account(c));
-                                ui.instance_ready=ui.ready();
-                                ui.page=Page::Home;
-                                ui.editing=true;
-                                ui.message =
-                                    "Pilih akun Minecraft atau gunakan nama offline".into()
-                            }
-                        };
-                        cx.notify()
-                    })
-                    .is_err()
-                    || done
-                {
+                if news.is_empty() {
+                    continue;
+                }
+                let done = news.iter().any(finished);
+                let alive = this.update(cx, |ui, cx| {
+                    for update in news {
+                        ui.receive(action, selected, update, cx);
+                    }
+                    cx.notify()
+                });
+                if alive.is_err() || done {
                     break;
                 }
             }
         })
         .detach();
     }
-}
-/// Folder data milik pemain. Build debug bisa memakai folder uji.
-fn data_dir() -> Option<PathBuf> {
-    #[cfg(debug_assertions)]
-    if let Some(path) = std::env::var_os("ZOKU_DATA_DIR") {
-        return Some(path.into());
-    }
-    dirs::data_local_dir()
-}
-const VERSION_FILE: &str = "versi-modpack";
-
-/// Folder profil resmi tempat modpack dipasang.
-fn official_root() -> Option<PathBuf> {
-    Some(data_dir()?.join("Kazoku/original"))
-}
-
-fn installed_version() -> Option<String> {
-    let text = std::fs::read_to_string(official_root()?.join(VERSION_FILE)).ok()?;
-    Some(text.lines().next()?.trim().to_owned()).filter(|version| !version.is_empty())
-}
-
-impl Launcher {
-    /// Apakah pilihan pemain sudah terpasang, jadi tombol utama boleh menjadi MAIN.
-    fn ready(&self) -> bool {
-        self.selected == 0
-            && setup::installed()
-            && official_root()
-                .and_then(|root| std::fs::read_to_string(root.join(VERSION_FILE)).ok())
-                .is_some_and(|record| prefs::matches_variant(&record, self.variant))
-    }
-    fn open_link(&mut self, link: &str, cx: &mut Context<Self>) {
-        if open::that_detached(link).is_err() {
-            self.message = format!("Buka {link} di browser");
-            cx.notify();
-        }
-    }
-    /// Versi dan ukuran untuk popup. Bila gagal dimuat, kedua pilihan tetap terbuka.
-    fn load_offers(&mut self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            let offers = cx
-                .background_executor()
-                .spawn(async { pack::offers(&Client::public()) })
-                .await;
-            let _ = this.update(cx, |ui, cx| {
-                ui.offers = offers.ok();
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-    fn load_log(&mut self) {
-        let path = official_root().and_then(|root| crash::newest_log(&root.join("game")));
-        self.log = path
-            .as_deref()
-            .map(|path| crash::tail(path, 400))
-            .unwrap_or_default();
-        self.log_name = path
-            .as_deref()
-            .and_then(|path| path.file_name())
-            .map(|name| format!("{} · 400 baris terakhir", name.to_string_lossy()))
-            .unwrap_or_default();
-        self.log_scroll.scroll_to_bottom();
-    }
-    fn load_mods(&mut self) {
-        let Some(root) = official_root() else { return };
-        self.extras = extras::load(&root);
-        self.mods = view::mod_files(&root.join("game/mods"));
-        self.mods.retain(|name| {
-            !self
-                .extras
-                .iter()
-                .any(|e| e.file.eq_ignore_ascii_case(name))
-        });
-    }
-    /// Mengubah daftar mod tambahan selagi game tidak berjalan.
-    fn change_mods(
-        &mut self,
-        change: impl FnOnce(&std::path::Path) -> Result<String>,
-        cx: &mut Context<Self>,
-    ) {
-        if self.busy.is_some() {
-            return;
-        }
-        self.message = official_root()
-            .context("Folder data tidak ditemukan")
-            .and_then(|root| {
-                let _lock = pack::lock(&root)?;
-                change(&root)
-            })
-            .unwrap_or_else(|e| e.to_string());
-        self.offer_disable = false;
-        self.crash = None;
-        self.load_mods();
-        cx.notify();
-    }
-    fn add_mod(&mut self, project: String, cx: &mut Context<Self>) {
-        // Saat Support aktif lagi, pemasangan dikunci untuk yang tidak berlangganan.
-        let allowed = !SUPPORT || matches!(&self.session, Some(Session::Account(c)) if c.support);
-        let Some(root) = official_root().filter(|_| allowed && self.busy.is_none()) else {
-            return;
-        };
-        self.busy = Some(Action::AddMod);
-        self.offer_disable = false;
-        self.message = "Memeriksa mod…".into();
-        self.stop = Arc::new(AtomicBool::new(false));
-        let stop = self.stop.clone();
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            let result = (|| {
-                let _lock = pack::lock(&root)?;
-                extras::add(&root, &modrinth::Api::official(), &project, &stop, |line| {
-                    let _ = tx.send(Update::Progress(line));
-                })
-            })();
-            let _ = tx.send(match result {
-                Ok(message) => Update::Done(message),
-                Err(e) => Update::Failed(format!("{e:#}")),
-            });
-        });
-        self.follow(Action::AddMod, 0, rx, cx);
-        cx.notify();
-    }
-    fn search_mods(&mut self, cx: &mut Context<Self>) {
-        self.search = Search::Busy;
-        self.typing_query = false;
-        let query = self.query.clone();
-        cx.spawn(async move |this, cx| {
-            let found = cx
-                .background_executor()
-                .spawn(async move {
-                    let api = modrinth::Api::official();
-                    let hits = api.search(&query)?;
-                    let official =
-                        official_root().map(|root| extras::official_projects(&root, &api));
-                    Ok::<_, anyhow::Error>((hits, official.and_then(Result::ok)))
-                })
-                .await;
-            let _ = this.update(cx, |ui, cx| {
-                match found {
-                    Ok((hits, official)) => {
-                        ui.official = official.unwrap_or_default();
-                        ui.load_icons(&hits, cx);
-                        ui.search = Search::Done(hits);
-                    }
-                    Err(e) => ui.search = Search::Failed(e.to_string()),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-    fn load_icons(&mut self, hits: &[modrinth::Hit], cx: &mut Context<Self>) {
-        for hit in hits {
-            let (project, Some(url)) = (hit.project_id.clone(), hit.icon_url.clone()) else {
-                continue;
-            };
-            if self.icons.contains_key(&project) {
-                continue;
+    fn receive(&mut self, action: Action, selected: u64, update: Update, cx: &mut Context<Self>) {
+        if finished(&update) {
+            if self.playing && self.prefs.minimize {
+                show_window(true, cx);
             }
-            cx.spawn(async move |this, cx| {
-                let bytes = cx
-                    .background_executor()
-                    .spawn(async move { modrinth::Api::official().icon(&url) })
-                    .await;
-                let Ok(bytes) = bytes else { return };
-                let Some(format) = view::image_format(&bytes) else {
-                    return;
+            self.busy = None;
+            self.playing = false;
+            self.refresh_installed();
+            self.load_files();
+        }
+        match update {
+            Update::Progress(text) | Update::Done(text) => self.message = text,
+            Update::Started => {
+                self.playing = true;
+                self.message = "Minecraft berjalan".into();
+                if self.prefs.minimize {
+                    show_window(false, cx);
+                }
+            }
+            Update::Renewed(game) => self.use_microsoft(*game, cx),
+            Update::Ended => {
+                if let Some(game) = &mut self.game {
+                    game.refresh = None;
+                }
+                self.forget_login(cx);
+            }
+            Update::Profile(game) => {
+                self.message = format!("Masuk sebagai {}", game.name);
+                self.popups.retain(|p| !matches!(p, Popup::Account));
+                self.use_microsoft(*game, cx);
+            }
+            Update::Installed(text) => {
+                self.modpack_check = Load::Idle;
+                self.message = text;
+            }
+            Update::Ready(path) => {
+                self.message = "Memasang pembaruan. Launcher terbuka lagi sebentar lagi.".into();
+                match update::install(&path) {
+                    Ok(()) => cx.quit(),
+                    Err(error) => self.fail(Action::Upgrade, error),
+                }
+            }
+            Update::Crashed(found) => {
+                self.message = format!("Minecraft berhenti: {}", found.cause);
+                self.offer_disable = self.extras.iter().any(|e| e.enabled);
+                if self.page == Page::Log {
+                    self.load_log();
+                }
+                self.popups.push(Popup::Crash(found));
+            }
+            Update::Failed(error) => {
+                if self.selected != 0 {
+                    self.selected = 0;
+                }
+                self.fail(action, error);
+            }
+            Update::Logout => {
+                self.selected = 0;
+                self.session = guest();
+                self.message = "Sesi ZokuAccount berakhir".into();
+            }
+            Update::Login(client) => {
+                self.session = Session::Account(client);
+                self.message = "ZokuAccount tersambung".into();
+            }
+            Update::Selected(id) => {
+                self.selected = id;
+                self.message = match (action, id) {
+                    (Action::Archive, _) => {
+                        format!("Kustom {selected} diarsipkan. Berkas tetap tersimpan.")
+                    }
+                    (_, 0) => "Profil resmi".into(),
+                    _ => "Tambahkan hanya JAR tepercaya lewat folder Mod tambahan.".into(),
                 };
-                let _ = this.update(cx, |ui, cx| {
-                    let image = Arc::new(gpui::Image::from_bytes(format, bytes));
-                    ui.icons.insert(project, image);
-                    cx.notify();
-                });
-            })
-            .detach();
+            }
         }
     }
-    fn save_prefs(&mut self) {
-        let Some(path) = &self.prefs_path else { return };
-        let prefs = prefs::Prefs {
-            ram: Some(self.ram),
-            // Selama sama dengan saran, pilihan ikut berubah bila RAM ditambah.
-            variant: (self.variant != self.recommended).then_some(self.variant),
-            java_args: self.java_args.clone(),
-            // Akun Microsoft tidak disimpan; nama offline lama ikut dilupakan.
-            offline_name: self
-                .game
-                .as_ref()
-                .filter(|game| game.access.is_none())
-                .map(|game| game.name.clone()),
-        };
-        if prefs::save(path, &prefs).is_err() {
-            self.message = "Setelan tidak dapat disimpan".into();
-        }
-    }
-    /// Teks ditampilkan apa adanya; kesalahannya muncul di bawah kolom.
-    fn set_java_args(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.java_args = text
-            .chars()
-            .map(|c| if c.is_whitespace() { ' ' } else { c })
-            .filter(|c| !c.is_control())
-            .take(2000)
-            .collect();
-        self.save_prefs();
-        cx.notify();
-    }
-    fn check_launcher(&mut self, cx: &mut Context<Self>) {
-        self.launcher_check = Lookup::Busy;
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async { check::launcher() })
-                .await;
-            let _ = this.update(cx, |ui, cx| {
-                ui.launcher_check =
-                    result.map_or_else(|e| Lookup::Failed(e.to_string()), Lookup::Done);
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-    fn check_modpack(&mut self, cx: &mut Context<Self>) {
-        self.modpack_check = Lookup::Busy;
-        let installed = self.installed.clone();
-        let variant = self.variant;
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { check::modpack(installed, variant) })
-                .await;
-            let _ = this.update(cx, |ui, cx| {
-                ui.modpack_check =
-                    result.map_or_else(|e| Lookup::Failed(e.to_string()), Lookup::Done);
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-    /// Memeriksa status tanpa mengunci tombol utama atau menimpa pesan unduhan.
-    fn refresh_status(&mut self, cx: &mut Context<Self>) {
-        self.status = "Memeriksa…".into();
-        self.players = None;
-        self.load_status(cx);
-        cx.notify();
-    }
-    /// Memperbarui status tanpa menampilkan "Memeriksa…".
+
+    // Data dari server.
+
     fn load_status(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async { account::server_status() })
-                .await;
+            let result = quietly(account::server_status).await;
             let _ = this.update(cx, |ui, cx| {
                 match result {
                     Ok(server) => {
@@ -965,7 +815,7 @@ impl Launcher {
                     }
                     // Gangguan sesaat tidak menyembunyikan tombol Discord.
                     Err(_) => {
-                        ui.status = "Tidak tersedia".into();
+                        ui.status = "Tidak terhubung".into();
                         ui.maintenance = None;
                         ui.players = None;
                     }
@@ -975,17 +825,170 @@ impl Launcher {
         })
         .detach();
     }
+    /// Versi dan ukuran modpack. Bila gagal dimuat, semua pilihan tetap terbuka.
+    fn load_offers(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let offers = quietly(|| pack::offers(&Client::public())).await;
+            let _ = this.update(cx, |ui, cx| {
+                if let Ok(offers) = offers {
+                    ui.offers = Some(offers);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+    fn load_notes(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            if let Ok(notes) = quietly(check::notes).await {
+                let _ = this.update(cx, |ui, cx| {
+                    ui.notes = notes;
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    // Pembaruan.
+
+    /// Sekali sehari, saat launcher pertama kali dibuka.
+    fn daily_check(&mut self, cx: &mut Context<Self>) {
+        let today = prefs::today();
+        if self.prefs.checked == today {
+            return;
+        }
+        let variant = self.variant;
+        let installed = self.installed_label(variant);
+        cx.spawn(async move |this, cx| {
+            let known = installed.is_some();
+            let launcher = quietly(check::launcher).await;
+            let modpack = quietly(move || check::modpack(installed, variant)).await;
+            let _ = this.update(cx, |ui, cx| {
+                // Tanpa internet, pemeriksaan diulang saat launcher dibuka lagi hari ini.
+                if launcher.is_ok() {
+                    ui.prefs.checked = today;
+                    ui.save_prefs();
+                }
+                let new_launcher = launcher.as_ref().is_ok_and(|c| c.newer.is_some());
+                let new_pack = known && modpack.as_ref().is_ok_and(|c| c.newer.is_some());
+                ui.launcher_check = finish(launcher);
+                if ui.variant == variant {
+                    ui.modpack_check = finish(modpack);
+                }
+                if (new_launcher || new_pack) && ui.busy.is_none() {
+                    // Di bawah popup lain yang sudah lebih dulu terbuka.
+                    ui.popups.insert(0, Popup::Update);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    fn check_updates(&mut self, cx: &mut Context<Self>) {
+        self.launcher_check = Load::Busy;
+        self.modpack_check = Load::Busy;
+        let variant = self.variant;
+        let installed = self.installed_label(variant);
+        cx.spawn(async move |this, cx| {
+            let launcher = quietly(check::launcher).await;
+            let modpack = quietly(move || check::modpack(installed, variant)).await;
+            let _ = this.update(cx, |ui, cx| {
+                ui.launcher_check = finish(launcher);
+                ui.modpack_check = finish(modpack);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    // Log.
+
+    fn load_log(&mut self) {
+        self.log_path = official_root().and_then(|root| crash::newest_log(&root.join("game")));
+        self.log = Arc::new(
+            self.log_path
+                .as_deref()
+                .map(|path| crash::tail(path, 3000))
+                .unwrap_or_default(),
+        );
+        self.log_scroll.scroll_to_item(
+            self.log.len().saturating_sub(1),
+            gpui::ScrollStrategy::Bottom,
+        );
+        if !matches!(self.upload, Load::Busy) {
+            self.upload = Load::Idle;
+        }
+    }
+    /// Mengunggah laporan crash bila ada, atau log yang sedang ditampilkan.
+    fn upload_log(&mut self, cx: &mut Context<Self>) {
+        let crash = self.popups.iter().rev().find_map(|popup| match popup {
+            Popup::Crash(found) => found.report.clone(),
+            _ => None,
+        });
+        let path = crash
+            .or_else(|| official_root().and_then(|root| crash::newest_log(&root.join("game"))));
+        let Some(path) = path else {
+            self.upload = Load::Failed("Belum ada log untuk diunggah.".into());
+            cx.notify();
+            return;
+        };
+        self.upload = Load::Busy;
+        cx.spawn(async move |this, cx| {
+            let result = quietly(move || mclogs::upload(&path)).await;
+            let _ = this.update(cx, |ui, cx| {
+                ui.upload = match result {
+                    Ok(url) => {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(url.clone()));
+                        Load::Done(url)
+                    }
+                    Err(error) => Load::Failed(error.to_string()),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
 }
+
+/// Mengecilkan jendela selama bermain, lalu memunculkannya lagi.
+fn show_window(visible: bool, cx: &mut Context<Launcher>) {
+    cx.defer(move |cx| {
+        for handle in cx.windows() {
+            let _ = handle.update(cx, |_, window, _| {
+                if visible {
+                    window.activate_window()
+                } else {
+                    window.minimize_window()
+                }
+            });
+        }
+    });
+}
+fn finished(update: &Update) -> bool {
+    !matches!(
+        update,
+        Update::Progress(_) | Update::Started | Update::Renewed(_) | Update::Ended
+    )
+}
+fn finish(result: anyhow::Result<check::Check>) -> Load<check::Check> {
+    result.map_or_else(|e| Load::Failed(e.to_string()), Load::Done)
+}
+
 impl Drop for Launcher {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed)
     }
 }
+
 fn main() {
     Application::new()
         .with_assets(ui::Assets)
         .run(|cx: &mut App| {
-            let bounds = Bounds::centered(None, size(px(1160.), px(748.)), cx);
+            field::bind(cx);
+            let bounds = Bounds::centered(None, size(px(1180.), px(748.)), cx);
             cx.on_window_closed(|cx| {
                 if cx.windows().is_empty() {
                     cx.quit()
@@ -994,7 +997,7 @@ fn main() {
             .detach();
             cx.open_window(
                 WindowOptions {
-                    window_min_size: Some(size(px(820.), px(540.))),
+                    window_min_size: Some(size(px(860.), px(560.))),
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     titlebar: Some(TitlebarOptions {
                         title: Some("ZokuLauncher".into()),
@@ -1006,116 +1009,10 @@ fn main() {
                 },
                 |window, cx| {
                     window.set_window_title("ZokuLauncher");
-                    cx.new(|cx| {
-                        let focus = cx.focus_handle();
-                        focus.focus(window);
-                        let prefs_path = data_dir().map(|base| base.join("Kazoku/launcher.json"));
-                        let saved = prefs_path.as_deref().map(prefs::load).unwrap_or_default();
-                        let memory = prefs::total_memory();
-                        let ram_max = prefs::ram_max(memory);
-                        let game = saved
-                            .offline_name
-                            .as_deref()
-                            .and_then(|name| Game::offline(name).ok());
-                        let mut launcher = Launcher {
-                            page: Page::Home,
-                            status: "Belum diperiksa".into(),
-                            maintenance: None,
-                            players: None,
-                            discord: None,
-                            ram: saved.ram.unwrap_or(4).clamp(2, ram_max),
-                            ram_max,
-                            variant: saved.variant.unwrap_or(prefs::recommended(memory)),
-                            recommended: prefs::recommended(memory),
-                            memory_gb: memory.map(|bytes| bytes.div_ceil(1 << 30)),
-                            java_args: saved.java_args,
-                            typing_args: false,
-                            prefs_path,
-                            installed: installed_version(),
-                            launcher_check: Lookup::Idle,
-                            modpack_check: Lookup::Idle,
-                            selected: 0,
-                            focus,
-                            draft: game.as_ref().map(|g| g.name.clone()).unwrap_or_default(),
-                            game,
-                            session: guest(),
-                            message: "".into(),
-                            busy: None,
-                            editing: false,
-                            instance_ready: false,
-                            stop: Arc::default(),
-                            playing: false,
-                            quit: Arc::default(),
-                            hovered: Default::default(),
-                            mods: Vec::new(),
-                            extras: Vec::new(),
-                            searching: false,
-                            query: String::new(),
-                            typing_query: false,
-                            search: Search::Idle,
-                            official: Default::default(),
-                            icons: Default::default(),
-                            offer_disable: false,
-                            crash: None,
-                            choosing: false,
-                            picked: false,
-                            offers: None,
-                            log: Vec::new(),
-                            log_name: String::new(),
-                            log_scroll: Default::default(),
-                        };
-                        launcher.instance_ready = launcher.ready();
-                        launcher.refresh_status(cx);
-                        // Jumlah pemain disegarkan selama launcher terbuka.
-                        cx.spawn(async move |this, cx| {
-                            loop {
-                                Timer::after(Duration::from_secs(60)).await;
-                                if this.update(cx, |ui, cx| ui.load_status(cx)).is_err() {
-                                    break;
-                                }
-                            }
-                        })
-                        .detach();
-                        #[cfg(debug_assertions)]
-                        if std::env::args().any(|arg| arg == "--uji-lokal") {
-                            launcher.act(Action::Local, cx);
-                        }
-                        launcher
-                    })
+                    cx.new(|cx| Launcher::new(window, cx))
                 },
             )
             .unwrap();
             cx.activate(true)
         });
-}
-
-// Memakai sesi lokal yang hanya ada di build debug.
-#[cfg(all(test, debug_assertions))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn profil_kustom_dinonaktifkan() {
-        let dir = tempfile::tempdir().unwrap();
-        // SAFETY: tidak ada tes lain yang membaca atau menulis variabel ini.
-        unsafe { std::env::set_var("ZOKU_TEST_ROOT", dir.path()) };
-        let (tx, _rx) = mpsc::channel();
-        for (action, selected) in [(Action::Add, 0), (Action::Next, 0), (Action::Install, 1)] {
-            let result = run(
-                action,
-                selected,
-                Some(Session::Local),
-                None,
-                Arc::default(),
-                Arc::default(),
-                4,
-                prefs::Variant::Regular,
-                &[],
-                &tx,
-            );
-            let error = result.err().expect("profil kustom harus ditolak");
-            assert!(error.to_string().contains("dinonaktifkan"), "{error:#}");
-        }
-        assert!(!dir.path().join("uji-lokal").exists());
-    }
 }

@@ -1,0 +1,555 @@
+//! Pustaka: hasil pencarian dan halaman satu proyek.
+use super::*;
+use crate::{
+    catalog::{Card, Kind, PER_PAGE, Release, Sort, Source},
+    library::{Owned, Project, Tab},
+    packs,
+};
+
+impl Launcher {
+    pub(super) fn library_page(&self, cx: &mut Ui) -> Div {
+        if self.library.open.is_some() {
+            return self.project_page(cx);
+        }
+        let library = &self.library;
+        let kinds = Kind::ALL.map(|kind| (kind, kind.name().into()));
+        let sources = Source::ALL.map(|source| (source, source.name().into()));
+        let filters = row()
+            .flex_shrink_0()
+            .flex_wrap()
+            .pb_3()
+            .child(self.segments(
+                "kind",
+                kinds,
+                library.kind,
+                |ui, kind, _, cx| {
+                    ui.library.kind = kind;
+                    ui.search(0, cx)
+                },
+                cx,
+            ))
+            .child(self.segments(
+                "source",
+                sources,
+                library.source,
+                |ui, source, _, cx| {
+                    ui.library.source = source;
+                    ui.search(0, cx)
+                },
+                cx,
+            ))
+            .child(div().flex_1())
+            .child(self.sort_picker(cx));
+        let search = row()
+            .flex_shrink_0()
+            .pb_3()
+            .child(div().flex_1().child(self.fields.query.clone()))
+            .child(
+                button("search", "Cari", Tone::Primary)
+                    .h(px(38.))
+                    .on_click(cx.listener(|ui, _, _, cx| ui.search(0, cx))),
+            );
+        let content = match &library.hits {
+            Load::Done(hits) if hits.is_empty() => empty(
+                "search",
+                format!(
+                    "Tidak ada {} yang cocok untuk Minecraft {}. Coba kata lain, atau ganti situsnya.",
+                    library.kind.name().to_lowercase(),
+                    crate::setup::VERSION
+                ),
+            )
+            .into_any_element(),
+            Load::Done(hits) => {
+                let mut list = col().gap_2().pb_5().pr_3();
+                if library.kind == Kind::Shader && !packs::shader_ready(&self.mods) {
+                    list = list.child(self.shader_hint());
+                }
+                for (index, card) in hits.iter().enumerate() {
+                    list = list.child(self.hit(index, card, cx));
+                }
+                scroll(
+                    "library-scroll",
+                    &library.scroll,
+                    list.child(self.pager(cx)),
+                )
+                .into_any_element()
+            }
+            state => self
+                .waiting(state, |ui, _, _, cx| ui.search(ui.library.offset, cx), cx)
+                .unwrap_or_else(div)
+                .into_any_element(),
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(self.heading("Pustaka"))
+            .child(search)
+            .child(filters)
+            .child(content)
+    }
+
+    pub(super) fn shader_hint(&self) -> Div {
+        row()
+            .gap_3()
+            .p_3()
+            .rounded(px(9.))
+            .bg(rgb(0x3a2a14))
+            .child(icon("sun", 18., LANTERN_HOT))
+            .child(
+                label(
+                    "Shader baru terlihat di game bila mod Iris terpasang. Cari Iris di tab Mod, atau pakai profil yang sudah membawanya.",
+                    13.,
+                    0xffd9ae,
+                )
+                .flex_1()
+                .min_w_0(),
+            )
+    }
+
+    fn sort_picker(&self, cx: &mut Ui) -> Div {
+        let open = self.menu == Some(Menu::Sort);
+        let mut picker = div().relative().child(
+            row()
+                .id("sort")
+                .h(px(36.))
+                .px_3()
+                .rounded(px(9.))
+                .border_1()
+                .border_color(rgb(if open { LANTERN } else { RULE }))
+                .cursor_pointer()
+                .hover(|d| d.bg(rgb(BOARD_2)))
+                .child(label(self.library.sort.name(), 13., TEXT))
+                .child(icon("down", 13., MUTED))
+                .on_click(cx.listener(|ui, _, _, cx| {
+                    ui.menu = (ui.menu != Some(Menu::Sort)).then_some(Menu::Sort);
+                    cx.notify()
+                })),
+        );
+        if open {
+            let mut menu = col().gap_1().p_2();
+            for (index, sort) in Sort::ALL.into_iter().enumerate() {
+                menu = menu.child(
+                    row()
+                        .id(("menu-sort", index))
+                        .h(px(36.))
+                        .px_3()
+                        .rounded(px(7.))
+                        .cursor_pointer()
+                        .hover(|d| d.bg(rgb(BOARD_2)))
+                        .child(label(
+                            sort.name(),
+                            13.,
+                            if sort == self.library.sort {
+                                LANTERN
+                            } else {
+                                TEXT
+                            },
+                        ))
+                        .on_click(cx.listener(move |ui, _, _, cx| {
+                            ui.menu = None;
+                            ui.library.sort = sort;
+                            ui.search(0, cx)
+                        })),
+                );
+            }
+            picker = picker.child(
+                deferred(
+                    div()
+                        .absolute()
+                        .right_0()
+                        .top(px(42.))
+                        .w(px(200.))
+                        .rounded(px(10.))
+                        .border_1()
+                        .border_color(rgb(RULE))
+                        .bg(rgb(BOARD))
+                        .shadow_lg()
+                        .occlude()
+                        .on_mouse_down_out(cx.listener(|ui, _, _, cx| {
+                            ui.menu = None;
+                            cx.notify()
+                        }))
+                        .child(menu),
+                )
+                .with_priority(1),
+            );
+        }
+        picker
+    }
+
+    fn picture(&self, card: &Card, size: f32) -> Div {
+        let place = div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .size(px(size))
+            .rounded(px(size / 6.))
+            .overflow_hidden()
+            .bg(rgb(BOARD_2));
+        match card.icon.as_deref().and_then(|url| self.pictures.get(url)) {
+            Some(image) => place.child(
+                img(image)
+                    .size(px(size))
+                    .rounded(px(size / 6.))
+                    .object_fit(ObjectFit::Cover),
+            ),
+            None => place.child(icon(
+                match card.kind {
+                    Kind::Mod => "cube",
+                    Kind::Shader => "sun",
+                    Kind::Resource => "picture",
+                },
+                size * 0.45,
+                MUTED,
+            )),
+        }
+    }
+
+    /// Tombol pasang, atau alasan kenapa tidak perlu dipasang.
+    fn install_button(&self, id: ElementId, card: &Card, cx: &mut Ui) -> AnyElement {
+        match self.owned(card) {
+            Owned::Installed => unavailable("Terpasang").into_any_element(),
+            Owned::InPack => unavailable("Di modpack").into_any_element(),
+            Owned::No if self.playing => unavailable("Tutup game dulu").into_any_element(),
+            Owned::No if self.busy.is_some() => unavailable("Tunggu").into_any_element(),
+            Owned::No => {
+                let card = card.clone();
+                button(id, "Pasang", Tone::Primary)
+                    .on_click(cx.listener(move |ui, _, _, cx| {
+                        cx.stop_propagation();
+                        ui.add_from_library(&card, None, cx)
+                    }))
+                    .into_any_element()
+            }
+        }
+    }
+
+    fn hit(&self, index: usize, card: &Card, cx: &mut Ui) -> impl IntoElement {
+        let open = card.clone();
+        row()
+            .id(("hit", index))
+            .p_3()
+            .gap_4()
+            .rounded(px(12.))
+            .bg(rgb(BOARD))
+            .border_1()
+            .border_color(rgb(BOARD))
+            .cursor_pointer()
+            .hover(|d| d.border_color(rgb(RULE)).bg(rgb(0x271f2c)))
+            .child(self.picture(card, 60.))
+            .child(
+                col()
+                    .gap(px(2.))
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        row()
+                            .child(strong(card.title.clone(), 15.).truncate())
+                            .child(
+                                label(format!("oleh {}", card.author), 12., MUTED)
+                                    .flex_shrink_0()
+                                    .max_w(px(180.))
+                                    .truncate(),
+                            ),
+                    )
+                    .child(label(card.summary.clone(), 13., 0xdccfdb).line_clamp(2))
+                    .child(
+                        row()
+                            .gap_3()
+                            .child(label(
+                                format!("{} unduhan", view::compact(card.downloads)),
+                                12.,
+                                MUTED,
+                            ))
+                            .child(label(
+                                format!("Diperbarui {}", view::short_date(&card.updated)),
+                                12.,
+                                MUTED,
+                            )),
+                    ),
+            )
+            .child(self.install_button(("add", index).into(), card, cx))
+            .on_click(cx.listener(move |ui, _, _, cx| ui.open_project(open.clone(), cx)))
+    }
+
+    fn pager(&self, cx: &mut Ui) -> Div {
+        let (page, pages) = self.pages();
+        let offset = self.library.offset;
+        row()
+            .justify_center()
+            .pt_2()
+            .when(page > 1, |d| {
+                d.child(button("page-back", "Sebelumnya", Tone::Plain).on_click(
+                    cx.listener(move |ui, _, _, cx| ui.search(offset.saturating_sub(PER_PAGE), cx)),
+                ))
+            })
+            .child(label(format!("Halaman {page} dari {pages}"), 13., MUTED).px_3())
+            .when(page < pages, |d| {
+                d.child(
+                    button("page-next", "Berikutnya", Tone::Plain).on_click(
+                        cx.listener(move |ui, _, _, cx| ui.search(offset + PER_PAGE, cx)),
+                    ),
+                )
+            })
+    }
+
+    // Halaman proyek.
+
+    fn project_page(&self, cx: &mut Ui) -> Div {
+        let Some(card) = &self.library.open else {
+            return div();
+        };
+        let page_url = match &self.library.project {
+            Load::Done(project) => Some(project.detail.page.clone()),
+            _ => None,
+        };
+        let head = row()
+            .flex_shrink_0()
+            .gap_4()
+            .py_4()
+            .child(self.picture(card, 76.))
+            .child(
+                col()
+                    .gap_1()
+                    .flex_1()
+                    .min_w_0()
+                    .child(title(card.title.clone(), 26.).truncate())
+                    .child(label(card.summary.clone(), 14., 0xdccfdb).line_clamp(2))
+                    .child(
+                        row()
+                            .gap_3()
+                            .when(!card.author.is_empty(), |d| {
+                                d.child(label(format!("oleh {}", card.author), 12., MUTED))
+                            })
+                            .child(label(
+                                format!("{} unduhan", view::compact(card.downloads)),
+                                12.,
+                                MUTED,
+                            ))
+                            .child(label(
+                                format!("Diperbarui {}", view::short_date(&card.updated)),
+                                12.,
+                                MUTED,
+                            )),
+                    ),
+            )
+            .child(self.install_button("project-add".into(), card, cx));
+        let top = row()
+            .flex_shrink_0()
+            .justify_between()
+            .h(px(48.))
+            .child(
+                button("project-back", "Kembali ke hasil", Tone::Plain).on_click(cx.listener(
+                    |ui, _, _, cx| {
+                        ui.library.open = None;
+                        cx.notify()
+                    },
+                )),
+            )
+            .when_some(page_url, |d, url| {
+                d.child(
+                    button(
+                        "project-web",
+                        format!("Buka di {}", card.source.name()),
+                        Tone::Plain,
+                    )
+                    .on_click(cx.listener(move |ui, _, _, cx| ui.open_link(&url, cx))),
+                )
+            });
+        let content = match &self.library.project {
+            Load::Done(project) => self.project_body(project, cx),
+            state => {
+                let card = card.clone();
+                self.waiting(
+                    state,
+                    move |ui, _, _, cx| ui.open_project(card.clone(), cx),
+                    cx,
+                )
+                .unwrap_or_else(div)
+            }
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .pt_2()
+            .child(top)
+            .child(head)
+            .child(content)
+    }
+
+    fn project_body(&self, project: &Project, cx: &mut Ui) -> Div {
+        let shots = project.detail.gallery.len();
+        let mut tabs = vec![(Tab::About, "Deskripsi".into())];
+        if shots > 0 {
+            tabs.push((Tab::Gallery, format!("Galeri ({shots})").into()));
+        }
+        tabs.push((Tab::Versions, "Versi".into()));
+        let content = match self.library.tab {
+            Tab::About if project.blocks.is_empty() => {
+                empty("log", "Pembuatnya belum menulis penjelasan.")
+            }
+            Tab::About => self.blocks("body", &project.blocks),
+            Tab::Gallery => self.gallery(project),
+            Tab::Versions => self.versions(project, cx),
+        };
+        let mut side = col().gap_3().w(px(210.)).flex_shrink_0();
+        if !project.detail.card.categories.is_empty() {
+            let mut tags = row().flex_wrap().gap_1();
+            for name in project.detail.card.categories.iter().take(8) {
+                tags = tags.child(chip(name.replace('-', " "), MUTED));
+            }
+            side = side.child(strong("Kategori", 13.)).child(tags);
+        }
+        if !project.detail.links.is_empty() {
+            side = side.child(strong("Tautan", 13.));
+            for (index, (name, url)) in project.detail.links.iter().enumerate() {
+                let url = url.clone();
+                side = side.child(
+                    row()
+                        .id(("project-link", index))
+                        .cursor_pointer()
+                        .hover(|d| d.opacity(0.8))
+                        .child(icon("external", 14., LANTERN_HOT))
+                        .child(label(name.clone(), 13., LANTERN_HOT))
+                        .on_click(cx.listener(move |ui, _, _, cx| ui.open_link(&url, cx))),
+                );
+            }
+        }
+        if !project.detail.license.is_empty() {
+            side = side.child(strong("Lisensi", 13.)).child(label(
+                project.detail.license.clone(),
+                13.,
+                MUTED,
+            ));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(row().flex_shrink_0().pb_3().child(self.segments(
+                "project-tab",
+                tabs,
+                self.library.tab,
+                |ui, tab, _, cx| ui.show_tab(tab, cx),
+                cx,
+            )))
+            .child(scroll(
+                "project-scroll",
+                &self.library.page_scroll,
+                div()
+                    .flex()
+                    .gap_6()
+                    .pb_6()
+                    .pr_4()
+                    .child(div().flex_1().min_w_0().child(content))
+                    .child(side),
+            ))
+    }
+
+    fn gallery(&self, project: &Project) -> Div {
+        let mut grid = div().grid().grid_cols(2).gap_3();
+        for shot in project.detail.gallery.iter().take(24) {
+            let picture = div()
+                .h(px(180.))
+                .w_full()
+                .rounded(px(10.))
+                .overflow_hidden()
+                .bg(rgb(BOARD))
+                .when_some(self.pictures.get(&shot.url), |d, image| {
+                    d.child(
+                        img(image)
+                            .size_full()
+                            .rounded(px(10.))
+                            .object_fit(ObjectFit::Cover),
+                    )
+                });
+            grid = grid.child(
+                col()
+                    .gap_1()
+                    .child(picture)
+                    .when(!shot.title.is_empty(), |d| {
+                        d.child(label(shot.title.clone(), 12., MUTED).truncate())
+                    }),
+            );
+        }
+        grid
+    }
+
+    fn versions(&self, project: &Project, cx: &mut Ui) -> Div {
+        let list = match &project.releases {
+            Load::Done(list) if list.is_empty() => {
+                return empty(
+                    "cube",
+                    format!(
+                        "Belum ada versi untuk Minecraft {}{}.",
+                        crate::setup::VERSION,
+                        if project.detail.card.kind == Kind::Mod {
+                            " NeoForge"
+                        } else {
+                            ""
+                        }
+                    ),
+                );
+            }
+            Load::Done(list) => list,
+            Load::Failed(error) => return empty("warning", error.clone()),
+            _ => return empty("refresh", "Memuat versi…"),
+        };
+        let mut rows = col().gap_0();
+        for (index, release) in list.iter().take(40).enumerate() {
+            rows = rows.child(self.version(index, release, &project.detail.card, cx));
+        }
+        rows
+    }
+
+    fn version(&self, index: usize, release: &Release, card: &Card, cx: &mut Ui) -> Div {
+        let saved = self
+            .extras
+            .iter()
+            .map(|e| (&e.project, &e.version))
+            .chain(self.saved_packs.iter().map(|s| (&s.project, &s.version)))
+            .any(|(project, version)| *project == card.id && *version == release.id);
+        // Mod yang sudah ada dihapus dulu, supaya dependensinya tetap benar.
+        let blocked = card.kind == Kind::Mod && self.owned(card) != Owned::No;
+        let action =
+            if saved {
+                unavailable("Dipakai").into_any_element()
+            } else if release.file.url.is_none() {
+                unavailable("Hanya di situsnya").into_any_element()
+            } else if blocked || self.busy.is_some() {
+                div().into_any_element()
+            } else {
+                let (card, id) = (card.clone(), release.id.clone());
+                button(("version", index), "Pasang", Tone::Plain)
+                    .on_click(cx.listener(move |ui, _, _, cx| {
+                        ui.add_from_library(&card, Some(id.clone()), cx)
+                    }))
+                    .into_any_element()
+            };
+        row()
+            .py_3()
+            .gap_4()
+            .border_b_1()
+            .border_color(rgb(BOARD_2))
+            .child(
+                col()
+                    .gap_0()
+                    .flex_1()
+                    .min_w_0()
+                    .child(strong(release.name.clone(), 14.).truncate())
+                    .child(label(release.file.name.clone(), 12., MUTED).truncate()),
+            )
+            .when(!release.stable, |d| d.child(chip("Uji coba", LANTERN_HOT)))
+            .child(label(view::short_date(&release.date), 12., MUTED).flex_shrink_0())
+            .child(
+                label(view::size(release.file.size), 12., MUTED)
+                    .flex_shrink_0()
+                    .w(px(70.)),
+            )
+            .child(action)
+    }
+}

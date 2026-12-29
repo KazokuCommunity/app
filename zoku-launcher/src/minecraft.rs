@@ -78,6 +78,15 @@ fn java_settings(java: &Path) -> Result<String> {
 }
 /// Java sistem, atau yang sudah dipasang launcher.
 pub fn java() -> Result<PathBuf> {
+    // Menanyai Java memakan waktu, dan jawabannya tidak berubah selama launcher terbuka.
+    static FOUND: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    if let Some(java) = FOUND.get().filter(|java| java.is_file()) {
+        return Ok(java.clone());
+    }
+    let java = find_java()?;
+    Ok(FOUND.get_or_init(|| java).clone())
+}
+fn find_java() -> Result<PathBuf> {
     if let Some(java) = system_java() {
         return Ok(java);
     }
@@ -108,15 +117,14 @@ pub fn allowed(item: &Value) -> bool {
             continue;
         }
         let os = &rule["os"];
-        if let Some(name) = os["name"].as_str() {
-            if name != env::consts::OS {
-                continue;
-            }
-        }
-        if let Some(arch) = os["arch"].as_str() {
-            if !matches!(arch, "x86_64" | "amd64") {
-                continue;
-            }
+        if os["name"]
+            .as_str()
+            .is_some_and(|name| name != env::consts::OS)
+            || os["arch"]
+                .as_str()
+                .is_some_and(|arch| !matches!(arch, "x86_64" | "amd64"))
+        {
+            continue;
         }
         if !os["version"].is_null() {
             continue;
@@ -206,18 +214,68 @@ fn wait(child: &mut Child, quit: &AtomicBool, grace: Duration) -> std::io::Resul
     }
 }
 
+/// Cara game dijalankan, dari setelan profil.
+#[derive(Clone, Default)]
+pub struct Launch {
+    pub ram: u8,
+    pub java: Option<PathBuf>,
+    /// Argumen Java tambahan.
+    pub args: Vec<String>,
+    pub window: Option<(u16, u16)>,
+    pub fullscreen: bool,
+    pub join: bool,
+}
+impl Launch {
+    /// Argumen Minecraft untuk jendela dan server tujuan.
+    fn game_args(&self, server: Option<String>) -> Vec<String> {
+        let mut args = Vec::new();
+        if let Some((width, height)) = self.window.filter(|_| !self.fullscreen) {
+            args.extend(["--width".into(), width.to_string()]);
+            args.extend(["--height".into(), height.to_string()]);
+        }
+        if self.fullscreen {
+            args.push("--fullscreen".into());
+        }
+        if let Some(server) = server.filter(|_| self.join) {
+            args.extend(["--quickPlayMultiplayer".into(), server]);
+        }
+        args
+    }
+}
+
+/// Alamat server pertama di servers.dat, yang dibawa modpack.
+pub fn first_server(game: &Path) -> Option<String> {
+    // NBT tanpa kompresi: TAG_String (8), panjang nama 2, "ip", lalu panjang isi.
+    const MARK: &[u8] = b"\x08\x00\x02ip";
+    let bytes = fs::read(game.join("servers.dat")).ok()?;
+    let at = bytes.windows(MARK.len()).position(|part| part == MARK)? + MARK.len();
+    let length = usize::from(u16::from_be_bytes([*bytes.get(at)?, *bytes.get(at + 1)?]));
+    let ip = std::str::from_utf8(bytes.get(at + 2..at + 2 + length)?).ok()?;
+    let safe = !ip.is_empty()
+        && ip.len() <= 253
+        && ip
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b));
+    (safe && !ip.starts_with('-')).then(|| ip.to_owned())
+}
+
 /// Menjalankan game sampai selesai. `quit` menghentikannya, `started` dipanggil
 /// setelah prosesnya hidup.
 pub fn play(
     root: &Path,
     player: &Game,
-    ram: u8,
-    extra: &[String],
+    launch: &Launch,
     quit: &AtomicBool,
     started: impl FnOnce(),
 ) -> Result<()> {
-    ensure!((2..=16).contains(&ram), "Batas memori tidak valid");
-    let java = java()?;
+    ensure!((2..=32).contains(&launch.ram), "Batas memori tidak valid");
+    let java = match &launch.java {
+        Some(java) => {
+            check_java(java).context("Java pilihan Anda di Pengaturan profil bukan Java 21 x64")?;
+            java.clone()
+        }
+        None => java()?,
+    };
     let home = java_path(&setup::home()?).context("Minecraft belum dipasang. Tekan UNDUH.")?;
     let game = java_path(&root.join("game"))?;
     let read = |id: &str| -> Result<Value> {
@@ -298,13 +356,13 @@ pub fn play(
         .stdout(Stdio::from(file.try_clone()?))
         .stderr(Stdio::from(file));
     scrub(&mut command);
-    command.arg(format!("-Xmx{ram}G"));
+    command.arg(format!("-Xmx{}G", launch.ram));
     let jvm = args(&vanilla, "jvm")
         .into_iter()
         .chain(args(&loader, "jvm"))
         .map(|arg| (arg, true));
     // Argumen pemain diteruskan apa adanya, setelah argumen bawaan.
-    let extra = extra.iter().map(|arg| (arg.clone(), false));
+    let extra = launch.args.iter().map(|arg| (arg.clone(), false));
     let rest = [loader["mainClass"]
         .as_str()
         .context("Main class tidak ada")?
@@ -313,7 +371,11 @@ pub fn play(
     .chain(args(&vanilla, "game"))
     .chain(args(&loader, "game"))
     .map(|arg| (arg, true));
-    for (mut arg, template) in jvm.chain(extra).chain(rest) {
+    let own = launch
+        .game_args(first_server(&game))
+        .into_iter()
+        .map(|arg| (arg, false));
+    for (mut arg, template) in jvm.chain(extra).chain(rest).chain(own) {
         if !template {
             command.arg(arg);
             continue;
@@ -380,6 +442,35 @@ fn java_version() {
 }
 
 #[test]
+fn jendela_dan_server_mengikuti_profil() -> Result<()> {
+    let game = tempfile::tempdir()?;
+    assert_eq!(first_server(game.path()), None);
+    let nbt = b"\x0a\x00\x00\x09\x00\x07servers\x0a\x00\x00\x00\x01\x08\x00\x04name\x00\x06Kazoku\x08\x00\x02ip\x00\x0emain.zokuy.net\x00\x00";
+    fs::write(game.path().join("servers.dat"), nbt)?;
+    let server = first_server(game.path());
+    assert_eq!(server.as_deref(), Some("main.zokuy.net"));
+    let mut launch = Launch {
+        window: Some((1280, 720)),
+        join: true,
+        ..Launch::default()
+    };
+    assert_eq!(
+        launch.game_args(server.clone()).join(" "),
+        "--width 1280 --height 720 --quickPlayMultiplayer main.zokuy.net"
+    );
+    launch.fullscreen = true;
+    launch.join = false;
+    assert_eq!(launch.game_args(server), ["--fullscreen"]);
+    // Alamat dari modpack tidak bisa menyelipkan argumen lain.
+    fs::write(
+        game.path().join("servers.dat"),
+        b"\x08\x00\x02ip\x00\x06--demo",
+    )?;
+    assert_eq!(first_server(game.path()), None);
+    Ok(())
+}
+
+#[test]
 fn game_dihentikan_dari_launcher() -> Result<()> {
     let sleeper = || {
         let mut command = java_command(Path::new(if cfg!(windows) { "ping" } else { "sleep" }));
@@ -410,8 +501,11 @@ fn process_probe() -> Result<()> {
     play(
         root.path(),
         &Game::offline("Steve")?,
-        4,
-        &["-Dzoku.uji=${apa adanya}".into()],
+        &Launch {
+            ram: 4,
+            args: vec!["-Dzoku.uji=${apa adanya}".into()],
+            ..Launch::default()
+        },
         &AtomicBool::new(false),
         || {},
     )?;

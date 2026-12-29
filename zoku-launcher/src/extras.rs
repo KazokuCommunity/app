@@ -1,14 +1,17 @@
-//! Mod tambahan milik pemain di profil resmi: daftar, pemasangan, dan pencabutan.
-//! Berkasnya disimpan di `tambahan/`; yang aktif disalin ke `game/mods` saat bermain.
+//! Mod tambahan milik pemain: daftar, pemasangan, dan pencabutan.
+//! Tiap profil punya daftarnya sendiri. Berkasnya disimpan bersama di `tambahan/`; yang
+//! aktif disalin ke `game/mods` saat bermain.
 use crate::{
-    modrinth::{Api, Version},
-    pack, view,
+    catalog::{Kind, Need, Release, Source, Store, best, xray},
+    jar, pack,
+    problem::Problem,
+    profil, view,
 };
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
 use std::{
-    collections::HashSet,
+    collections::{BTreeSet, HashSet},
     fs,
     io::Write,
     path::{Path, PathBuf},
@@ -21,8 +24,12 @@ pub struct Extra {
     pub project: String,
     pub version: String,
     pub title: String,
+    /// Kosong untuk berkas dari CurseForge, yang memakai SHA-1.
+    #[serde(default)]
     pub sha512: String,
     pub enabled: bool,
+    #[serde(default)]
+    pub source: Source,
     /// Proyek lain yang dibutuhkan mod ini.
     #[serde(default)]
     pub requires: Vec<String>,
@@ -48,7 +55,10 @@ pub fn path(root: &Path, extra: &Extra) -> PathBuf {
 
 /// Daftar yang rusak atau berisi nama berkas tidak aman diabaikan.
 pub fn load(root: &Path) -> Vec<Extra> {
-    let mut list: Vec<Extra> = fs::read(root.join("tambahan.json"))
+    read(&profil::dir(root))
+}
+fn read(dir: &Path) -> Vec<Extra> {
+    let mut list: Vec<Extra> = fs::read(dir.join(profil::EXTRAS))
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default();
@@ -57,22 +67,29 @@ pub fn load(root: &Path) -> Vec<Extra> {
 }
 
 fn save(root: &Path, list: &[Extra]) -> Result<()> {
-    let mut file = tempfile::NamedTempFile::new_in(root)?;
+    let dir = profil::dir(root);
+    let mut file = tempfile::NamedTempFile::new_in(&dir)?;
     file.write_all(&serde_json::to_vec_pretty(list)?)?;
-    file.persist(root.join("tambahan.json"))?;
+    file.persist(dir.join(profil::EXTRAS))?;
     Ok(())
 }
 
-/// Mod di folder game yang bukan mod tambahan.
-fn official_jars(root: &Path) -> Vec<String> {
-    let extras = load(root);
+/// JAR milik modpack di folder game. Diambil dari catatan pemasangan, karena mod tambahan
+/// bisa punya nama berkas yang sama persis dengan mod modpack.
+pub fn official_jars(root: &Path) -> Vec<String> {
     let mut names = view::mod_files(&root.join("game/mods"));
-    names.retain(|name| !extras.iter().any(|e| e.file.eq_ignore_ascii_case(name)));
+    let record = pack::recorded_mods(root);
+    if record.is_empty() {
+        let extras = load(root);
+        names.retain(|name| !extras.iter().any(|e| e.file.eq_ignore_ascii_case(name)));
+    } else {
+        names.retain(|name| record.contains(name));
+    }
     names
 }
 
 /// Proyek Modrinth dari mod milik modpack resmi.
-pub fn official_projects(root: &Path, api: &Api) -> Result<HashSet<String>> {
+pub fn official_projects(root: &Path, store: &dyn Store) -> Result<HashSet<String>> {
     let hashes = official_jars(root)
         .iter()
         .map(|name| {
@@ -84,7 +101,16 @@ pub fn official_projects(root: &Path, api: &Api) -> Result<HashSet<String>> {
             Ok(hex::encode(hash.finalize()))
         })
         .collect::<Result<Vec<_>>>()?;
-    api.projects_of(&hashes)
+    store.projects_of(&hashes)
+}
+
+/// ID semua mod milik modpack, dibaca langsung dari JAR-nya.
+fn official_ids(root: &Path) -> BTreeSet<String> {
+    official_jars(root)
+        .iter()
+        .filter_map(|name| jar::mod_ids(&root.join("game/mods").join(name)).ok())
+        .flatten()
+        .collect()
 }
 
 /// Menyalakan satu mod beserta semua yang dibutuhkannya.
@@ -98,20 +124,29 @@ fn enable(list: &mut [Extra], project: &str) {
     }
 }
 
+/// Mod yang diminta pemain; `version` kosong berarti versi stabil terbaru.
+pub struct Wanted<'a> {
+    pub project: &'a str,
+    pub version: Option<&'a str>,
+}
+
 /// Versi yang akan dipasang: proyek utama dan dependensi wajib yang belum ada.
 fn resolve(
-    api: &Api,
-    project: &str,
+    store: &dyn Store,
+    wanted: &Wanted,
     official: &HashSet<String>,
     list: &mut [Extra],
     stop: &AtomicBool,
-) -> Result<Vec<Version>> {
-    let mut queue = vec![(Some(project.to_owned()), None::<String>)];
-    let mut chosen: Vec<Version> = Vec::new();
+) -> Result<Vec<Release>> {
+    let mut queue = vec![Need {
+        project: Some(wanted.project.to_owned()),
+        version: wanted.version.map(str::to_owned),
+    }];
+    let mut chosen: Vec<Release> = Vec::new();
     let mut seen = HashSet::new();
-    while let Some((project, pinned)) = queue.pop() {
+    while let Some(need) = queue.pop() {
         ensure!(!stop.load(Ordering::Relaxed), "Dibatalkan");
-        if let Some(id) = &project {
+        if let Some(id) = &need.project {
             if seen.contains(id) || official.contains(id) {
                 continue;
             }
@@ -120,19 +155,23 @@ fn resolve(
                 continue;
             }
         }
-        let exact = match &pinned {
-            Some(id) => api.version(id)?,
+        let exact = match &need.version {
+            Some(id) => store.release(need.project.as_deref(), id)?,
             None => None,
         };
-        let version = match exact {
-            Some(version) => version,
-            None => api.compatible(
-                project
+        let release = match exact {
+            Some(release) => release,
+            None => {
+                let project = need
+                    .project
                     .as_deref()
-                    .context("Mod yang dibutuhkan tidak punya versi yang cocok")?,
-            )?,
+                    .context("Mod yang dibutuhkan tidak punya versi yang cocok")?;
+                best(store.releases(project, Kind::Mod)?).with_context(|| {
+                    format!("Belum ada versi untuk NeoForge {}", crate::setup::VERSION)
+                })?
+            }
         };
-        let id = version.project_id.clone();
+        let id = release.project.clone();
         if official.contains(&id) || list.iter().any(|e| e.project == id) {
             enable(list, &id);
             continue;
@@ -140,34 +179,33 @@ fn resolve(
         if !seen.insert(id) {
             continue;
         }
-        for dependency in &version.dependencies {
-            match dependency.dependency_type.as_str() {
-                "required"
-                    if dependency.project_id.is_some() || dependency.version_id.is_some() =>
-                {
-                    queue.push((dependency.project_id.clone(), dependency.version_id.clone()));
-                }
-                "incompatible" => {
-                    let clash = dependency.project_id.as_ref().is_some_and(|other| {
-                        official.contains(other)
-                            || list.iter().any(|e| e.enabled && &e.project == other)
-                    });
-                    ensure!(!clash, "Tidak cocok dengan mod yang sudah terpasang");
-                }
-                _ => {}
-            }
-        }
-        chosen.push(version);
+        let clash = release.clashes.iter().any(|other| {
+            official.contains(other) || list.iter().any(|e| e.enabled && &e.project == other)
+        });
+        ensure!(!clash, "Tidak cocok dengan mod yang sudah terpasang");
+        queue.extend(release.requires.iter().cloned());
+        chosen.push(release);
         ensure!(chosen.len() <= 32, "Terlalu banyak mod yang dibutuhkan");
     }
     Ok(chosen)
 }
 
+pub fn refuse_xray(names: &[&str]) -> Result<()> {
+    if names.iter().any(|name| xray(name)) {
+        return Err(Problem::new(
+            "X-ray dilarang di Kazoku",
+            "Mod, shader, dan resource pack X-ray tidak bisa dipasang lewat ZokuLauncher.",
+        )
+        .into());
+    }
+    Ok(())
+}
+
 /// Memasang proyek beserta mod yang dibutuhkannya.
 pub fn add(
     root: &Path,
-    api: &Api,
-    project: &str,
+    store: &dyn Store,
+    wanted: &Wanted,
     stop: &AtomicBool,
     progress: impl Fn(String),
 ) -> Result<String> {
@@ -178,16 +216,23 @@ pub fn add(
     );
     let mut list = load(root);
     ensure!(
-        !list.iter().any(|e| e.project == project),
+        !list.iter().any(|e| e.project == wanted.project),
         "Mod ini sudah terpasang"
     );
     progress("Memeriksa mod yang dibutuhkan…".into());
-    let official = official_projects(root, api)?;
+    // Dilewati bila situsnya tidak menjawab; ID di dalam JAR tetap diperiksa di bawah.
+    let official = official_projects(root, store).unwrap_or_default();
     ensure!(
-        !official.contains(project),
+        !official.contains(wanted.project),
         "Mod ini sudah ada di modpack resmi"
     );
-    let versions = resolve(api, project, &official, &mut list, stop)?;
+    let mut ids = official_ids(root);
+    ids.extend(
+        list.iter()
+            .filter_map(|e| jar::mod_ids(&path(root, e)).ok())
+            .flatten(),
+    );
+    let releases = resolve(store, wanted, &official, &mut list, stop)?;
     let folder = root.join("tambahan");
     pack::directory(&folder)?;
     let mut taken: HashSet<String> = official_names
@@ -197,35 +242,45 @@ pub fn add(
         .collect();
     // Semua diunduh dulu; bila satu gagal, berkas sementara terhapus sendiri.
     let mut ready = Vec::new();
-    for version in &versions {
-        let file = version
-            .files
-            .iter()
-            .find(|f| f.primary)
-            .or(version.files.first())
-            .context("Versi ini tidak punya berkas")?;
-        let name = local_name(&file.filename).context("Nama berkas mod tidak bisa dipakai")?;
+    for release in &releases {
+        let main = release.project == wanted.project;
+        let name = local_name(&release.file.name).context("Nama berkas mod tidak bisa dipakai")?;
+        let title = store.detail(&release.project, Kind::Mod)?.card;
+        refuse_xray(&[&title.title, &title.slug, &title.summary, &name])?;
+        progress(format!("Mengunduh {}…", title.title));
+        let downloaded = store.download(&release.file, &folder, stop)?;
+        let own = jar::mod_ids(downloaded.path()).unwrap_or_default();
+        refuse_xray(&own.iter().map(String::as_str).collect::<Vec<_>>())?;
+        if !own.is_disjoint(&ids) {
+            // Dependensi yang sudah dibawa modpack dari situs lain tidak perlu dipasang.
+            ensure!(
+                !main,
+                "{} sudah ada di modpack atau daftar mod Anda",
+                title.title
+            );
+            continue;
+        }
+        ids.extend(own);
         ensure!(
             taken.insert(name.to_ascii_lowercase()),
             "Berkas {name} bentrok dengan mod yang sudah ada"
         );
-        let title = api.title(&version.project_id)?;
-        progress(format!("Mengunduh {title}…"));
-        let downloaded = api.download(file, &folder, stop)?;
-        let requires = version
-            .dependencies
-            .iter()
-            .filter(|d| d.dependency_type == "required")
-            .filter_map(|d| d.project_id.clone())
-            .collect();
         let extra = Extra {
             file: name,
-            project: version.project_id.clone(),
-            version: version.id.clone(),
-            title,
-            sha512: file.hashes.sha512.clone(),
+            project: release.project.clone(),
+            version: release.id.clone(),
+            title: title.title,
+            sha512: match &release.file.hash {
+                crate::catalog::Hash::Sha512(hash) => hash.clone(),
+                crate::catalog::Hash::Sha1(_) => String::new(),
+            },
             enabled: true,
-            requires,
+            source: store.source(),
+            requires: release
+                .requires
+                .iter()
+                .filter_map(|need| need.project.clone())
+                .collect(),
         };
         ready.push((extra, downloaded));
     }
@@ -288,9 +343,15 @@ pub fn remove(root: &Path, project: &str) -> Result<String> {
         .context("Mod tidak ditemukan")?;
     let gone = list.remove(at);
     take_out(root, &gone.file)?;
-    match fs::remove_file(path(root, &gone)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-        _ => {}
+    // Berkasnya tetap disimpan bila profil lain masih memakainya.
+    let shared = profil::others(root)
+        .iter()
+        .any(|dir| read(dir).iter().any(|e| e.file == gone.file));
+    if !shared {
+        match fs::remove_file(path(root, &gone)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
     }
     save(root, &list)?;
     Ok(format!(
@@ -310,16 +371,18 @@ pub fn disable_all(root: &Path) -> Result<String> {
     Ok("Semua mod tambahan dimatikan. Coba MAIN lagi.".into())
 }
 
-/// Mematikan mod tambahan yang ternyata sudah masuk modpack resmi.
-pub fn disable_duplicates(root: &Path, api: &Api) -> Result<Vec<String>> {
+/// Mematikan mod tambahan yang ternyata sudah masuk modpack resmi, dan mod X-ray.
+pub fn disable_duplicates(root: &Path) -> Result<Vec<String>> {
     let mut list = load(root);
     if !list.iter().any(|e| e.enabled) {
         return Ok(Vec::new());
     }
-    let official = official_projects(root, api)?;
+    let official = official_ids(root);
     let mut titles = Vec::new();
     for extra in list.iter_mut().filter(|e| e.enabled) {
-        if official.contains(&extra.project) {
+        let ids = jar::mod_ids(&path(root, extra)).unwrap_or_default();
+        let banned = xray(&extra.title) || xray(&extra.file) || ids.iter().any(|id| xray(id));
+        if banned || !ids.is_disjoint(&official) {
             take_out(root, &extra.file)?;
             extra.enabled = false;
             titles.push(extra.title.clone());
@@ -335,7 +398,12 @@ pub fn disable_duplicates(root: &Path, api: &Api) -> Result<Vec<String>> {
 mod tests {
     use super::*;
     use crate::{
-        modrinth::tests::{mock, put, version},
+        jar::tests::jar,
+        modrinth::{
+            Api,
+            tests::{mock, put, version},
+        },
+        prefs::Variant,
         setup::tests::Files,
     };
     use serde_json::{Value, json};
@@ -346,12 +414,13 @@ mod tests {
     fn installed() -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
         fs::create_dir_all(root.path().join("game/mods")).unwrap();
-        fs::write(root.path().join("game/mods/inti.jar"), b"inti").unwrap();
+        fs::write(root.path().join("game/mods/inti.jar"), jar("inti")).unwrap();
         root
     }
 
     fn publish(api: &Api, files: &Files, project: &str, dependencies: Value) -> Value {
-        let meta = version(api, files, project, "release", dependencies);
+        let body = jar(&format!("mod_{}", project.to_lowercase()));
+        let meta = version(api, files, project, "release", &body, dependencies);
         put(
             files,
             &format!("/v2/project/{project}/version"),
@@ -360,7 +429,8 @@ mod tests {
         put(
             files,
             &format!("/v2/project/{project}"),
-            json!({"title": format!("Mod {project}")})
+            json!({"id": project, "slug": project.to_lowercase(), "title": format!("Mod {project}"),
+                "description": "", "icon_url": null})
                 .to_string()
                 .as_bytes(),
         );
@@ -372,7 +442,11 @@ mod tests {
     }
 
     fn add_now(root: &Path, api: &Api, project: &str) -> Result<String> {
-        add(root, api, project, &AtomicBool::new(false), quiet)
+        let wanted = Wanted {
+            project,
+            version: None,
+        };
+        add(root, api, &wanted, &AtomicBool::new(false), quiet)
     }
 
     #[test]
@@ -390,7 +464,6 @@ mod tests {
     #[test]
     fn mod_dipasang_beserta_yang_dibutuhkan() {
         let (api, files, _) = mock();
-        put(&files, "/v2/version_files", b"{}");
         publish(&api, &files, "AAA", needs("required", "BBB"));
         publish(&api, &files, "BBB", json!([]));
         let root = installed();
@@ -405,10 +478,7 @@ mod tests {
         let main = list.iter().find(|e| e.project == "AAA").unwrap();
         assert_eq!(main.requires, ["BBB"]);
         assert!(main.enabled);
-        assert_eq!(
-            fs::read(path(root.path(), main)).unwrap(),
-            b"isi AAA release"
-        );
+        assert_eq!(fs::read(path(root.path(), main)).unwrap(), jar("mod_aaa"));
         assert!(
             add_now(root.path(), &api, "AAA").is_err(),
             "dipasang dua kali"
@@ -418,7 +488,6 @@ mod tests {
     #[test]
     fn pemasangan_ditolak_tanpa_meninggalkan_berkas() {
         let (api, files, _) = mock();
-        put(&files, "/v2/version_files", b"{}");
         publish(&api, &files, "AAA", json!([]));
         publish(&api, &files, "CCC", needs("incompatible", "AAA"));
         publish(&api, &files, "DDD", needs("required", "EEE"));
@@ -442,19 +511,36 @@ mod tests {
     #[test]
     fn mod_milik_modpack_tidak_dipasang_dan_duplikatnya_dimatikan() {
         let (api, files, _) = mock();
-        put(&files, "/v2/version_files", b"{}");
-        let meta = publish(&api, &files, "AAA", json!([]));
+        publish(&api, &files, "AAA", needs("required", "BBB"));
+        publish(&api, &files, "BBB", json!([]));
         let root = installed();
-        add_now(root.path(), &api, "AAA").unwrap();
-        assert!(disable_duplicates(root.path(), &api).unwrap().is_empty());
+        // BBB sudah dibawa modpack dengan nama berkas lain, jadi hanya AAA yang dipasang.
+        fs::write(
+            root.path().join("game/mods/bbb-dari-situs-lain.jar"),
+            jar("mod_bbb"),
+        )
+        .unwrap();
+        let message = add_now(root.path(), &api, "AAA").unwrap();
+        assert!(!message.contains("BBB"), "{message}");
+        assert!(disable_duplicates(root.path()).unwrap().is_empty());
 
-        // Modpack baru membawa proyek yang sama.
-        put(
-            &files,
-            "/v2/version_files",
-            json!({"hash": meta}).to_string().as_bytes(),
-        );
-        assert_eq!(disable_duplicates(root.path(), &api).unwrap(), ["Mod AAA"]);
+        // Modpack baru membawa mod yang sama, bahkan dengan nama berkas yang sama.
+        fs::write(
+            root.path().join(profil::RECORD),
+            json!({"mods/AAA-release.jar": "x"}).to_string(),
+        )
+        .unwrap();
+        fs::write(
+            root.path().join("game/mods/AAA-release.jar"),
+            jar("mod_aaa"),
+        )
+        .unwrap();
+        assert_eq!(disable_duplicates(root.path()).unwrap(), ["Mod AAA"]);
+        fs::remove_file(root.path().join(profil::RECORD)).unwrap();
+        set_enabled(root.path(), "AAA", true).unwrap();
+        // Atau dengan nama lain.
+        fs::write(root.path().join("game/mods/a-baru.jar"), jar("mod_aaa")).unwrap();
+        assert_eq!(disable_duplicates(root.path()).unwrap(), ["Mod AAA"]);
         assert!(!load(root.path())[0].enabled);
         remove(root.path(), "AAA").unwrap();
         let refused = add_now(root.path(), &api, "AAA").unwrap_err().to_string();
@@ -462,9 +548,59 @@ mod tests {
     }
 
     #[test]
+    fn mod_xray_ditolak() {
+        let (api, files, _) = mock();
+        publish(&api, &files, "AAA", json!([]));
+        put(
+            &files,
+            "/v2/project/AAA",
+            br#"{"id":"AAA","slug":"cave-finder","title":"Cave Finder","description":"An X-Ray mod","icon_url":null}"#,
+        );
+        let root = installed();
+        let refused = add_now(root.path(), &api, "AAA").unwrap_err().to_string();
+        assert!(refused.contains("X-ray"), "{refused}");
+        assert!(load(root.path()).is_empty());
+        // Nama halamannya boleh menipu, tetapi ID di dalam JAR tidak.
+        publish(&api, &files, "BBB", json!([]));
+        let meta = version(
+            &api,
+            &files,
+            "BBB",
+            "release",
+            &jar("advanced_xray"),
+            json!([]),
+        );
+        put(
+            &files,
+            "/v2/project/BBB/version",
+            json!([meta]).to_string().as_bytes(),
+        );
+        assert!(add_now(root.path(), &api, "BBB").is_err());
+    }
+
+    #[test]
+    fn tiap_profil_punya_daftar_sendiri() {
+        let (api, files, _) = mock();
+        publish(&api, &files, "AAA", json!([]));
+        let root = tempfile::tempdir().unwrap();
+        for variant in [Variant::HighEnd, Variant::Regular] {
+            profil::switch(root.path(), variant).unwrap();
+            fs::write(root.path().join("game/mods/inti.jar"), jar("inti")).unwrap();
+            assert!(load(root.path()).is_empty());
+            add_now(root.path(), &api, "AAA").unwrap();
+        }
+        let file = path(root.path(), &load(root.path())[0]);
+        remove(root.path(), "AAA").unwrap();
+        assert!(file.is_file(), "masih dipakai High End");
+        profil::switch(root.path(), Variant::HighEnd).unwrap();
+        assert_eq!(load(root.path()).len(), 1);
+        remove(root.path(), "AAA").unwrap();
+        assert!(!file.exists());
+    }
+
+    #[test]
     fn matikan_dan_hapus_mencabut_berkas_dari_game() {
         let (api, files, _) = mock();
-        put(&files, "/v2/version_files", b"{}");
         publish(&api, &files, "AAA", needs("required", "BBB"));
         publish(&api, &files, "BBB", json!([]));
         let root = installed();

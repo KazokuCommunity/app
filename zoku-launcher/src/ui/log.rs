@@ -1,0 +1,101 @@
+//! Halaman Log: hanya baris yang terlihat yang digambar, jadi log panjang tetap ringan.
+use super::*;
+use gpui::uniform_list;
+
+/// Warna baris log menurut tingkatnya.
+pub(super) fn tone(line: &str) -> u32 {
+    if ["/ERROR]", "/FATAL]", "Exception", "Error:"]
+        .iter()
+        .any(|mark| line.contains(mark))
+    {
+        0xff9d8f
+    } else if line.contains("/WARN]") {
+        LANTERN_HOT
+    } else if line.trim_start().starts_with("at ") {
+        0x9a8f9a
+    } else {
+        0xdccfdb
+    }
+}
+
+impl Launcher {
+    pub(super) fn log_page(&self, cx: &mut Ui) -> Div {
+        let name = self
+            .log_path
+            .as_deref()
+            .and_then(|path| path.file_name())
+            .map(|name| format!("{} · {} baris", name.to_string_lossy(), self.log.len()))
+            .unwrap_or_default();
+        let actions = row()
+            .child(label(name, 12., MUTED).pr_2())
+            .child(
+                button("log-refresh", "Segarkan", Tone::Plain).on_click(cx.listener(
+                    |ui, _, _, cx| {
+                        ui.load_log();
+                        cx.notify()
+                    },
+                )),
+            )
+            .child(
+                button("log-copy", "Salin", Tone::Plain).on_click(cx.listener(|ui, _, _, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(ui.log.join("\n")));
+                    ui.message = "Log disalin".into();
+                    cx.notify()
+                })),
+            )
+            .child(
+                button("log-folder", "Buka folder", Tone::Plain)
+                    .on_click(cx.listener(|ui, _, _, cx| ui.open_folder("game/logs", cx))),
+            )
+            .child(
+                button("log-upload", "Bagikan log", Tone::Primary)
+                    .on_click(cx.listener(|ui, _, w, cx| ui.open(Popup::Upload, w, cx))),
+            );
+        let lines = self.log.clone();
+        let content = if lines.is_empty() {
+            empty(
+                "log",
+                "Belum ada log. Log muncul setelah Minecraft dijalankan.",
+            )
+            .into_any_element()
+        } else {
+            uniform_list("log-lines", lines.len(), move |range, _, _| {
+                range
+                    .map(|index| {
+                        let line = &lines[index];
+                        div()
+                            .h(px(18.))
+                            .px_3()
+                            .whitespace_nowrap()
+                            .text_color(rgb(tone(line)))
+                            .child(SharedString::from(line.clone()))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .track_scroll(self.log_scroll.clone())
+            .with_horizontal_sizing_behavior(gpui::ListHorizontalSizingBehavior::Unconstrained)
+            .size_full()
+            .into_any_element()
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .pb_5()
+            .child(self.heading("Log Minecraft").child(actions))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .py_2()
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(rgb(RULE))
+                    .bg(rgb(0x0f0c13))
+                    .font_family(MONO)
+                    .text_size(px(12.))
+                    .overflow_hidden()
+                    .child(content),
+            )
+    }
+}

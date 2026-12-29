@@ -12,7 +12,7 @@ use std::{
         Mutex, PoisonError,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 pub const VERSION: &str = "1.21.1";
@@ -24,7 +24,7 @@ const NEOFORGE: (&str, &str) = (
     "https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.268/neoforge-21.1.268-installer.jar",
     "616fbe33217edd12e7a74b0264176efa831a1cdd",
 );
-const DOWNLOADERS: usize = 8;
+const DOWNLOADERS: usize = 16;
 
 pub struct Sources<'a> {
     pub versions: &'a str,
@@ -100,6 +100,8 @@ fn http() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(20))
         .timeout_read(Duration::from_secs(30))
+        // Sambungan dipakai lagi; ribuan aset kecil tidak perlu membuka HTTPS baru.
+        .max_idle_connections_per_host(DOWNLOADERS)
         .redirects(3)
         .build()
 }
@@ -121,8 +123,25 @@ fn retry<T>(stop: &AtomicBool, mut attempt: impl FnMut() -> Result<T>) -> Result
     result
 }
 
-fn download(agent: &ureq::Agent, item: &Item, stop: &AtomicBool) -> Result<()> {
-    let valid = || item.path.is_file() && file_sha1(&item.path).is_ok_and(|h| h == item.sha1);
+/// Waktu pemeriksaan lengkap terakhir yang berhasil; `None` berarti periksa semuanya.
+type Checked = Option<SystemTime>;
+
+/// Berkas yang tidak berubah sejak pemeriksaan terakhir tidak perlu dibaca ulang.
+fn untouched(path: &Path, size: u64, checked: Checked) -> bool {
+    let Some(checked) = checked else { return false };
+    fs::metadata(path).is_ok_and(|meta| {
+        meta.is_file()
+            && meta.len() > 0
+            && (size == 0 || meta.len() == size)
+            && meta.modified().is_ok_and(|time| time <= checked)
+    })
+}
+
+fn download(agent: &ureq::Agent, item: &Item, checked: Checked, stop: &AtomicBool) -> Result<()> {
+    let valid = || {
+        untouched(&item.path, item.size, checked)
+            || item.path.is_file() && file_sha1(&item.path).is_ok_and(|h| h == item.sha1)
+    };
     if valid() {
         return Ok(());
     }
@@ -165,6 +184,7 @@ fn download(agent: &ureq::Agent, item: &Item, stop: &AtomicBool) -> Result<()> {
 fn fetch_all(
     items: &[Item],
     label: &str,
+    checked: Checked,
     stop: &AtomicBool,
     report: &(impl Fn(String) + Sync),
 ) -> Result<()> {
@@ -189,7 +209,7 @@ fn fetch_all(
                         let Some(item) = items.get(next.fetch_add(1, Ordering::Relaxed)) else {
                             break;
                         };
-                        if let Err(error) = download(&agent, item, stop) {
+                        if let Err(error) = download(&agent, item, checked, stop) {
                             failed.store(true, Ordering::Relaxed);
                             return Err(error);
                         }
@@ -282,6 +302,7 @@ fn library_items(home: &Path, doc: &Value) -> Result<Vec<Item>> {
 fn minecraft_files(
     sources: &Sources,
     home: &Path,
+    checked: Checked,
     stop: &AtomicBool,
     report: &(impl Fn(String) + Sync),
 ) -> Result<()> {
@@ -291,14 +312,14 @@ fn minecraft_files(
         &doc["downloads"]["client"],
         home.join(format!("versions/{VERSION}/{VERSION}.jar")),
     )?);
-    fetch_all(&items, "Mengunduh Minecraft", stop, report)?;
+    fetch_all(&items, "Mengunduh Minecraft", checked, stop, report)?;
 
     let id = doc["assetIndex"]["id"]
         .as_str()
         .context("Indeks aset kosong")?;
     let index_path = safe_join(&home.join("assets/indexes"), &format!("{id}.json"))?;
     let index = Item::new(&doc["assetIndex"], index_path.clone())?;
-    fetch_all(&[index], "Mengunduh daftar aset", stop, report)?;
+    fetch_all(&[index], "Mengunduh daftar aset", checked, stop, report)?;
     let index = read_json(&index_path).context("Indeks aset rusak")?;
     let objects = home.join("assets/objects");
     let mut items = vec![];
@@ -318,7 +339,7 @@ fn minecraft_files(
             size: object["size"].as_u64().unwrap_or(0),
         });
     }
-    fetch_all(&items, "Mengunduh aset", stop, report)
+    fetch_all(&items, "Mengunduh aset", checked, stop, report)
 }
 
 /// Lokasi Java yang dipasang launcher di dalam folder `home`.
@@ -330,6 +351,7 @@ pub fn java_path_in(home: &Path) -> PathBuf {
 fn java_runtime(
     sources: &Sources,
     home: &Path,
+    checked: Checked,
     stop: &AtomicBool,
     report: &(impl Fn(String) + Sync),
 ) -> Result<PathBuf> {
@@ -363,7 +385,7 @@ fn java_runtime(
             _ => bail!("Jenis berkas Java tidak dikenal: {name}"),
         }
     }
-    fetch_all(&items, "Mengunduh Java 21", stop, report)?;
+    fetch_all(&items, "Mengunduh Java 21", checked, stop, report)?;
     #[cfg(unix)]
     for (name, entry) in files {
         use std::os::unix::fs::PermissionsExt;
@@ -401,6 +423,7 @@ fn neoforge(
     java: &Path,
     home: &Path,
     installer: (&str, &str),
+    checked: Checked,
     stop: &AtomicBool,
     report: &(impl Fn(String) + Sync),
 ) -> Result<()> {
@@ -408,10 +431,12 @@ fn neoforge(
     let client = home.join(PATCHED_CLIENT);
     let marker = home.join(format!("{LOADER}.ok"));
     if loader.is_file()
-        && fs::read_to_string(&marker)
-            .ok()
-            .zip(file_sha1(&client).ok())
-            .is_some_and(|(saved, now)| saved == now)
+        && marker.is_file()
+        && (untouched(&client, 0, checked)
+            || fs::read_to_string(&marker)
+                .ok()
+                .zip(file_sha1(&client).ok())
+                .is_some_and(|(saved, now)| saved == now))
     {
         return Ok(());
     }
@@ -421,6 +446,7 @@ fn neoforge(
     fetch_all(
         &[Item::new(&meta, jar.clone())?],
         "Mengunduh NeoForge",
+        checked,
         stop,
         report,
     )?;
@@ -484,31 +510,41 @@ pub fn installed() -> bool {
         || home().is_ok_and(|home| home.join(format!("{LOADER}.ok")).is_file())
 }
 
+const CHECKED: &str = "diperiksa";
+
 /// Melengkapi Java, Minecraft, dan NeoForge. Aman diulang untuk memperbaiki.
-pub fn prepare(stop: &AtomicBool, report: &(impl Fn(String) + Sync)) -> Result<()> {
+/// `thorough` membaca ulang semua berkas, bukan hanya yang berubah sejak pemeriksaan terakhir.
+pub fn prepare(thorough: bool, stop: &AtomicBool, report: &(impl Fn(String) + Sync)) -> Result<()> {
     if external_home().is_some() {
         return Ok(());
     }
     let home = home()?;
     let _lock = pack::lock(&home)?;
+    let marker = home.join(CHECKED);
+    let checked = fs::metadata(&marker)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .filter(|_| !thorough);
     let java = match minecraft::system_java() {
         Some(java) => java,
         None => {
-            let java = java_runtime(&OFFICIAL, &home, stop, report)?;
+            let java = java_runtime(&OFFICIAL, &home, checked, stop, report)?;
             minecraft::check_java(&java)?;
             java
         }
     };
-    minecraft_files(&OFFICIAL, &home, stop, report)?;
-    neoforge(&java, &home, NEOFORGE, stop, report)?;
+    minecraft_files(&OFFICIAL, &home, checked, stop, report)?;
+    neoforge(&java, &home, NEOFORGE, checked, stop, report)?;
     let loader = read_json(&home.join(format!("versions/{LOADER}/{LOADER}.json")))
         .context("Metadata NeoForge rusak")?;
     fetch_all(
         &library_items(&home, &loader)?,
         "Memeriksa NeoForge",
+        checked,
         stop,
         report,
-    )
+    )?;
+    write_file(&marker, b"")
 }
 
 #[cfg(test)]
@@ -617,13 +653,23 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let item = Item::new(&meta, dir.path().join("sub/a.bin")).unwrap();
         let stop = AtomicBool::new(false);
-        fetch_all(&[item.clone(), item.clone()], "uji", &stop, &quiet).unwrap();
-        fetch_all(&[item.clone()], "uji", &stop, &quiet).unwrap();
+        fetch_all(&[item.clone(), item.clone()], "uji", None, &stop, &quiet).unwrap();
+        fetch_all(&[item.clone()], "uji", None, &stop, &quiet).unwrap();
         assert_eq!(fs::read(&item.path).unwrap(), b"isi");
         assert_eq!(hits.lock().unwrap().len(), 1);
+        // Yang tidak berubah sejak pemeriksaan terakhir tidak dibaca ulang.
+        let later = SystemTime::now() + Duration::from_secs(5);
+        assert!(untouched(&item.path, item.size, Some(later)));
+        assert!(!untouched(&item.path, item.size + 1, Some(later)));
+        assert!(!untouched(
+            &item.path,
+            item.size,
+            Some(SystemTime::UNIX_EPOCH)
+        ));
+        assert!(!untouched(&item.path, item.size, None));
         // Berkas rusak diunduh ulang.
         fs::write(&item.path, b"xxx").unwrap();
-        fetch_all(&[item.clone()], "uji", &stop, &quiet).unwrap();
+        fetch_all(&[item.clone()], "uji", None, &stop, &quiet).unwrap();
         assert_eq!(fs::read(&item.path).unwrap(), b"isi");
         // Isi server yang tidak cocok ditolak dan tidak dipasang.
         files
@@ -631,11 +677,11 @@ pub(crate) mod tests {
             .unwrap()
             .insert("/a.bin".into(), b"jahat".to_vec());
         fs::remove_file(&item.path).unwrap();
-        assert!(fetch_all(&[item.clone()], "uji", &stop, &quiet).is_err());
+        assert!(fetch_all(&[item.clone()], "uji", None, &stop, &quiet).is_err());
         assert!(!item.path.exists());
         // Dibatalkan pemain.
         stop.store(true, Ordering::Relaxed);
-        assert!(fetch_all(&[item], "uji", &stop, &quiet).is_err());
+        assert!(fetch_all(&[item], "uji", None, &stop, &quiet).is_err());
     }
 
     #[test]
@@ -667,7 +713,14 @@ pub(crate) mod tests {
             .collect();
         let lines = Mutex::new(Vec::new());
         let report = |line| lines.lock().unwrap().push(line);
-        fetch_all(&items, "Mengunduh aset", &AtomicBool::new(false), &report).unwrap();
+        fetch_all(
+            &items,
+            "Mengunduh aset",
+            None,
+            &AtomicBool::new(false),
+            &report,
+        )
+        .unwrap();
         assert_eq!(
             lines.lock().unwrap().last().unwrap(),
             "Mengunduh aset 6/6 MB"
@@ -729,7 +782,7 @@ pub(crate) mod tests {
         };
         let home = tempfile::tempdir().unwrap();
         let stop = AtomicBool::new(false);
-        minecraft_files(&sources, home.path(), &stop, &quiet).unwrap();
+        minecraft_files(&sources, home.path(), None, &stop, &quiet).unwrap();
         let read = |p: &str| fs::read(home.path().join(p)).unwrap();
         assert_eq!(read("versions/1.21.1/1.21.1.jar"), b"client");
         assert_eq!(read("libraries/org/example/lib/1/lib-1.jar"), b"lib");
@@ -742,7 +795,7 @@ pub(crate) mod tests {
         assert!(!home.path().join("libraries/mac.jar").exists());
         // Sudah lengkap: tidak perlu jaringan lagi.
         let before = hits.lock().unwrap().len();
-        minecraft_files(&sources, home.path(), &stop, &quiet).unwrap();
+        minecraft_files(&sources, home.path(), None, &stop, &quiet).unwrap();
         assert_eq!(hits.lock().unwrap().len(), before);
     }
 
@@ -779,7 +832,8 @@ pub(crate) mod tests {
             assets: "",
         };
         let home = tempfile::tempdir().unwrap();
-        let path = java_runtime(&sources, home.path(), &AtomicBool::new(false), &quiet).unwrap();
+        let path =
+            java_runtime(&sources, home.path(), None, &AtomicBool::new(false), &quiet).unwrap();
         assert_eq!(path, java_path_in(home.path()));
         assert_eq!(fs::read(path).unwrap(), b"biner");
     }
@@ -830,7 +884,7 @@ public class Fake {
         let java = jdk.join(if cfg!(windows) { "java.exe" } else { "java" });
         let home = tempfile::tempdir().unwrap();
         let stop = AtomicBool::new(false);
-        let install = || neoforge(&java, home.path(), (url, sha1), &stop, &quiet);
+        let install = || neoforge(&java, home.path(), (url, sha1), None, &stop, &quiet);
         install().unwrap();
         let client = home
             .path()

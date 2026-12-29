@@ -1,8 +1,12 @@
 [package]
 name = "zoku-launcher"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2024"
 publish = false
+
+# Makro actions! milik GPUI menyebut sistem yang tidak dikenal versi Rust ini.
+[lints.rust]
+unexpected_cfgs = "allow"
 
 [dependencies]
 gpui = "=0.2.2"
@@ -21,6 +25,9 @@ ureq = { version = "2.12", features = ["json"] }
 url = "2"
 uuid = {version="1",features=["v4"]}
 dirs = "6"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+unicode-segmentation = "1"
+blocking = "1"
 async-fs = "2"
 async_zip = { version = "0.0.17", features = ["deflate"] }
 futures-lite = "2"

@@ -58,18 +58,19 @@ pub fn clean(line: &str) -> String {
     out
 }
 
+/// Paling banyak `size` byte terakhir sebuah berkas.
+pub fn last_bytes(path: &Path, size: u64) -> std::io::Result<Vec<u8>> {
+    let mut file = std::fs::File::open(path)?;
+    let length = file.metadata()?.len();
+    file.seek(SeekFrom::Start(length.saturating_sub(size)))?;
+    let mut bytes = Vec::new();
+    file.take(size).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 /// Paling banyak `lines` baris terakhir sebuah berkas.
 pub fn tail(path: &Path, lines: usize) -> Vec<String> {
-    const WINDOW: u64 = 256 * 1024;
-    let read = || -> std::io::Result<Vec<u8>> {
-        let mut file = std::fs::File::open(path)?;
-        let size = file.metadata()?.len();
-        file.seek(SeekFrom::Start(size.saturating_sub(WINDOW)))?;
-        let mut bytes = Vec::new();
-        file.take(WINDOW).read_to_end(&mut bytes)?;
-        Ok(bytes)
-    };
-    let Ok(bytes) = read() else {
+    let Ok(bytes) = last_bytes(path, 1 << 20) else {
         return Vec::new();
     };
     let text = String::from_utf8_lossy(&bytes);
@@ -117,12 +118,12 @@ const RULES: &[(&[&str], &str, &str)] = &[
             "insufficient memory for the Java",
         ],
         "Memori yang diminta lebih besar dari yang tersedia",
-        "Turunkan Alokasi memori di Pengaturan atau tutup aplikasi lain, lalu coba lagi.",
+        "Turunkan Memori game di Pengaturan profil atau tutup aplikasi lain, lalu coba lagi.",
     ),
     (
         &["OutOfMemoryError"],
         "Memori untuk Minecraft habis",
-        "Naikkan Alokasi memori di Pengaturan, misalnya ke 4–6 GB, dan tutup aplikasi lain.",
+        "Naikkan Memori game di Pengaturan profil, misalnya ke 4–6 GB, dan tutup aplikasi lain.",
     ),
     (
         &[
@@ -131,7 +132,7 @@ const RULES: &[(&[&str], &str, &str)] = &[
             "Could not create the Java Virtual Machine",
         ],
         "Argumen Java tidak dikenali",
-        "Kosongkan atau perbaiki Argumen Java di Pengaturan.",
+        "Kosongkan atau perbaiki Argumen Java di Pengaturan profil.",
     ),
     (
         &[
@@ -140,7 +141,7 @@ const RULES: &[(&[&str], &str, &str)] = &[
             "is not installed",
         ],
         "Ada mod yang membutuhkan mod lain yang belum ada atau versinya tidak cocok",
-        "Pasang mod yang disebut di bawah lewat halaman Mod, atau matikan mod yang memintanya.",
+        "Pasang mod yang disebut di bawah lewat Pustaka, atau matikan mod yang memintanya.",
     ),
     (
         &[
@@ -149,7 +150,7 @@ const RULES: &[(&[&str], &str, &str)] = &[
             "DuplicateModsFoundException",
         ],
         "Ada mod yang sama terpasang dua kali",
-        "Hapus salah satu lewat halaman Mod.",
+        "Hapus salah satu di halaman Terpasang.",
     ),
     (
         &[
@@ -185,7 +186,7 @@ const RULES: &[(&[&str], &str, &str)] = &[
             "ZipException",
         ],
         "Ada berkas yang rusak",
-        "Verifikasi ulang file di Pengaturan. Bila berasal dari mod tambahan, hapus lalu pasang lagi.",
+        "Jalankan Verifikasi berkas di Pengaturan profil. Bila berasal dari mod tambahan, hapus lalu pasang lagi.",
     ),
     (
         &[
