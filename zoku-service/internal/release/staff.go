@@ -197,7 +197,7 @@ WHERE role='admin' AND active AND issuer=$1 AND ($1<>$2 OR c.totp_key IS NOT NUL
 		dbFail(w, e)
 		return
 	}
-	if emailPurpose != "" && !s.queueEmail(emailPurpose, id, emailAddress) {
+	if emailPurpose != "" && !s.queueEmail(emailPurpose, id, emailAddress, indonesian(r)) {
 		reply(w, code, data{"data": data{"id": id, "revision": version, "mail_queued": false}})
 		return
 	}

@@ -37,7 +37,13 @@ FROM zip_pack_uploads j LEFT JOIN packs p ON p.id=j.id ORDER BY j.created_at DES
 		dbFail(w, err)
 		return
 	}
-	list, err := pgx.CollectRows(rows, pgx.RowTo[json.RawMessage])
+	id := indonesian(r)
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (upload map[string]any, err error) {
+		if err = row.Scan(&upload); err == nil {
+			upload["detail"] = say(id, fmt.Sprint(upload["detail"]))
+		}
+		return
+	})
 	if err != nil {
 		dbFail(w, err)
 		return

@@ -16,14 +16,36 @@ function render(markdown: string) {
     return `<p>${inline(block)}</p>`
   }).join('\n')
 }
-const legal: Plugin = {
-  name: 'zoku-legal',
-  transformIndexHtml: html => html.replace(/<!-- isi:(\w+) -->/, (_, name) => render(readFileSync(new URL(`legal/${name}.md`, import.meta.url), 'utf8'))),
+const read = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf8')
+const descriptions: Record<string, string> = {
+  terms: "[[Terms for using Kazoku's website, launcher, modpacks, and Minecraft server.||Ketentuan memakai website, launcher, modpack, dan server Minecraft Kazoku.]]",
+  privacy: '[[What data Kazoku uses, why, and where it is kept.||Data yang dipakai Kazoku, untuk apa, dan di mana disimpan.]]',
+}
+/**
+ * Tiap halaman punya versi Inggris di akar dan versi Indonesia di /id/. Keduanya dari templat
+ * yang sama; [[Inggris||Indonesia]] memilih teksnya.
+ */
+const pages: Plugin = {
+  name: 'zoku-pages',
+  transformIndexHtml: {
+    order: 'pre',
+    handler: (_, { path }) => {
+      const indonesian = path.startsWith('/id/')
+      const page = /(terms|privacy)\/index\.html$/.exec(path)?.[1]
+      let html = read('index.html')
+      if (page) {
+        const text = read(`legal/${page}.${indonesian ? 'id' : 'en'}.md`)
+        const fill: Record<string, string> = { page, description: descriptions[page], title: /^# (.+)$/m.exec(text)![1].trim(), body: render(text) }
+        html = read('legal/page.html').replace(/\{\{(\w+)\}\}/g, (_, name) => fill[name])
+      }
+      return html.replace(/\[\[(.*?)\|\|(.*?)\]\]/g, (_, english, other) => indonesian ? other : english)
+    },
+  },
 }
 
 export default defineConfig({
-  plugins: [legal],
-  build: { rollupOptions: { input: ['index.html', 'ketentuan/index.html', 'privasi/index.html'] } },
+  plugins: [pages],
+  build: { rollupOptions: { input: ['', 'terms/', 'privacy/', 'id/', 'id/terms/', 'id/privacy/'].map(folder => folder + 'index.html') } },
   server: {
     host: "localhost", port: 5173, strictPort: true,
     proxy: {

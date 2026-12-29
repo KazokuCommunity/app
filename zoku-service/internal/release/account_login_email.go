@@ -37,7 +37,7 @@ func (s *Service) startLoginEmail(w http.ResponseWriter, r *http.Request, tx pgx
 		fail(w, 503)
 		return
 	}
-	code := fmt.Sprintf("%08d", number.Int64())
+	code, lang := fmt.Sprintf("%08d", number.Int64()), indonesian(r)
 	browser := random()
 	key := digest(browser)
 	_, err = tx.Exec(r.Context(), `WITH expired AS (DELETE FROM account_login_challenges WHERE expires_at<=now())
@@ -52,8 +52,8 @@ VALUES($1,$2,$3,$4,now()+make_interval(secs=>$5))`, key, digest(browser+code), i
 		defer func() { <-emailWork }()
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		body := "Kode login ZokuAccount: " + code + "\r\n\r\nBerlaku 5 menit. Abaikan email ini jika Anda tidak sedang masuk.\r\n"
-		if err := s.accountMail(ctx, email, "Kode login ZokuAccount", body); err != nil {
+		body := say(lang, "Kode login ZokuAccount") + ": " + code + "\r\n\r\n" + say(lang, "Berlaku 5 menit. Abaikan email ini jika Anda tidak sedang masuk.") + "\r\n"
+		if err := s.accountMail(ctx, email, say(lang, "Kode login ZokuAccount"), body); err != nil {
 			_, _ = s.DB.Exec(ctx, "DELETE FROM account_login_challenges WHERE digest=$1", key)
 			logMail("ZokuAccount: pengiriman kode login gagal", err)
 		}
@@ -74,12 +74,12 @@ func (s *Service) confirmLoginEmail(w http.ResponseWriter, r *http.Request) {
 	}
 	browser, err := r.Cookie(loginEmailCookie)
 	if err != nil || len(browser.Value) != 43 {
-		renderEmail(w, 400, emailScreen{Title: "Mulai login lagi", Message: "Sesi verifikasi tidak tersedia atau sudah kedaluwarsa."})
+		renderEmail(w, r, 400, emailScreen{Title: "Mulai login lagi", Message: "Sesi verifikasi tidak tersedia atau sudah kedaluwarsa."})
 		return
 	}
 	screen := emailScreen{Title: "Verifikasi login", Path: "/auth/login-email", LoginCode: true, Message: "Masukkan kode delapan digit yang dikirim ke email ZokuAccount."}
 	if r.Method == "GET" {
-		renderEmail(w, 200, screen)
+		renderEmail(w, r, 200, screen)
 		return
 	}
 	if r.Header.Get("Origin") != app.origin {
@@ -94,7 +94,7 @@ func (s *Service) confirmLoginEmail(w http.ResponseWriter, r *http.Request) {
 	code := r.PostForm.Get("code")
 	if !loginEmailCode.MatchString(code) {
 		screen.Message = "Masukkan kode delapan digit."
-		renderEmail(w, 400, screen)
+		renderEmail(w, r, 400, screen)
 		return
 	}
 	sum := digest(browser.Value)
@@ -118,7 +118,7 @@ AND a.active AND c.email_verified_at IS NOT NULL FOR UPDATE OF c`,
 		sum, digest(browser.Value+code)).Scan(&id, &device)
 	if errors.Is(err, pgx.ErrNoRows) {
 		screen.Message = "Kode salah, sudah digunakan, atau sudah kedaluwarsa."
-		renderEmail(w, 400, screen)
+		renderEmail(w, r, 400, screen)
 		return
 	}
 	if err != nil {

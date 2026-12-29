@@ -24,41 +24,45 @@ var emailForm = template.Must(template.New("email").Parse(accountLayout + `
 {{template "head" .}}
 <h1>{{.Title}}</h1>
 {{if .Message}}<p class="notice" {{if .Error}}role="alert"{{end}}>{{.Message}}</p>{{end}}
-{{if .Secret}}<p><code>{{.Secret}}</code></p><p>Tambahkan kunci ini ke aplikasi autentikator sebagai TOTP 6 digit, periode 30 detik.</p>{{end}}
+{{if .Secret}}<p><code>{{.Secret}}</code></p><p>{{.T "Add this key to your authenticator app as a 6-digit TOTP with a 30-second period." "Tambahkan kunci ini ke aplikasi autentikator sebagai TOTP 6 digit, periode 30 detik."}}</p>{{end}}
 {{if .Path}}<form method="post" action="{{.Path}}">
 {{if .Token}}<input type="hidden" name="token" value="{{.Token}}">{{end}}
-{{if .LoginCode}}<label for="code">Kode email</label>
+{{if .LoginCode}}<label for="code">{{.T "Email code" "Kode email"}}</label>
 <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9]{8}" required>{{end}}
-{{if .Add}}<label>Nama pengguna <input required name="username" autocomplete="username" maxlength="32"></label>
-<label for="password">Kata sandi</label>
+{{if .Add}}<label>{{.T "Username" "Nama pengguna"}} <input required name="username" autocomplete="username" maxlength="32"></label>
+<label for="password">{{.T "Password" "Kata sandi"}}</label>
 <div class="password-field"><input id="password" required type="password" name="password" autocomplete="current-password" maxlength="128">{{template "password-toggle" "password"}}</div>{{end}}
 {{if or .Add .Recover}}<label>Email <input required type="email" name="email" autocomplete="email" maxlength="254"></label>{{end}}
-{{if .Reset}}<label for="password">Kata sandi baru</label>
+{{if .Reset}}<label for="password">{{.T "New password" "Kata sandi baru"}}</label>
 <div class="password-field"><input id="password" required type="password" name="password" autocomplete="new-password" minlength="{{.PasswordMinimum}}" maxlength="128">{{template "password-toggle" "password"}}</div>
-<label for="confirm-password">Ulangi kata sandi</label>
+<label for="confirm-password">{{.T "Repeat password" "Ulangi kata sandi"}}</label>
 <div class="password-field"><input id="confirm-password" required type="password" name="confirm" autocomplete="new-password" minlength="{{.PasswordMinimum}}" maxlength="128">{{template "password-toggle" "confirm-password"}}</div>{{end}}
-{{if .MFA}}<label for="password">Kata sandi</label>
+{{if .MFA}}<label for="password">{{.T "Password" "Kata sandi"}}</label>
 <div class="password-field"><input id="password" required type="password" name="password" autocomplete="current-password" maxlength="128">{{template "password-toggle" "password"}}</div>{{end}}
 <button>{{.Title}}</button></form>{{end}}
-<nav class="links" aria-label="Navigasi akun"><a href="/auth/login">Ke halaman masuk</a></nav>
+<nav class="links" aria-label="{{.T "Account navigation" "Navigasi akun"}}"><a href="/auth/login">{{.T "Go to sign-in" "Ke halaman masuk"}}</a></nav>
 {{template "foot"}}
 `))
 
 type emailScreen struct {
+	page
 	Title, Message, Path, Token, Secret string
 	Add, Recover, Reset, MFA, Error     bool
 	LoginCode                           bool
 	PasswordMinimum                     int
 }
 
-func renderEmail(w http.ResponseWriter, status int, screen emailScreen) {
+func renderEmail(w http.ResponseWriter, r *http.Request, status int, screen emailScreen) {
+	screen.page = newPage(r)
+	screen.Title, screen.Message = say(screen.ID, screen.Title), say(screen.ID, screen.Message)
+	rememberLang(w, r)
 	screen.Error = status >= 400
 	screen.PasswordMinimum = minAccountPasswordLength
 	writeAccountHTML(w, status)
 	_ = emailForm.Execute(w, screen)
 }
 
-func (s *Service) queueEmail(purpose, id, email string) bool {
+func (s *Service) queueEmail(purpose, id, email string, indonesian bool) bool {
 	select {
 	case emailWork <- struct{}{}:
 	default:
@@ -69,7 +73,7 @@ func (s *Service) queueEmail(purpose, id, email string) bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		if purpose == "changed" {
-			if err := s.accountMail(ctx, email, "Kata sandi ZokuAccount telah diubah", "Kata sandi ZokuAccount Anda telah diperbarui. Hubungi pengelola Kazoku jika Anda tidak meminta perubahan ini.\r\n"); err != nil {
+			if err := s.accountMail(ctx, email, say(indonesian, "Kata sandi ZokuAccount telah diubah"), say(indonesian, "Kata sandi ZokuAccount Anda telah diperbarui. Hubungi pengelola Kazoku jika Anda tidak meminta perubahan ini.")+"\r\n"); err != nil {
 				logMail("ZokuAccount: pengiriman pemberitahuan perubahan kata sandi gagal", err)
 			}
 			return
@@ -101,17 +105,17 @@ WHERE a.active AND c.email=$4 AND ($5='' OR c.account_id=NULLIF($5,'')::uuid) AN
 		if tag.RowsAffected() == 0 {
 			return
 		}
-		link := siteOrigin("WEB") + "/auth/" + path + "?" + url.Values{"token": {token}}.Encode()
-		body := "Buka tautan berikut untuk melanjutkan.\r\n\r\n" + link + "\r\n\r\nTautan berlaku sekali. Abaikan email ini jika Anda tidak memintanya.\r\n"
+		link := siteOrigin("WEB") + "/auth/" + path + "?" + url.Values{"token": {token}, "lang": {map[bool]string{true: "id", false: "en"}[indonesian]}}.Encode()
+		body := say(indonesian, "Buka tautan berikut untuk melanjutkan.") + "\r\n\r\n" + link + "\r\n\r\n" + say(indonesian, "Tautan berlaku sekali. Abaikan email ini jika Anda tidak memintanya.") + "\r\n"
 		if purpose == "invite" {
 			var username string
 			if err := s.DB.QueryRow(ctx, "SELECT username FROM local_credentials WHERE account_id=$1", id).Scan(&username); err != nil {
 				log.Print("ZokuAccount: gagal menyiapkan undangan")
 				return
 			}
-			body = "Nama pengguna yang diundang: " + username + "\r\n\r\n" + body
+			body = say(indonesian, "Nama pengguna yang diundang") + ": " + username + "\r\n\r\n" + body
 		}
-		if err := s.accountMail(ctx, email, subject, body); err != nil {
+		if err := s.accountMail(ctx, email, say(indonesian, subject), body); err != nil {
 			logMail("ZokuAccount: pengiriman email akun gagal", err)
 		}
 	}()
@@ -125,7 +129,7 @@ func (s *Service) accountEmailForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.accountMail == nil {
-		renderEmail(w, 503, emailScreen{Title: "Email akun belum tersedia", Message: "Layanan email ZokuAccount belum dikonfigurasi."})
+		renderEmail(w, r, 503, emailScreen{Title: "Email akun belum tersedia", Message: "Layanan email ZokuAccount belum dikonfigurasi."})
 		return
 	}
 	screen := emailScreen{Path: r.URL.Path}
@@ -148,11 +152,11 @@ func (s *Service) accountEmailForm(w http.ResponseWriter, r *http.Request) {
 		if usesToken {
 			screen.Token = r.URL.Query().Get("token")
 			if len(screen.Token) != 43 {
-				renderEmail(w, 400, emailScreen{Title: "Tautan tidak valid", Message: "Minta tautan baru dari halaman masuk."})
+				renderEmail(w, r, 400, emailScreen{Title: "Tautan tidak valid", Message: "Minta tautan baru dari halaman masuk."})
 				return
 			}
 		}
-		renderEmail(w, 200, screen)
+		renderEmail(w, r, 200, screen)
 		return
 	}
 	if r.Header.Get("Origin") != app.origin {
@@ -176,7 +180,7 @@ func (s *Service) accountEmailForm(w http.ResponseWriter, r *http.Request) {
 	email, valid := accountEmail(r.PostForm.Get("email"))
 	if !valid {
 		screen.Message = "Periksa alamat email."
-		renderEmail(w, 400, screen)
+		renderEmail(w, r, 400, screen)
 		return
 	}
 	if screen.Recover {
@@ -189,11 +193,11 @@ func (s *Service) accountEmailForm(w http.ResponseWriter, r *http.Request) {
 			fail(w, 503)
 			return
 		}
-		if ok && !s.queueEmail("reset", "", email) {
+		if ok && !s.queueEmail("reset", "", email, indonesian(r)) {
 			fail(w, 503)
 			return
 		}
-		renderEmail(w, 202, emailScreen{Title: "Periksa email", Message: "Jika alamat ini terverifikasi pada akun aktif, tautan reset akan dikirim."})
+		renderEmail(w, r, 202, emailScreen{Title: "Periksa email", Message: "Jika alamat ini terverifikasi pada akun aktif, tautan reset akan dikirim."})
 		return
 	}
 	username, password := localLoginFields(r)
@@ -227,14 +231,14 @@ WHERE account_id=$2 AND password_hash=$3 AND email_verified_at IS NULL`, email, 
 		return
 	}
 	if tag.RowsAffected() != 1 {
-		renderEmail(w, 409, emailScreen{Title: "Email tidak diubah", Message: "Alamat yang sudah terverifikasi tidak dapat diubah dari formulir ini."})
+		renderEmail(w, r, 409, emailScreen{Title: "Email tidak diubah", Message: "Alamat yang sudah terverifikasi tidak dapat diubah dari formulir ini."})
 		return
 	}
-	if !s.queueEmail("verify", id, email) {
+	if !s.queueEmail("verify", id, email, indonesian(r)) {
 		fail(w, 503)
 		return
 	}
-	renderEmail(w, 202, emailScreen{Title: "Periksa email", Message: "Buka tautan verifikasi yang dikirim ke alamat Anda."})
+	renderEmail(w, r, 202, emailScreen{Title: "Periksa email", Message: "Buka tautan verifikasi yang dikirim ke alamat Anda."})
 }
 
 func (s *Service) consumeAccountEmail(w http.ResponseWriter, r *http.Request, screen emailScreen) {
@@ -248,7 +252,7 @@ func (s *Service) consumeAccountEmail(w http.ResponseWriter, r *http.Request, sc
 		password := r.PostForm.Get("password")
 		if !validAccountPassword(password) || password != r.PostForm.Get("confirm") {
 			screen.Message = fmt.Sprintf("Gunakan kata sandi minimal %d karakter. Kedua isian harus sama.", minAccountPasswordLength)
-			renderEmail(w, 400, screen)
+			renderEmail(w, r, 400, screen)
 			return
 		}
 	}
@@ -279,7 +283,7 @@ AND ((t.purpose='verify' AND c.email_verified_at IS NULL AND NOT c.invite_pendin
      AND EXISTS(SELECT FROM account_roles WHERE account_id=c.account_id AND role='admin')))
 FOR UPDATE OF c`, sum, purpose).Scan(&id, &email, &savedSalt, &savedHash)
 	if errors.Is(err, pgx.ErrNoRows) {
-		renderEmail(w, 400, emailScreen{Title: "Tautan tidak valid", Message: "Tautan sudah dipakai atau kedaluwarsa. Minta tautan baru."})
+		renderEmail(w, r, 400, emailScreen{Title: "Tautan tidak valid", Message: "Tautan sudah dipakai atau kedaluwarsa. Minta tautan baru."})
 		return
 	}
 	if err != nil {
@@ -339,7 +343,7 @@ FOR UPDATE OF c`, sum, purpose).Scan(&id, &email, &savedSalt, &savedHash)
 		if _, err = tx.Exec(ctx, "UPDATE local_credentials SET email_verified_at=now() WHERE account_id=$1", id); err != nil {
 			var pgErr *pgconn.PgError
 			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-				renderEmail(w, 409, emailScreen{Title: "Email tidak tersedia", Message: "Masukkan alamat lain dari formulir verifikasi."})
+				renderEmail(w, r, 409, emailScreen{Title: "Email tidak tersedia", Message: "Masukkan alamat lain dari formulir verifikasi."})
 				return
 			}
 			fail(w, 503)
@@ -357,17 +361,17 @@ FOR UPDATE OF c`, sum, purpose).Scan(&id, &email, &savedSalt, &savedHash)
 		return
 	}
 	if screen.MFA {
-		renderEmail(w, 200, emailScreen{Title: "Kunci autentikator staf", Message: "Simpan kunci ini sebelum meninggalkan halaman.", Secret: secret})
+		renderEmail(w, r, 200, emailScreen{Title: "Kunci autentikator staf", Message: "Simpan kunci ini sebelum meninggalkan halaman.", Secret: secret})
 		return
 	}
 	if purpose == "invite" {
-		renderEmail(w, 200, emailScreen{Title: "Undangan diterima", Message: "Alamat email terverifikasi. Anda dapat masuk dengan kata sandi baru."})
+		renderEmail(w, r, 200, emailScreen{Title: "Undangan diterima", Message: "Alamat email terverifikasi. Anda dapat masuk dengan kata sandi baru."})
 		return
 	}
 	if screen.Reset {
-		s.queueEmail("changed", id, email)
-		renderEmail(w, 200, emailScreen{Title: "Kata sandi diperbarui", Message: "Sesi lama sudah dicabut. Masuk kembali dengan kata sandi baru."})
+		s.queueEmail("changed", id, email, indonesian(r))
+		renderEmail(w, r, 200, emailScreen{Title: "Kata sandi diperbarui", Message: "Sesi lama sudah dicabut. Masuk kembali dengan kata sandi baru."})
 		return
 	}
-	renderEmail(w, 200, emailScreen{Title: "Email terverifikasi", Message: "Anda sekarang bisa masuk ke ZokuAccount."})
+	renderEmail(w, r, 200, emailScreen{Title: "Email terverifikasi", Message: "Anda sekarang bisa masuk ke ZokuAccount."})
 }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import Icon from '../Icon.svelte'
+  import { t } from '../i18n'
   let { title, close, children }: { title: string; close: () => void; children: Snippet } = $props()
   const id = $props.id()
   let box: HTMLElement
@@ -22,7 +23,7 @@
 </script>
 <div class="shade" role="presentation" onpointerdown={event => { if (event.target === event.currentTarget) close() }}>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby={id} tabindex="-1" bind:this={box} onkeydown={key}>
-    <header><h2 {id}>{title}</h2><button type="button" class="icon modal-close" aria-label="Tutup" onclick={close}><Icon name="close" /></button></header>
+    <header><h2 {id}>{title}</h2><button type="button" class="icon modal-close" aria-label={t('Close', 'Tutup')} onclick={close}><Icon name="close" /></button></header>
     {@render children()}
   </div>
 </div>

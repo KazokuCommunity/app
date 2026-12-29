@@ -35,6 +35,8 @@ body {
   color: var(--ink);
   text-decoration: none;
 }
+a.lang { margin-left: auto; font: 500 .95rem "Segoe UI", Roboto, Arial, sans-serif; color: var(--muted); }
+a.lang:hover { color: var(--ink); text-decoration: underline; }
 .account {
   position: relative;
   place-self: center;

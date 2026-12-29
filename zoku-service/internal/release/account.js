@@ -1,3 +1,6 @@
+const id = document.documentElement.lang === 'id';
+const t = (english, indonesian) => id ? indonesian : english;
+
 for (const toggle of document.querySelectorAll('.password-toggle')) {
   const field = document.getElementById(toggle.getAttribute('aria-controls'));
   if (!(field instanceof HTMLInputElement) || field.type !== 'password') continue;
@@ -8,6 +11,7 @@ for (const toggle of document.querySelectorAll('.password-toggle')) {
     toggle.setAttribute('aria-pressed', String(visible));
   });
 
+  if (id) toggle.setAttribute('aria-label', 'Tampilkan kata sandi');
   toggle.hidden = false;
 }
 
@@ -23,16 +27,16 @@ if (passkey && window.PublicKeyCredential) {
     const result = await response.json().catch(() => null);
     if (!response.ok) {
       throw Error({
-        passkey_rejected: 'Passkey ini tidak terdaftar untuk admin ZokuPanel. Masuk dengan kata sandi, lalu daftarkan di menu Keamanan.',
-        passkey_expired: 'Waktunya habis. Tekan tombolnya sekali lagi.',
-      }[result?.code] ?? (response.status === 429 ? 'Terlalu banyak percobaan. Tunggu beberapa menit.' : 'Server belum bisa memproses passkey. Coba lagi.'));
+        passkey_rejected: t('This passkey isn\'t registered to a ZokuPanel admin. Sign in with your password, then add it in the Security menu.', 'Passkey ini tidak terdaftar untuk admin ZokuPanel. Masuk dengan kata sandi, lalu daftarkan di menu Keamanan.'),
+        passkey_expired: t('Time ran out. Press the button again.', 'Waktunya habis. Tekan tombolnya sekali lagi.'),
+      }[result?.code] ?? (response.status === 429 ? t('Too many attempts. Wait a few minutes.', 'Terlalu banyak percobaan. Tunggu beberapa menit.') : t('The server couldn\'t process the passkey. Try again.', 'Server belum bisa memproses passkey. Coba lagi.')));
     }
     return result.data;
   };
 
   button.addEventListener('click', async () => {
     button.disabled = true;
-    say('Ikuti petunjuk di perangkat Anda.', false);
+    say(t('Follow the prompts on your device.', 'Ikuti petunjuk di perangkat Anda.'), false);
     try {
       const { publicKey } = await send('/auth/passkey/options');
       publicKey.challenge = decode(publicKey.challenge);
@@ -43,10 +47,10 @@ if (passkey && window.PublicKeyCredential) {
         id: credential.id, rawId: encode(credential.rawId), type: credential.type,
         response: { authenticatorData: encode(authenticatorData), clientDataJSON: encode(clientDataJSON), signature: encode(signature), userHandle: userHandle && encode(userHandle) },
       });
-      say('Berhasil. Membuka ZokuPanel…', false);
+      say(t('Done. Opening ZokuPanel…', 'Berhasil. Membuka ZokuPanel…'), false);
       location.assign(next);
     } catch (error) {
-      say(error.name === 'NotAllowedError' ? 'Dibatalkan, atau perangkat ini belum punya passkey untuk ZokuPanel.' : error.message, true);
+      say(error.name === 'NotAllowedError' ? t('Cancelled, or this device has no passkey for ZokuPanel.', 'Dibatalkan, atau perangkat ini belum punya passkey untuk ZokuPanel.') : error.message, true);
       button.disabled = false;
     }
   });

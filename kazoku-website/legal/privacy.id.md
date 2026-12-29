@@ -35,7 +35,7 @@ Setiap layanan di bawah ini menerima alamat IP Anda saat dihubungi, dan memakai 
 
 ## Cookie
 
-Website pemain tidak memakai cookie. Halaman masuk ZokuAccount memakai cookie sesi yang diperlukan supaya pengelola tetap masuk.
+Website pemain tidak memakai cookie. Halaman masuk ZokuAccount dan Panel memakai cookie sesi supaya pengelola tetap masuk, dan cookie yang mengingat pilihan bahasa.
 
 ## Berapa lama disimpan
 

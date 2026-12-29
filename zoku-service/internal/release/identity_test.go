@@ -352,7 +352,7 @@ func TestIdentity(t *testing.T) {
 				t.Fatal("sesi dibuat sebelum kode email diperiksa")
 			}
 		}
-		_, body, _ := strings.Cut(waitMail(email), "Kode login ZokuAccount: ")
+		_, body, _ := strings.Cut(waitMail(email), "ZokuAccount sign-in code: ")
 		code, _, _ := strings.Cut(body, "\r\n")
 		if pending.challenge == "" || !loginEmailCode.MatchString(code) {
 			t.Fatal("cookie tantangan atau kode email tidak valid")

@@ -4,10 +4,11 @@
   import Field from './ui/Field.svelte'
   import FileDrop from './ui/FileDrop.svelte'
   import { isVersion, publish, staff, targets, versionProblem, when, type Operations, type Release, type Tools } from './shared'
+  import { t } from './i18n'
   let { tools, busy }: { tools: Tools; busy: boolean } = $props()
 
   const limit = 128 * 1024 * 1024
-  const states = { draft: 'Belum lengkap', validating: 'Diperiksa', ready: 'Siap terbit', withdrawn: 'Ditarik' }
+  const states = { draft: t('Incomplete', 'Belum lengkap'), validating: t('Checking', 'Diperiksa'), ready: t('Ready to publish', 'Siap terbit'), withdrawn: t('Withdrawn', 'Ditarik') }
   let releases = $state<Release[]>([])
   let target = $state('windows-x86_64'), version = $state(''), file = $state<File>(), percent = $state<number | null>(null)
   let chosen = $state<Release>(), summary = $state(''), body = $state('')
@@ -31,7 +32,7 @@
       await tools.api(staff + 'releases/' + id + '/validate', 'POST', {})
       version = ''; file = undefined
       await load()
-      tools.notify('Installer terunggah dan sedang diperiksa. Setelah siap, tulis catatan lalu terbitkan.')
+      tools.notify(t("Installer uploaded and being checked. When it's ready, write the notes and publish it.", 'Installer terunggah dan sedang diperiksa. Setelah siap, tulis catatan lalu terbitkan.'))
     })
   }
   function open(release: Release) {
@@ -41,22 +42,22 @@
   async function activate() {
     const release = chosen
     if (!release) return
-    const reason = await tools.ask({ title: 'Terbitkan launcher ' + release.version + ' untuk ' + targets[release.target] + '?', text: 'Website langsung menawarkan versi ini. Launcher yang lebih lama menampilkan popup pembaruan.', confirm: 'Terbitkan', reason: 'Menerbitkan versi ' + release.version })
+    const reason = await tools.ask({ title: t('Publish launcher ', 'Terbitkan launcher ') + release.version + t(' for ', ' untuk ') + targets[release.target] + '?', text: t('The website offers this version right away. Older launchers show an update popup.', 'Website langsung menawarkan versi ini. Launcher yang lebih lama menampilkan popup pembaruan.'), confirm: t('Publish', 'Terbitkan'), reason: t('Publishing version ', 'Menerbitkan versi ') + release.version })
     if (reason === null) return
     void tools.run(async () => {
       await publish(tools.api, release, { summary, body }, reason)
       chosen = undefined
       await load()
-      tools.notify('Launcher ' + release.version + ' terbit.')
+      tools.notify('Launcher ' + release.version + t(' published.', ' terbit.'))
     })
   }
   async function withdraw(release: Release) {
-    const reason = await tools.ask({ title: 'Tarik launcher ' + release.version + ' untuk ' + targets[release.target] + '?', text: 'Versi ini tidak bisa diterbitkan lagi. ' + (release.stable ? 'Website tidak menawarkan installer sampai versi lain diterbitkan.' : ''), confirm: 'Tarik versi', danger: true, reason: '' })
+    const reason = await tools.ask({ title: t('Withdraw launcher ', 'Tarik launcher ') + release.version + t(' for ', ' untuk ') + targets[release.target] + '?', text: t("This version can't be published again. ", 'Versi ini tidak bisa diterbitkan lagi. ') + (release.stable ? t('The website offers no installer until another version is published.', 'Website tidak menawarkan installer sampai versi lain diterbitkan.') : ''), confirm: t('Withdraw version', 'Tarik versi'), danger: true, reason: '' })
     if (reason === null) return
     void tools.run(async () => {
       await tools.api(staff + 'releases/' + release.id + '/withdraw', 'POST', { reason })
       await load()
-      tools.notify('Versi ' + release.version + ' ditarik.')
+      tools.notify(t('Version ', 'Versi ') + release.version + t(' withdrawn.', ' ditarik.'))
     })
   }
   onMount(() => {
@@ -68,39 +69,39 @@
 
 <div class="split form-left">
   <section>
-    <h2>Unggah installer</h2>
+    <h2>{t('Upload an installer', 'Unggah installer')}</h2>
     <form novalidate onsubmit={event => { event.preventDefault(); create() }}>
-      <Choice label="Sistem" bind:value={target} options={[
-        { value: 'windows-x86_64', title: 'Windows', text: 'Berkas .exe', note: current('windows-x86_64') ? 'Sekarang ' + current('windows-x86_64') : 'Belum terbit' },
-        { value: 'linux-x86_64', title: 'Linux', text: 'Berkas .tar.gz', note: current('linux-x86_64') ? 'Sekarang ' + current('linux-x86_64') : 'Belum terbit' }]} />
-      <Field label="Nomor versi" bind:value={version} mono max={29} placeholder="0.2.0" hint="Harus sama dengan versi di dalam launcher." check={value => versionProblem(value) || (used ? 'Versi ini sudah pernah diunggah.' : '')} />
-      <FileDrop label="Installer" bind:file accept={target === 'windows-x86_64' ? '.exe' : '.gz'} {limit} {percent} hint="Paling besar 128 MB" />
-      <button class="primary" disabled={busy || !file || !isVersion(version) || used}>{percent === null ? 'Unggah' : 'Mengunggah…'}</button>
+      <Choice label={t('System', 'Sistem')} bind:value={target} options={[
+        { value: 'windows-x86_64', title: 'Windows', text: t('.exe file', 'Berkas .exe'), note: current('windows-x86_64') ? t('Now ', 'Sekarang ') + current('windows-x86_64') : t('Not published yet', 'Belum terbit') },
+        { value: 'linux-x86_64', title: 'Linux', text: t('.tar.gz file', 'Berkas .tar.gz'), note: current('linux-x86_64') ? t('Now ', 'Sekarang ') + current('linux-x86_64') : t('Not published yet', 'Belum terbit') }]} />
+      <Field label={t('Version number', 'Nomor versi')} bind:value={version} mono max={29} placeholder="0.2.0" hint={t('Must match the version inside the launcher.', 'Harus sama dengan versi di dalam launcher.')} check={value => versionProblem(value) || (used ? t('This version was already uploaded.', 'Versi ini sudah pernah diunggah.') : '')} />
+      <FileDrop label="Installer" bind:file accept={target === 'windows-x86_64' ? '.exe' : '.gz'} {limit} {percent} hint={t('Up to 128 MB', 'Paling besar 128 MB')} />
+      <button class="primary" disabled={busy || !file || !isVersion(version) || used}>{percent === null ? t('Upload', 'Unggah') : t('Uploading…', 'Mengunggah…')}</button>
     </form>
   </section>
   <section class="flush">
-    <header><h2>Semua versi</h2></header>
+    <header><h2>{t('All versions', 'Semua versi')}</h2></header>
     <table>
-      <thead><tr><th>Versi</th><th>Keadaan</th><th>Terbit</th><th><span class="sr-only">Tindakan</span></th></tr></thead>
+      <thead><tr><th>{t('Version', 'Versi')}</th><th>{t('State', 'Keadaan')}</th><th>{t('Published', 'Terbit')}</th><th><span class="sr-only">{t('Action', 'Tindakan')}</span></th></tr></thead>
       <tbody>
         {#each releases as item (item.id)}
           <tr class={{ selected: chosen?.id === item.id }}>
             <th scope="row">{targets[item.target]} <span class="version">{item.version}</span>{#if item.summary}<small>{item.summary}</small>{/if}</th>
-            <td><span class={['tag', item.stable ? 'ready' : item.state === 'withdrawn' ? 'failed' : 'pending']}>{item.stable ? 'Terbit' : states[item.state]}</span></td>
+            <td><span class={['tag', item.stable ? 'ready' : item.state === 'withdrawn' ? 'failed' : 'pending']}>{item.stable ? t('Published', 'Terbit') : states[item.state]}</span></td>
             <td class="muted nowrap">{when(item.last_published)}</td>
             <td class="act"><span class="actions end">
-              {#if item.state === 'ready' && !item.stable}<button class="primary" disabled={busy} onclick={() => open(item)}>Terbitkan</button>{/if}
-              {#if item.state === 'ready'}<button disabled={busy} onclick={() => withdraw(item)}>Tarik</button>{/if}
+              {#if item.state === 'ready' && !item.stable}<button class="primary" disabled={busy} onclick={() => open(item)}>{t('Publish', 'Terbitkan')}</button>{/if}
+              {#if item.state === 'ready'}<button disabled={busy} onclick={() => withdraw(item)}>{t('Withdraw', 'Tarik')}</button>{/if}
             </span></td>
           </tr>
           {#if chosen?.id === item.id}
             <tr class="inset"><td colspan="4"><form novalidate onsubmit={event => { event.preventDefault(); void activate() }}>
-              <Field label="Judul perubahan" bind:value={summary} max={160} autofocus hint="Tampil di popup pembaruan launcher." />
-              <Field label="Catatan perubahan" bind:value={body} max={3000} lines={5} placeholder={'- Yang baru\n- Yang diperbaiki'} />
-              <div class="actions"><button class="primary" disabled={busy || !summary.trim() || !body.trim()}>Terbitkan {item.version}</button><button type="button" onclick={() => chosen = undefined}>Batal</button></div>
+              <Field label={t('Headline', 'Judul perubahan')} bind:value={summary} max={160} autofocus hint={t("Shown in the launcher's update popup.", 'Tampil di popup pembaruan launcher.')} />
+              <Field label={t('Changelog', 'Catatan perubahan')} bind:value={body} max={3000} lines={5} placeholder={t("- What's new\n- What was fixed", '- Yang baru\n- Yang diperbaiki')} />
+              <div class="actions"><button class="primary" disabled={busy || !summary.trim() || !body.trim()}>{t('Publish', 'Terbitkan')} {item.version}</button><button type="button" onclick={() => chosen = undefined}>{t('Cancel', 'Batal')}</button></div>
             </form></td></tr>
           {/if}
-        {:else}<tr><td colspan="4" class="muted">Belum ada installer. Unggah yang pertama di sebelah.</td></tr>{/each}
+        {:else}<tr><td colspan="4" class="muted">{t('No installers yet. Upload the first one here.', 'Belum ada installer. Unggah yang pertama di sebelah.')}</td></tr>{/each}
       </tbody>
     </table>
   </section>

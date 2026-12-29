@@ -5,11 +5,12 @@
   import Field from './ui/Field.svelte'
   import FileDrop from './ui/FileDrop.svelte'
   import { bump, isVersion, publish, staff, targets, uploadPack, variants, versionProblem, when, type Operations, type Release, type Tools } from './shared'
+  import { t } from './i18n'
   let { tools, busy }: { tools: Tools; busy: boolean } = $props()
 
   type Upload = { variant: string; version: string; state: 'uploading' | 'pending' | 'ready' | 'failed'; detail: string }
   const limit = 512 * 1024 * 1024
-  const about: Record<string, string> = { minimal: 'RAM 8 GB atau kurang', regular: 'Ditambah mod opsional', highend: 'Untuk PC yang kuat' }
+  const about: Record<string, string> = { minimal: t('8 GB of RAM or less', 'RAM 8 GB atau kurang'), regular: t('Adds optional mods', 'Ditambah mod opsional'), highend: t('For powerful PCs', 'Untuk PC yang kuat') }
   let active = $state<Record<string, string>>({}), uploads = $state<Upload[]>([]), releases = $state<Release[]>([])
   let variant = $state('regular'), version = $state(''), file = $state<File>(), percent = $state<number | null>(null)
   let summary = $state(''), body = $state('')
@@ -35,7 +36,7 @@
       finally { percent = null }
       version = summary = body = ''; file = undefined
       await load()
-      tools.notify('ZIP terunggah. ' + targets[kind] + ' ' + next + ' aktif setelah lolos pemeriksaan.')
+      tools.notify(t('ZIP uploaded. ', 'ZIP terunggah. ') + targets[kind] + ' ' + next + t(' goes live once it passes checks.', ' aktif setelah lolos pemeriksaan.'))
     })
   }
   function open(release: Release) {
@@ -46,16 +47,16 @@
     const release = chosen
     if (!release) return
     const reason = await tools.ask({
-      title: 'Aktifkan ' + targets[release.target] + ' ' + release.version + '?',
-      text: 'Pemain akan mengunduh versi ini. Modpack di server Minecraft harus Anda samakan sendiri.',
-      confirm: 'Aktifkan', reason: 'Kembali ke versi ' + release.version,
+      title: t('Activate ', 'Aktifkan ') + targets[release.target] + ' ' + release.version + '?',
+      text: t('Players will download this version. You need to match the modpack on the Minecraft server yourself.', 'Pemain akan mengunduh versi ini. Modpack di server Minecraft harus Anda samakan sendiri.'),
+      confirm: t('Activate', 'Aktifkan'), reason: t('Back to version ', 'Kembali ke versi ') + release.version,
     })
     if (reason === null) return
     void tools.run(async () => {
       await publish(tools.api, release, { summary: note.summary, body: note.body }, reason, note.evidence)
       chosen = undefined
       await load()
-      tools.notify('Versi ' + release.version + ' aktif.')
+      tools.notify(t('Version ', 'Versi ') + release.version + t(' is live.', ' aktif.'))
     })
   }
   onMount(() => {
@@ -68,66 +69,66 @@
 
 <div class="split wide">
   <section>
-    <h2>Terbitkan versi baru</h2>
+    <h2>{t('Publish a new version', 'Terbitkan versi baru')}</h2>
     <form novalidate onsubmit={event => { event.preventDefault(); send() }}>
-      <Choice label="Profil" bind:value={variant} options={variants.map(value => ({ value, title: targets[value], text: about[value], note: active[value] ? 'Sekarang ' + active[value] : 'Belum terbit' }))} />
-      <Field label="Nomor versi" bind:value={version} mono max={29} placeholder={bump(active[variant], 2)} check={value => versionProblem(value) || (taken ? 'Versi ini sudah pernah terbit.' : '')} />
+      <Choice label={t('Profile', 'Profil')} bind:value={variant} options={variants.map(value => ({ value, title: targets[value], text: about[value], note: active[value] ? t('Now ', 'Sekarang ') + active[value] : t('Not published yet', 'Belum terbit') }))} />
+      <Field label={t('Version number', 'Nomor versi')} bind:value={version} mono max={29} placeholder={bump(active[variant], 2)} check={value => versionProblem(value) || (taken ? t('This version was already published.', 'Versi ini sudah pernah terbit.') : '')} />
       {#if active[variant]}
-        <p class="quick">Naik dari {active[variant]}:
-          <button type="button" class="chip" onclick={() => version = bump(active[variant], 2)}>{bump(active[variant], 2)} perbaikan</button>
-          <button type="button" class="chip" onclick={() => version = bump(active[variant], 1)}>{bump(active[variant], 1)} mod baru</button>
-          <button type="button" class="chip" onclick={() => version = bump(active[variant], 0)}>{bump(active[variant], 0)} perubahan besar</button></p>
+        <p class="quick">{t('Up from', 'Naik dari')} {active[variant]}:
+          <button type="button" class="chip" onclick={() => version = bump(active[variant], 2)}>{bump(active[variant], 2)} {t('fixes', 'perbaikan')}</button>
+          <button type="button" class="chip" onclick={() => version = bump(active[variant], 1)}>{bump(active[variant], 1)} {t('new mods', 'mod baru')}</button>
+          <button type="button" class="chip" onclick={() => version = bump(active[variant], 0)}>{bump(active[variant], 0)} {t('major change', 'perubahan besar')}</button></p>
       {/if}
-      <FileDrop label="Isi modpack" bind:file accept=".zip" {limit} {percent} hint="ZIP, paling besar 512 MB" />
-      <Field label="Judul perubahan" bind:value={summary} max={160} placeholder="Bioma baru dan perbaikan hutan bambu" hint="Tampil di beranda launcher." />
-      <Field label="Catatan perubahan" bind:value={body} max={3000} lines={6} placeholder={'- Mod yang ditambah\n- Yang diperbaiki'} hint="Satu perubahan per baris, diawali tanda -." />
-      <button class="primary" disabled={busy || !ready}>{percent === null ? 'Unggah dan terbitkan' : 'Mengunggah…'}</button>
+      <FileDrop label={t('Modpack contents', 'Isi modpack')} bind:file accept=".zip" {limit} {percent} hint={t('ZIP, up to 512 MB', 'ZIP, paling besar 512 MB')} />
+      <Field label={t('Headline', 'Judul perubahan')} bind:value={summary} max={160} placeholder={t('New biomes and bamboo forest fixes', 'Bioma baru dan perbaikan hutan bambu')} hint={t("Shown on the launcher's home page.", 'Tampil di beranda launcher.')} />
+      <Field label={t('Changelog', 'Catatan perubahan')} bind:value={body} max={3000} lines={6} placeholder={t('- Mods added\n- What was fixed', '- Mod yang ditambah\n- Yang diperbaiki')} hint={t('One change per line, starting with -.', 'Satu perubahan per baris, diawali tanda -.')} />
+      <button class="primary" disabled={busy || !ready}>{percent === null ? t('Upload and publish', 'Unggah dan terbitkan') : t('Uploading…', 'Mengunggah…')}</button>
     </form>
   </section>
   <div>
     {#if waiting || trouble}
       <section>
-        <h2>Unggahan</h2>
+        <h2>{t('Uploads', 'Unggahan')}</h2>
         {#each uploads.filter(item => item.state !== 'ready').slice(0, 3) as item}
-          <p class="job"><span class={['tag', item.state]}>{item.state === 'failed' ? 'Gagal' : item.state === 'pending' ? 'Diperiksa' : 'Diunggah'}</span><span><b>{targets[item.variant]} {item.version}</b>{#if item.detail}<small class="problem">{item.detail}</small>{/if}</span></p>
+          <p class="job"><span class={['tag', item.state]}>{item.state === 'failed' ? t('Failed', 'Gagal') : item.state === 'pending' ? t('Checking', 'Diperiksa') : t('Uploading', 'Diunggah')}</span><span><b>{targets[item.variant]} {item.version}</b>{#if item.detail}<small class="problem">{item.detail}</small>{/if}</span></p>
         {/each}
       </section>
     {/if}
     <section class="guide">
-      <h2>Isi ZIP</h2>
-      <p>Susunannya sama seperti folder game, tanpa folder pembungkus.</p>
+      <h2>{t('What goes in the ZIP', 'Isi ZIP')}</h2>
+      <p>{t('Lay it out like the game folder, with no wrapping folder.', 'Susunannya sama seperti folder game, tanpa folder pembungkus.')}</p>
       <dl>
-        <div><dt><code>mods/</code></dt><dd>Wajib. JAR harus langsung di dalamnya.</dd></div>
-        <div><dt><code>config/</code></dt><dd>Setelan mod.</dd></div>
-        <div><dt><code>servers.dat</code></dt><dd>Daftar server, supaya pemain bisa langsung masuk.</dd></div>
-        <div><dt><code>options.txt</code></dt><dd>Hanya dipasang sekali, lalu menjadi milik pemain.</dd></div>
-        <div><dt><code>shaderpacks/</code> <code>resourcepacks/</code></dt><dd>Boleh ikut.</dd></div>
+        <div><dt><code>mods/</code></dt><dd>{t('Required. JARs must sit directly inside it.', 'Wajib. JAR harus langsung di dalamnya.')}</dd></div>
+        <div><dt><code>config/</code></dt><dd>{t('Mod settings.', 'Setelan mod.')}</dd></div>
+        <div><dt><code>servers.dat</code></dt><dd>{t('The server list, so players can join right away.', 'Daftar server, supaya pemain bisa langsung masuk.')}</dd></div>
+        <div><dt><code>options.txt</code></dt><dd>{t('Installed only once, then it belongs to the player.', 'Hanya dipasang sekali, lalu menjadi milik pemain.')}</dd></div>
+        <div><dt><code>shaderpacks/</code> <code>resourcepacks/</code></dt><dd>{t('Optional.', 'Boleh ikut.')}</dd></div>
       </dl>
-      <p class="muted">Mod tambahan di Regular dan High End harus mod sisi pemain, supaya semua profil bisa masuk server yang sama.</p>
+      <p class="muted">{t('Extra mods in Regular and High End must be client-side, so every profile can join the same server.', 'Mod tambahan di Regular dan High End harus mod sisi pemain, supaya semua profil bisa masuk server yang sama.')}</p>
     </section>
   </div>
 </div>
 <section class="flush">
-  <header><h2>Riwayat versi</h2></header>
+  <header><h2>{t('Version history', 'Riwayat versi')}</h2></header>
   <table>
-    <thead><tr><th>Versi</th><th>Perubahan</th><th>Terbit</th><th><span class="sr-only">Tindakan</span></th></tr></thead>
+    <thead><tr><th>{t('Version', 'Versi')}</th><th>{t('Changes', 'Perubahan')}</th><th>{t('Published', 'Terbit')}</th><th><span class="sr-only">{t('Action', 'Tindakan')}</span></th></tr></thead>
     <tbody>
       {#each releases as item (item.id)}
         <tr class={{ selected: chosen?.id === item.id }}>
           <th scope="row"><span class="nowrap">{targets[item.target]} <span class="version">{item.version}</span></span></th>
-          <td>{#if item.summary}<button class="link left" aria-expanded={show === item.id} onclick={() => show = show === item.id ? '' : item.id}>{item.summary}</button>{#if show === item.id}<p class="notes">{item.body}</p>{/if}{:else}<span class="muted">Tanpa catatan</span>{/if}</td>
+          <td>{#if item.summary}<button class="link left" aria-expanded={show === item.id} onclick={() => show = show === item.id ? '' : item.id}>{item.summary}</button>{#if show === item.id}<p class="notes">{item.body}</p>{/if}{:else}<span class="muted">{t('No notes', 'Tanpa catatan')}</span>{/if}</td>
           <td class="muted nowrap">{when(item.last_published)}</td>
-          <td class="act">{#if item.stable}<span class="tag ready">Aktif</span>{:else}<button disabled={busy} onclick={() => open(item)}>Pakai lagi</button>{/if}</td>
+          <td class="act">{#if item.stable}<span class="tag ready">{t('Active', 'Aktif')}</span>{:else}<button disabled={busy} onclick={() => open(item)}>{t('Use again', 'Pakai lagi')}</button>{/if}</td>
         </tr>
         {#if chosen?.id === item.id}
           <tr class="inset"><td colspan="4"><form novalidate onsubmit={event => { event.preventDefault(); void activate() }}>
-            <Field label="Judul perubahan" bind:value={note.summary} max={160} autofocus />
-            <Field label="Catatan perubahan" bind:value={note.body} max={3000} lines={4} />
-            <Field label="Cadangan dunia yang sudah diperiksa" bind:value={note.evidence} max={200} placeholder="Cadangan 24 Des 08.00, sudah dicoba" />
-            <div class="actions"><button class="primary" disabled={busy || !note.summary.trim() || !note.body.trim() || !note.evidence.trim()}>Aktifkan versi ini</button><button type="button" onclick={() => chosen = undefined}>Batal</button></div>
+            <Field label={t('Headline', 'Judul perubahan')} bind:value={note.summary} max={160} autofocus />
+            <Field label={t('Changelog', 'Catatan perubahan')} bind:value={note.body} max={3000} lines={4} />
+            <Field label={t('Verified world backup', 'Cadangan dunia yang sudah diperiksa')} bind:value={note.evidence} max={200} placeholder={t('Backup from 24 Dec 08:00, restore tested', 'Cadangan 24 Des 08.00, sudah dicoba')} />
+            <div class="actions"><button class="primary" disabled={busy || !note.summary.trim() || !note.body.trim() || !note.evidence.trim()}>{t('Activate this version', 'Aktifkan versi ini')}</button><button type="button" onclick={() => chosen = undefined}>{t('Cancel', 'Batal')}</button></div>
           </form></td></tr>
         {/if}
-      {:else}<tr><td colspan="4" class="muted">Belum ada versi yang diterbitkan.</td></tr>{/each}
+      {:else}<tr><td colspan="4" class="muted">{t('No versions published yet.', 'Belum ada versi yang diterbitkan.')}</td></tr>{/each}
     </tbody>
   </table>
 </section>

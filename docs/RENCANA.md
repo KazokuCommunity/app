@@ -62,6 +62,12 @@ Migrasi database yang sudah ada tidak diedit. Tabel yang tidak dipakai dibiarkan
 - Panel bisa dibuka dengan passkey, di samping kata sandi dan autentikator.
 - Ketentuan Layanan dan Kebijakan Privasi tampil di website dan disetujui di launcher. Naskahnya ditulis dari cara kerja kode, belum diperiksa ahli hukum.
 
+## Diputuskan 29 Desember 2026 (bahasa)
+
+- Launcher, website, Panel, dan installer Windows memakai bahasa Inggris sebagai bawaan. Bahasa Indonesia bisa dipilih.
+- Pemain lama juga pindah ke bahasa Inggris saat memperbarui launcher.
+- zokuManage, `install.sh`, mod login, dan dokumen repo tetap berbahasa Indonesia.
+
 ## Mod tambahan dari Modrinth
 
 Diputuskan bersama desain launcher baru: selama Support dimatikan, semua pemain boleh menambah mod dari Modrinth ke profil resmi. Mod modpack tetap terkunci. Profil kustom terpisah tetap nonaktif. Risiko pemain memasang mod curang diterima pemilik.

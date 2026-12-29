@@ -13,7 +13,7 @@ var accountJS []byte
 
 const accountLayout = `
 {{define "head"}}<!doctype html>
-<html lang="id">
+<html lang="{{if .ID}}id{{else}}en{{end}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -22,10 +22,10 @@ const accountLayout = `
   <script src="/auth/account.js" defer></script>
 </head>
 <body>
-  <header class="masthead"><a href="/">ZokuAccount</a></header>
+  <header class="masthead"><a href="/">ZokuAccount</a>{{if .LangLink}}<a class="lang" href="{{.LangLink}}" lang="{{if .ID}}en{{else}}id{{end}}">{{if .ID}}English{{else}}Bahasa Indonesia{{end}}</a>{{end}}</header>
   <main class="account">{{end}}
 {{define "foot"}}</main></body></html>{{end}}
-{{define "password-toggle"}}<button class="password-toggle" type="button" aria-controls="{{.}}" aria-label="Tampilkan kata sandi" aria-pressed="false" title="Tampilkan atau sembunyikan kata sandi" hidden><span class="eye" aria-hidden="true"></span></button>{{end}}
+{{define "password-toggle"}}<button class="password-toggle" type="button" aria-controls="{{.}}" aria-label="Show password" aria-pressed="false" hidden><span class="eye" aria-hidden="true"></span></button>{{end}}
 `
 
 func writeAccountHTML(w http.ResponseWriter, status int) {

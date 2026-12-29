@@ -1,5 +1,20 @@
 # Alur utama Kazoku
 
+## Bahasa
+
+Website, halaman masuk, ZokuPanel, ZokuLauncher, dan installer Windows tampil dalam bahasa Inggris. Bahasa Indonesia bisa dipilih di semuanya:
+
+| Bagian | Cara mengganti |
+| --- | --- |
+| Website | tautan di menu atas; versi Indonesia ada di `/id/` |
+| Halaman masuk dan Panel | tautan di pojok kanan atas, atau di bawah menu Panel; disimpan di cookie `zoku_lang` |
+| Launcher | popup pertama, atau **Launcher settings** |
+| Installer | jendela pertama; pembaruan otomatis tidak menanyakannya |
+
+Email akun mengikuti bahasa orang yang memintanya. Catatan rilis dan pengumuman tampil persis seperti yang ditulis admin. Dokumen ini menyebut tombol dengan nama Indonesianya.
+
+Teks baru ditulis berpasangan di tempat dipakainya: `t("English", "Indonesia")` di launcher dan Panel, `[[English||Indonesia]]` di website. Pesan halaman akun ada di `zoku-service/internal/release/lang.go`.
+
 ## ZokuPanel dan ZokuService
 
 Masuk sebagai admin. Halaman **Ringkasan** menampilkan apa yang masih perlu disiapkan.
@@ -59,7 +74,7 @@ Modpack bersifat publik: siapa pun yang tahu alamatnya bisa mengunduh. Unggah ha
 
 ## ZokuLauncher
 
-Saat pertama dibuka, launcher meminta persetujuan [Ketentuan Layanan](../kazoku-website/legal/ketentuan.md) dan [Kebijakan Privasi](../kazoku-website/legal/privasi.md). Naskah yang sama tampil di website, di `/ketentuan/` dan `/privasi/`. Kalau isinya berubah penting, naikkan `TERMS` di `zoku-launcher/src/main.rs` supaya pemain diminta menyetujui lagi.
+Saat pertama dibuka, launcher meminta persetujuan [Ketentuan Layanan](../kazoku-website/legal/terms.id.md) dan [Kebijakan Privasi](../kazoku-website/legal/privacy.id.md). Naskah yang sama tampil di website, di `/terms/` dan `/privacy/` (Inggris) serta `/id/terms/` dan `/id/privacy/`. Ubah kedua bahasa bersamaan. Kalau isinya berubah penting, naikkan `TERMS` di `zoku-launcher/src/main.rs` supaya pemain diminta menyetujui lagi.
 
 Launcher menyarankan modpack Minimal untuk komputer dengan RAM 8 GB atau kurang; High End tidak pernah disarankan otomatis. Profil dipilih di kiri bawah. Tombol utamanya **UNDUH** selama profil yang dipilih belum terpasang, **MAIN** bila sudah, dan **BERHENTI** selama Minecraft berjalan. **BERHENTI** menutup Minecraft seperti tombol X, lalu mematikannya bila belum tertutup setelah 20 detik.
 

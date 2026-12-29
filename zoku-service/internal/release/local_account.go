@@ -32,40 +32,41 @@ var passwordWork = make(chan struct{}, 4)
 
 var accountForm = template.Must(template.New("account").Parse(accountLayout + `
 {{template "head" .}}
-{{if .Panel}}<p class="context">Akses admin ZokuPanel</p>{{end}}
+{{if .Panel}}<p class="context">{{.T "ZokuPanel admin access" "Akses admin ZokuPanel"}}</p>{{end}}
 <h1>{{.Title}}</h1>
 {{if .Message}}<p class="notice" {{if .Error}}role="alert"{{end}}>{{.Message}}</p>{{end}}
 {{if .Passkey}}<div class="passkey" hidden>
-<button type="button" id="passkey-login">Masuk dengan passkey</button>
-<p class="hint" id="passkey-status" role="status">Sidik jari, wajah, atau PIN perangkat. Tanpa kata sandi dan kode.</p>
-<p class="divider"><span>atau dengan kata sandi</span></p>
+<button type="button" id="passkey-login">{{.T "Sign in with a passkey" "Masuk dengan passkey"}}</button>
+<p class="hint" id="passkey-status" role="status">{{.T "Fingerprint, face, or device PIN. No password or code." "Sidik jari, wajah, atau PIN perangkat. Tanpa kata sandi dan kode."}}</p>
+<p class="divider"><span>{{.T "or with a password" "atau dengan kata sandi"}}</span></p>
 </div>{{end}}
 {{if .Form}}<form method="post">
-<label for="username">Nama pengguna</label>
+<label for="username">{{.T "Username" "Nama pengguna"}}</label>
 <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" required {{if .Register}}aria-describedby="username-help"{{end}}>
-{{if .Register}}<p class="hint" id="username-help">3–32 karakter. Gunakan huruf, angka, titik, garis bawah, atau tanda hubung.</p>{{end}}
+{{if .Register}}<p class="hint" id="username-help">{{.T "3–32 characters. Use letters, numbers, dots, underscores, or hyphens." "3–32 karakter. Gunakan huruf, angka, titik, garis bawah, atau tanda hubung."}}</p>{{end}}
 {{if .EmailInput}}<label for="email">Email</label><input id="email" type="email" name="email" autocomplete="email" maxlength="254" required>{{end}}
-<label for="password">Kata sandi</label>
+<label for="password">{{.T "Password" "Kata sandi"}}</label>
 <div class="password-field">
 <input id="password" name="password" type="password" autocomplete="{{if .Register}}new-password{{else}}current-password{{end}}" maxlength="128" required {{if .Register}}minlength="{{.PasswordMinimum}}" aria-describedby="password-help"{{end}}>
 {{template "password-toggle" "password"}}
 </div>
-{{if .Register}}<p class="hint" id="password-help">Minimal {{.PasswordMinimum}} karakter.</p>{{end}}
-{{if .Device}}<label for="code">Kode dari aplikasi</label><input id="code" name="code" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" required>{{end}}
-{{if .Device}}<details {{if .Error}}open{{end}}><summary>Login CLI staf</summary>{{end}}
-{{if or .StaffAuthenticator .Device}}<label for="totp">Kode autentikator staf</label><input id="totp" name="totp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" {{if .StaffAuthenticator}}required aria-describedby="totp-help"{{end}}>{{if .StaffAuthenticator}}<p id="totp-help">Masukkan kode 6 digit dari aplikasi autentikator yang ditautkan ke ZokuAccount staf.</p>{{end}}{{end}}
+{{if .Register}}<p class="hint" id="password-help">{{.T "At least" "Minimal"}} {{.PasswordMinimum}} {{.T "characters." "karakter."}}</p>{{end}}
+{{if .Device}}<label for="code">{{.T "Code from the app" "Kode dari aplikasi"}}</label><input id="code" name="code" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" required>{{end}}
+{{if .Device}}<details {{if .Error}}open{{end}}><summary>{{.T "Staff CLI sign-in" "Login CLI staf"}}</summary>{{end}}
+{{if or .StaffAuthenticator .Device}}<label for="totp">{{.T "Staff authenticator code" "Kode autentikator staf"}}</label><input id="totp" name="totp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" {{if .StaffAuthenticator}}required aria-describedby="totp-help"{{end}}>{{if .StaffAuthenticator}}<p id="totp-help">{{.T "Enter the 6-digit code from the authenticator app linked to your staff ZokuAccount." "Masukkan kode 6 digit dari aplikasi autentikator yang ditautkan ke ZokuAccount staf."}}</p>{{end}}{{end}}
 {{if .Device}}</details>{{end}}
-<button type="submit">{{if .Register}}Buat akun{{else if .Device}}Setujui login{{else}}Masuk{{end}}</button>
+<button type="submit">{{if .Register}}{{.T "Create account" "Buat akun"}}{{else if .Device}}{{.T "Approve sign-in" "Setujui login"}}{{else}}{{.T "Sign in" "Masuk"}}{{end}}</button>
 </form>{{end}}
-<nav class="links" aria-label="Navigasi akun">
-{{if .Register}}<a href="/auth/login">Sudah punya akun? Masuk</a>{{else if .OfferRegister}}<a href="/auth/register">Buat akun</a>{{end}}
-{{if .EmailLinks}}<a href="/auth/recover">Lupa kata sandi?</a><a href="/auth/email">Verifikasi email</a>{{end}}
-<a href="/">Kembali</a>
+<nav class="links" aria-label="{{.T "Account navigation" "Navigasi akun"}}">
+{{if .Register}}<a href="/auth/login">{{.T "Already have an account? Sign in" "Sudah punya akun? Masuk"}}</a>{{else if .OfferRegister}}<a href="/auth/register">{{.T "Create account" "Buat akun"}}</a>{{end}}
+{{if .EmailLinks}}<a href="/auth/recover">{{.T "Forgot password?" "Lupa kata sandi?"}}</a><a href="/auth/email">{{.T "Verify email" "Verifikasi email"}}</a>{{end}}
+<a href="/">{{.T "Back" "Kembali"}}</a>
 </nav>
 {{template "foot"}}
 `))
 
 type accountScreen struct {
+	page
 	EmailInput, EmailLinks, Error, StaffAuthenticator bool
 	Title, Message                                    string
 	PasswordMinimum                                   int
@@ -73,7 +74,10 @@ type accountScreen struct {
 	Passkey                                           bool
 }
 
-func renderAccount(w http.ResponseWriter, code int, form accountScreen) {
+func renderAccount(w http.ResponseWriter, r *http.Request, code int, form accountScreen) {
+	form.page = newPage(r)
+	form.Title, form.Message = say(form.ID, form.Title), say(form.ID, form.Message)
+	rememberLang(w, r)
 	form.Error = code >= 400
 	form.PasswordMinimum = minAccountPasswordLength
 	writeAccountHTML(w, code)
@@ -229,7 +233,7 @@ func (s *Service) localForm(w http.ResponseWriter, r *http.Request, app site) {
 			return
 		}
 		if s.requireLoginEmail && s.accountMail == nil {
-			renderAccount(w, 503, accountScreen{Title: "Pendaftaran belum tersedia", Message: "Email ZokuAccount belum dikonfigurasi."})
+			renderAccount(w, r, 503, accountScreen{Title: "Pendaftaran belum tersedia", Message: "Email ZokuAccount belum dikonfigurasi."})
 			return
 		}
 		screen.Title, screen.Register, screen.OfferRegister = "Buat ZokuAccount", true, false
@@ -243,12 +247,12 @@ func (s *Service) localForm(w http.ResponseWriter, r *http.Request, app site) {
 		screen.Message = "Masukkan kode yang tampil di launcher atau CLI."
 	}
 	if r.Method == "GET" {
-		renderAccount(w, 200, screen)
+		renderAccount(w, r, 200, screen)
 		return
 	}
 	if r.Header.Get("Origin") != app.origin {
 		screen.Message = "Formulir harus dikirim dari halaman ini. Muat ulang halaman dan coba lagi."
-		renderAccount(w, 403, screen)
+		renderAccount(w, r, 403, screen)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
@@ -259,7 +263,7 @@ func (s *Service) localForm(w http.ResponseWriter, r *http.Request, app site) {
 	username, password := localLoginFields(r)
 	if !usernamePattern.MatchString(username) || !validAccountPassword(password) {
 		screen.Message = "Periksa nama pengguna dan kata sandi."
-		renderAccount(w, 400, screen)
+		renderAccount(w, r, 400, screen)
 		return
 	}
 	if !s.limitAuth(w, r, "password:global", 120) || !s.limitAuth(w, r, "password:"+username, 10) {
@@ -277,7 +281,7 @@ func (s *Service) localForm(w http.ResponseWriter, r *http.Request, app site) {
 			email, valid = accountEmail(r.PostForm.Get("email"))
 			if !valid {
 				screen.Message = "Periksa alamat email."
-				renderAccount(w, 400, screen)
+				renderAccount(w, r, 400, screen)
 				return
 			}
 			if !s.limitAuth(w, r, "verify:recipient:"+hex.EncodeToString(digest(email)), 3) {
@@ -289,18 +293,18 @@ func (s *Service) localForm(w http.ResponseWriter, r *http.Request, app site) {
 			var pgErr *pgconn.PgError
 			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 				screen.Message = "Nama pengguna tidak tersedia."
-				renderAccount(w, 409, screen)
+				renderAccount(w, r, 409, screen)
 			} else {
 				fail(w, 503)
 			}
 			return
 		}
 		if screen.EmailInput {
-			if !s.queueEmail("verify", id, email) {
-				renderAccount(w, 201, accountScreen{Title: "Akun terdaftar", Message: "Pengiriman sedang sibuk. Gunakan formulir kirim ulang verifikasi.", EmailLinks: true})
+			if !s.queueEmail("verify", id, email, indonesian(r)) {
+				renderAccount(w, r, 201, accountScreen{Title: "Akun terdaftar", Message: "Pengiriman sedang sibuk. Gunakan formulir kirim ulang verifikasi.", EmailLinks: true})
 				return
 			}
-			renderAccount(w, 201, accountScreen{Title: "Periksa email", Message: "Buka tautan untuk memverifikasi alamat Anda. Jika pesan belum tiba, kirim ulang dari halaman masuk.", EmailLinks: true})
+			renderAccount(w, r, 201, accountScreen{Title: "Periksa email", Message: "Buka tautan untuk memverifikasi alamat Anda. Jika pesan belum tiba, kirim ulang dari halaman masuk.", EmailLinks: true})
 			return
 		}
 		http.Redirect(w, r, "/auth/login", 303)
@@ -309,7 +313,7 @@ func (s *Service) localForm(w http.ResponseWriter, r *http.Request, app site) {
 	id, hash, err := s.passwordAccount(ctx, username, password)
 	if errors.Is(err, pgx.ErrNoRows) {
 		screen.Message = "Nama pengguna atau kata sandi salah."
-		renderAccount(w, 401, screen)
+		renderAccount(w, r, 401, screen)
 		return
 	}
 	if err != nil {
@@ -337,7 +341,7 @@ WHERE c.account_id=$1 AND c.password_hash=$2 AND a.active FOR UPDATE OF c`, id, 
 	}
 	if pendingEmail {
 		screen.Message = "Verifikasi alamat email sebelum masuk."
-		renderAccount(w, 403, screen)
+		renderAccount(w, r, 403, screen)
 		return
 	}
 	var authTime *time.Time
@@ -368,7 +372,7 @@ WHERE c.account_id=$1 AND c.password_hash=$2 AND a.active FOR UPDATE OF c`, id, 
 		}
 		if !staff {
 			screen.Message = "Akun ini memerlukan peran Admin untuk masuk ke ZokuPanel."
-			renderAccount(w, 403, screen)
+			renderAccount(w, r, 403, screen)
 			return
 		}
 		now := time.Now()
@@ -377,7 +381,7 @@ WHERE c.account_id=$1 AND c.password_hash=$2 AND a.active FOR UPDATE OF c`, id, 
 		authTime, err = staffProof(ctx, tx, id, r.PostForm.Get("totp"))
 		if errors.Is(err, pgx.ErrNoRows) {
 			screen.Message = "Akses Admin atau kode autentikator tidak sah."
-			renderAccount(w, 403, screen)
+			renderAccount(w, r, 403, screen)
 			return
 		}
 		if err != nil {
@@ -387,12 +391,12 @@ WHERE c.account_id=$1 AND c.password_hash=$2 AND a.active FOR UPDATE OF c`, id, 
 	}
 	if !app.panel && audience != "cli" && (s.accountMail != nil || s.requireLoginEmail) {
 		if s.accountMail == nil {
-			renderAccount(w, 503, accountScreen{Title: "Email login belum tersedia", Message: "Hubungi pengelola ZokuAccount."})
+			renderAccount(w, r, 503, accountScreen{Title: "Email login belum tersedia", Message: "Hubungi pengelola ZokuAccount."})
 			return
 		}
 		if email == "" {
 			screen.Message = "Tambahkan dan verifikasi alamat email melalui tautan Verifikasi email sebelum masuk."
-			renderAccount(w, 403, screen)
+			renderAccount(w, r, 403, screen)
 			return
 		}
 		s.startLoginEmail(w, r, tx, id, email, deviceDigest)
@@ -417,7 +421,7 @@ func finishAccountLogin(w http.ResponseWriter, r *http.Request, tx pgx.Tx, app s
 			fail(w, 503)
 			return
 		}
-		renderAccount(w, 200, accountScreen{Title: "Login disetujui", Message: "Kembali ke aplikasi untuk melanjutkan."})
+		renderAccount(w, r, 200, accountScreen{Title: "Login disetujui", Message: "Kembali ke aplikasi untuk melanjutkan."})
 		return
 	}
 	if startSession(w, r, tx, app, id, authTime) {
