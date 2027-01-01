@@ -71,6 +71,15 @@ h1 { font-size: clamp(2.9rem, 8.5vw, 6rem); font-stretch: 80%; letter-spacing: -
 details.sum summary { color: var(--muted); font-size: .9rem; cursor: pointer; }
 code { font: .82rem/1.5 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
 
+.linux-help { margin-top: 1.25rem; padding: .8rem 1rem; border: 1px solid var(--rule); border-radius: .6rem; background: var(--board); }
+.linux-help summary { color: var(--lantern-hot); font-weight: 600; cursor: pointer; }
+.linux-help ol { display: grid; gap: .8rem; padding-left: 1.25rem; margin-top: .8rem; color: var(--muted); }
+.linux-help li { min-width: 0; }
+.linux-help li::marker { color: var(--lantern); }
+.linux-help > p { margin-top: .9rem; color: var(--muted); font-size: .93rem; }
+.linux-help pre { margin: .6rem 0 0; padding: .75rem; overflow-x: auto; border-radius: .35rem; background: var(--night); color: var(--text); }
+.linux-help pre code { overflow-wrap: normal; }
+
 .faq { margin-top: 1.6rem; border-top: 1px solid var(--rule); }
 .faq details { border-bottom: 1px solid var(--rule); }
 .faq summary { display: flex; justify-content: space-between; gap: 1rem; padding: 1rem 0; font-weight: 600; cursor: pointer; list-style: none; }

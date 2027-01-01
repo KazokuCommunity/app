@@ -21,6 +21,7 @@
       <a class="brand" href="#awal"><svg aria-hidden="true"><use href="#torii"/></svg>Kazoku Community</a>
       <nav class="links" aria-label="[[Main navigation||Navigasi utama]]">
         <a href="#mulai">[[How to play||Cara main]]</a><a href="#modpack">Modpack</a><a href="#unduhan">[[Downloads||Unduhan]]</a><a href="#faq">[[FAQ||Tanya jawab]]</a>
+        <a href="[[/changelog/||/id/changelog/]]">[[Changelog||Catatan perubahan]]</a>
         <a id="discord" hidden rel="noopener">Discord</a>
         <button type="button" popovertarget="akses-akun" hidden>[[Account||Akun]]</button>
         <a href="[[/id/||/]]" hreflang="[[id||en]]" lang="[[id||en]]">[[Bahasa Indonesia||English]]</a>
@@ -62,6 +63,23 @@
         <h2 id="unduhan-judul">ZokuLauncher</h2>
         <p>[[Installs the modpack, keeps it up to date, and opens the game from one place.||Memasang modpack, memperbaruinya, dan membuka game dari satu tempat.]]</p>
         <div id="rilis" class="files" aria-live="polite"><p>[[Checking installers…||Memeriksa installer…]]</p></div>
+        <details class="linux-help" id="pasang-linux">
+          <summary>[[How to install on Linux||Cara memasang di Linux]]</summary>
+          <ol>
+            <li>[[Download the Linux 64-bit archive above. Open a terminal in the folder where you saved it.||Unduh arsip Linux 64-bit di atas. Buka terminal di folder tempat arsip disimpan.]]</li>
+            <li>
+              <p>[[Extract the archive and run the installer as your regular user. If the downloaded filename includes a version number, use that filename in the second command.||Ekstrak arsip dan jalankan installer sebagai pengguna biasa. Kalau nama berkas unduhan memuat nomor versi, pakai nama tersebut di perintah kedua.]]</p>
+              <pre tabindex="0"><code>mkdir -p zoku-launcher-linux
+tar -xzf ZokuLauncher-linux-x86_64.tar.gz -C zoku-launcher-linux
+sh zoku-launcher-linux/install.sh</code></pre>
+            </li>
+            <li>[[Choose an install folder, then open ZokuLauncher from the application menu or run||Pilih folder pemasangan, lalu buka ZokuLauncher dari menu aplikasi atau jalankan]] <code>~/.local/bin/zoku-launcher</code>.</li>
+          </ol>
+          <p>[[The package was built on Ubuntu 24.04 for x86_64 Linux desktops. Java and Minecraft are set up by the launcher.||Paket dibangun di Ubuntu 24.04 untuk desktop Linux x86_64. Java dan Minecraft disiapkan oleh launcher.]]</p>
+        </details>
+        <div class="actions">
+          <a class="button second" href="[[/changelog/||/id/changelog/]]">[[Read the changelog||Lihat catatan perubahan]]</a>
+        </div>
       </div>
     </div></section>
     <section id="faq" class="section raised" aria-labelledby="faq-judul"><div class="wrap">
