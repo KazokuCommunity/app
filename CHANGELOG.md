@@ -6,7 +6,9 @@ Setiap update dicatat di sini **sebelum** dirilis. Server dan launcher punya nom
 - Baris pertama adalah ringkasan, paling panjang 160 karakter. Di bawahnya daftar perubahan, paling panjang 3000 karakter. Batas ini mengikuti kolom catatan di ZokuPanel.
 - Catatan server terbit di repo publik, jadi jangan tulis rahasia, alamat pribadi, atau celah keamanan yang belum ditutup.
 
-## Belum dirilis
+## server-v0.4.6 - 2027-01-01
+
+Panel dan website mendukung distribusi ZokuLauncher dalam format `.deb`.
 
 - Panel bisa mengunggah dan menerbitkan paket launcher `.deb` untuk Debian dan Ubuntu.
 - Website menawarkan unduhan `.deb` setelah paket diterbitkan di Panel. Arsip Linux `.tar.gz` tetap memakai kanal pembaruan launcher sendiri.
