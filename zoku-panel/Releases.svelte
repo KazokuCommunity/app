@@ -3,7 +3,7 @@
   import Choice from './ui/Choice.svelte'
   import Field from './ui/Field.svelte'
   import FileDrop from './ui/FileDrop.svelte'
-  import { isVersion, publish, staff, targets, versionProblem, when, type Operations, type Release, type Tools } from './shared'
+  import { isVersion, publish, staff, storageOptions, targets, versionProblem, when, type Operations, type Release, type Tools } from './shared'
   import { t } from './i18n'
   let { tools, busy }: { tools: Tools; busy: boolean } = $props()
 
@@ -12,22 +12,24 @@
   let releases = $state<Release[]>([])
   let target = $state('windows-x86_64'), version = $state(''), file = $state<File>(), percent = $state<number | null>(null)
   let chosen = $state<Release>(), summary = $state(''), body = $state('')
+  let storage = $state('disk'), s3Available = $state(false)
   const current = (name: string) => releases.find(item => item.target === name && item.stable)?.version
   const used = $derived(releases.some(item => item.target === target && item.version === version.trim() && item.state !== 'draft'))
 
   async function load() {
     const operations: Operations = await tools.api(staff + 'operations')
+    s3Available = operations.s3Available === true
     releases = (operations.releases ?? []).filter(item => item.kind === 'launcher')
   }
   function create() {
-    const selected = file, next = version.trim()
+    const selected = file, next = version.trim(), destination = s3Available ? storage : 'disk'
     if (!selected || !isVersion(next) || used) return
     void tools.run(async () => {
       // Unggahan yang pernah gagal dilanjutkan, bukan dibuat dua kali.
       const draft = releases.find(item => item.target === target && item.version === next && item.state === 'draft')
       const id = draft?.id ?? (await tools.api(staff + 'releases', 'POST', { target, version: next, notes: '' })).id
       percent = 0
-      try { await tools.upload(staff + 'releases/' + id + '/artifacts', selected, 'application/octet-stream', value => percent = value) }
+      try { await tools.upload(staff + 'releases/' + id + '/artifacts?storage=' + destination, selected, 'application/octet-stream', value => percent = value) }
       finally { percent = null }
       await tools.api(staff + 'releases/' + id + '/validate', 'POST', {})
       version = ''; file = undefined
@@ -76,6 +78,7 @@
         { value: 'linux-x86_64', title: 'Linux', text: t('.tar.gz file', 'Berkas .tar.gz'), note: current('linux-x86_64') ? t('Now ', 'Sekarang ') + current('linux-x86_64') : t('Not published yet', 'Belum terbit') }]} />
       <Field label={t('Version number', 'Nomor versi')} bind:value={version} mono max={29} placeholder="0.2.0" hint={t('Must match the version inside the launcher.', 'Harus sama dengan versi di dalam launcher.')} check={value => versionProblem(value) || (used ? t('This version was already uploaded.', 'Versi ini sudah pernah diunggah.') : '')} />
       <FileDrop label="Installer" bind:file accept={target === 'windows-x86_64' ? '.exe' : '.gz'} {limit} {percent} hint={t('Up to 128 MB', 'Paling besar 128 MB')} />
+      {#if s3Available}<Choice label={t('Storage', 'Penyimpanan')} bind:value={storage} options={storageOptions} />{/if}
       <button class="primary" disabled={busy || !file || !isVersion(version) || used}>{percent === null ? t('Upload', 'Unggah') : t('Uploading…', 'Mengunggah…')}</button>
     </form>
   </section>

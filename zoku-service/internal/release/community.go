@@ -83,10 +83,10 @@ func (s *Service) operations(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != "POST" {
 		var state json.RawMessage
-		e := s.DB.QueryRow(ctx, `SELECT json_build_object('revision',revision,'maintenance',maintenance_message,'gameAddress',game_status_addr,'discordInvite',discord_invite,
+		e := s.DB.QueryRow(ctx, `SELECT json_build_object('revision',revision,'maintenance',maintenance_message,'gameAddress',game_status_addr,'discordInvite',discord_invite,'s3Available',$1::boolean,
  'releases',(SELECT coalesce(json_agg(x),'[]') FROM (SELECT c.*,h.last_published,n.summary,n.body FROM catalog c LEFT JOIN publication_history h ON h.release_id=c.id LEFT JOIN release_notes n ON n.release_id=c.id ORDER BY stable DESC,kind,version DESC) x),
  'jobs',(SELECT coalesce(json_agg(j),'[]') FROM (SELECT id,state,release_id,created_at FROM jobs ORDER BY created_at DESC LIMIT 20) j),
- 'grants',(SELECT coalesce(json_agg(g),'[]') FROM (SELECT id,account_id,ends_at FROM support_grants WHERE revoked_at IS NULL AND (ends_at IS NULL OR ends_at>now()) ORDER BY starts_at DESC) g)) FROM operations`).Scan(&state)
+ 'grants',(SELECT coalesce(json_agg(g),'[]') FROM (SELECT id,account_id,ends_at FROM support_grants WHERE revoked_at IS NULL AND (ends_at IS NULL OR ends_at>now()) ORDER BY starts_at DESC) g)) FROM operations`, s.s3 != nil).Scan(&state)
 		if e != nil {
 			dbFail(w, e)
 			return

@@ -218,11 +218,13 @@ func (p *adminPage) key(a *app, name string) tea.Cmd {
 
 func (p *adminPage) view(a *app) (string, string) {
 	if p.secret != "" {
+		qr := terminalAuthenticatorQR(release.AuthenticatorQR(p.owner, p.secret), a.width, a.bodyHeight()-10)
 		return strings.Join([]string{
 			"  " + good.Render("✔ "+p.owner+" sekarang admin."), "",
 			"  Tambahkan kunci ini di aplikasi autentikator (Google Authenticator, Aegis, dan lainnya):",
-			"  pilih +, lalu masukkan kunci penyiapan, jenis berbasis waktu.", "",
+			"  Pindai QR jika tampil, atau masukkan kunci penyiapan berbasis waktu.", "",
 			"    " + accent.Render(p.secret), "",
+			qr,
 			"  Kunci tidak ditampilkan lagi. Kalau hilang, buat yang baru dengan tombol g.",
 			"  Setelah tersimpan, masuk di https://" + a.install.Env["PANEL_HOST"] + "/auth/login",
 			"  dengan nama pengguna, kata sandi, dan kode 6 angka dari aplikasi itu.",
@@ -261,4 +263,32 @@ func (p *adminPage) view(a *app) (string, string) {
 	}
 	return head + "\n\n" + table([]column{{"Nama pengguna", 0}, {"Peran", 9}, {"Autentikator", 12}, {"Email", 30}}, rows, p.selected, a.width, a.bodyHeight()-2),
 		"t tambah   Enter jadikan admin   g kunci baru   p sandi   x cabut"
+}
+
+func terminalAuthenticatorQR(bitmap [][]bool, width, height int) string {
+	if len(bitmap) == 0 {
+		return ""
+	}
+	if len(bitmap)+4 > width || (len(bitmap)+1)/2 > height {
+		return "  Perbesar jendela terminal untuk menampilkan QR."
+	}
+	var qr strings.Builder
+	for y := 0; y < len(bitmap); y += 2 {
+		qr.WriteString("  \x1b[30;107m")
+		for x, top := range bitmap[y] {
+			bottom := y+1 < len(bitmap) && bitmap[y+1][x]
+			switch {
+			case top && bottom:
+				qr.WriteRune('█')
+			case top:
+				qr.WriteRune('▀')
+			case bottom:
+				qr.WriteRune('▄')
+			default:
+				qr.WriteByte(' ')
+			}
+		}
+		qr.WriteString("\x1b[0m\n")
+	}
+	return qr.String()
 }

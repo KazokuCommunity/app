@@ -6,6 +6,13 @@ Setiap update dicatat di sini **sebelum** dirilis. Server dan launcher punya nom
 - Baris pertama adalah ringkasan, paling panjang 160 karakter. Di bawahnya daftar perubahan, paling panjang 3000 karakter. Batas ini mengikuti kolom catatan di ZokuPanel.
 - Catatan server terbit di repo publik, jadi jangan tulis rahasia, alamat pribadi, atau celah keamanan yang belum ditutup.
 
+## server-v0.4.2 - 2027-01-01
+
+Pilihan penyimpanan S3 dan kode QR untuk autentikator staf.
+
+- Panel bisa memilih disk lokal atau bucket S3 privat untuk berkas rilis launcher dan modpack.
+- Halaman penyiapan autentikator staf dan zokuManage menyediakan kode QR dengan pilihan memasukkan kunci secara manual.
+
 ## server-v0.4.1 — 2026-12-29
 
 Website, halaman masuk, dan Panel berbahasa Inggris, dengan pilihan Bahasa Indonesia.

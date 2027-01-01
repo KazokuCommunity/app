@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -24,7 +25,12 @@ var emailForm = template.Must(template.New("email").Parse(accountLayout + `
 {{template "head" .}}
 <h1>{{.Title}}</h1>
 {{if .Message}}<p class="notice" {{if .Error}}role="alert"{{end}}>{{.Message}}</p>{{end}}
-{{if .Secret}}<p><code>{{.Secret}}</code></p><p>{{.T "Add this key to your authenticator app as a 6-digit TOTP with a 30-second period." "Tambahkan kunci ini ke aplikasi autentikator sebagai TOTP 6 digit, periode 30 detik."}}</p>{{end}}
+{{if .Secret}}
+{{if .QRPath}}<p>{{.T "Scan this QR code in your authenticator app." "Pindai kode QR ini dengan aplikasi autentikator."}}</p>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="{{.T "Authenticator QR code" "Kode QR autentikator"}}" width="224" height="224" viewBox="0 0 {{.QRSize}} {{.QRSize}}" shape-rendering="crispEdges">
+<rect width="100%" height="100%" fill="white"/><path fill="black" d="{{.QRPath}}"/>
+</svg>{{end}}
+<p><code>{{.Secret}}</code></p><p>{{.T "Add this key to your authenticator app as a 6-digit TOTP with a 30-second period." "Tambahkan kunci ini ke aplikasi autentikator sebagai TOTP 6 digit, periode 30 detik."}}</p>{{end}}
 {{if .Path}}<form method="post" action="{{.Path}}">
 {{if .Token}}<input type="hidden" name="token" value="{{.Token}}">{{end}}
 {{if .LoginCode}}<label for="code">{{.T "Email code" "Kode email"}}</label>
@@ -50,6 +56,8 @@ type emailScreen struct {
 	Add, Recover, Reset, MFA, Error     bool
 	LoginCode                           bool
 	PasswordMinimum                     int
+	QRPath                              string
+	QRSize                              int
 }
 
 func renderEmail(w http.ResponseWriter, r *http.Request, status int, screen emailScreen) {
@@ -58,6 +66,9 @@ func renderEmail(w http.ResponseWriter, r *http.Request, status int, screen emai
 	rememberLang(w, r)
 	screen.Error = status >= 400
 	screen.PasswordMinimum = minAccountPasswordLength
+	if screen.Secret != "" {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	writeAccountHTML(w, status)
 	_ = emailForm.Execute(w, screen)
 }
@@ -361,7 +372,16 @@ FOR UPDATE OF c`, sum, purpose).Scan(&id, &email, &savedSalt, &savedHash)
 		return
 	}
 	if screen.MFA {
-		renderEmail(w, r, 200, emailScreen{Title: "Kunci autentikator staf", Message: "Simpan kunci ini sebelum meninggalkan halaman.", Secret: secret})
+		bitmap := AuthenticatorQR(email, secret)
+		var path strings.Builder
+		for y, row := range bitmap {
+			for x, dark := range row {
+				if dark {
+					fmt.Fprintf(&path, "M%d %dh1v1h-1z", x, y)
+				}
+			}
+		}
+		renderEmail(w, r, 200, emailScreen{Title: "Kunci autentikator staf", Message: "Simpan kunci ini sebelum meninggalkan halaman.", Secret: secret, QRSize: len(bitmap), QRPath: path.String()})
 		return
 	}
 	if purpose == "invite" {

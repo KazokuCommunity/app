@@ -247,9 +247,21 @@ bash /srv/zoku/install.sh
 
 Updater pada bagian 6 hanya mengelola paket yang dipasang lewat perintah di bagian 1.
 
-### Instalasi lama
+## Penyimpanan rilis di S3
 
-Penyimpanan S3 tidak didukung lagi. Sebelum update, salin objek bucket ke folder **storage** dengan struktur key yang sama, lalu isi **ZOKU_STORAGE_HOST_DIR** di **compose.env** serta **ZOKU_STORAGE_DIR=/storage** di **api.env** dan **worker.env**. Baris **RELEASE_**, **UPDATE_**, dan **SIGNATURE_DIR** boleh dibiarkan karena tidak dibaca lagi.
+Disk lokal adalah pilihan bawaan. Untuk mengaktifkan pilihan S3 di formulir unggah Launcher dan Modpack, siapkan bucket privat lalu isi variabel berikut di **api.env** dan **worker.env** pada folder konfigurasi instalasi:
+
+| Variabel | Isi |
+|---|---|
+| `ZOKU_S3_ENDPOINT` | Origin HTTPS layanan penyimpanan, tanpa nama bucket di path |
+| `ZOKU_S3_BUCKET` | Nama bucket yang sudah dibuat |
+| `ZOKU_S3_ACCESS_KEY`, `ZOKU_S3_SECRET_KEY` | Kredensial dengan akses baca dan unggah objek pada bucket itu |
+| `ZOKU_S3_REGION` | Region bucket jika diwajibkan penyedia |
+| `ZOKU_S3_SESSION_TOKEN` | Token sesi jika penyedia memakai kredensial sementara |
+
+Terapkan konfigurasi pada API dan worker dengan `~/.config/zoku-install/zoku-compose up -d --force-recreate api worker`. Pilih **S3** saat mengunggah rilis baru. Arsip modpack tetap dirakit dan diperiksa di disk sebelum dikirim ke bucket. Unduhan tetap dilayani lewat API Zoku dan bisa memakai permintaan byte range. Rilis di disk dan rilis baru di S3 bisa diunduh bersamaan.
+
+Instalasi dari skema S3 lama perlu mengikuti prosedur pemulihan versi sebelumnya sebelum mengandalkan bucket yang baru. Simpan konfigurasi bucket selama rilis yang disimpan di sana masih digunakan.
 
 ## 8. Build installer Windows untuk server ini
 

@@ -109,6 +109,7 @@ paths:
                     required: [revision, maintenance]
                     properties:
                       revision: {type: integer}
+                      s3Available: {type: boolean, description: S3 dikonfigurasi untuk unggahan rilis}
                       maintenance: {type: string}
                       gameAddress: {type: string}
                       discordInvite: {type: string}
@@ -579,6 +580,7 @@ paths:
         - {name: version, in: query, required: true, schema: {type: string}, description: Versi modpack x.y.z}
         - {name: size, in: query, required: true, schema: {type: integer, minimum: 1, maximum: 536870912}, description: Ukuran ZIP dalam byte}
         - {$ref: '#/components/parameters/Variant'}
+        - {name: storage, in: query, schema: {type: string, enum: [disk, s3], default: disk}, description: Lokasi arsip setelah ZIP lolos pemeriksaan}
       requestBody:
         required: true
         description: Catatan perubahan yang tampil di launcher begitu versi ini aktif.
@@ -740,6 +742,7 @@ paths:
       parameters:
         - {$ref: '#/components/parameters/Key'}
         - {$ref: '#/components/parameters/Id'}
+        - {name: storage, in: query, schema: {type: string, enum: [disk, s3], default: disk}, description: Lokasi penyimpanan installer}
       requestBody:
         required: true
         content:

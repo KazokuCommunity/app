@@ -293,7 +293,7 @@ func (s *Service) publicModpack(w http.ResponseWriter, r *http.Request) {
 		name = "Zoku-Modpack-" + variant + "-" + m.Version + ".zip"
 	}
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
-	s.serveDiskObject(w, r, m.Archive.Source, name, m.Archive.SHA)
+	s.serveReleaseObject(w, r, m.Archive.Source, name, m.Archive.SHA)
 }
 
 // gamePack terbuka tanpa akun; launcher mencocokkan ukuran dan SHA-256 dari manifest.
@@ -325,7 +325,7 @@ func (s *Service) gamePack(w http.ResponseWriter, r *http.Request) {
 			fail(w, 404)
 			return
 		}
-		s.serveDiskObject(w, r, sources[hash], "modpack", hash)
+		s.serveReleaseObject(w, r, sources[hash], "modpack", hash)
 		return
 	}
 	var in struct {

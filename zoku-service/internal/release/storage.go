@@ -122,6 +122,10 @@ func (s *Service) openObject(ctx context.Context, key string) (io.ReadCloser, er
 		return nil, os.ErrNotExist
 	}
 	file, _, err := s.openDiskObject(key)
+	if errors.Is(err, os.ErrNotExist) && s.s3 != nil && !strings.HasPrefix(key, "pack-uploads/") {
+		object, _, s3Err := s.s3.open(ctx, key)
+		return object, s3Err
+	}
 	return file, err
 }
 
@@ -132,8 +136,20 @@ func (s *Service) removeObject(ctx context.Context, key string) error {
 	return s.files.Remove(key)
 }
 
-func (s *Service) serveDiskObject(w http.ResponseWriter, r *http.Request, key, filename, digest string) {
-	file, info, err := s.openDiskObject(key)
+func (s *Service) serveReleaseObject(w http.ResponseWriter, r *http.Request, key, filename, digest string) {
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(15 * time.Minute))
+	local, info, err := s.openDiskObject(key)
+	var file interface {
+		io.ReadSeeker
+		io.Closer
+	} = local
+	var modified time.Time
+	if err == nil {
+		modified = info.ModTime()
+	} else if errors.Is(err, os.ErrNotExist) && s.s3 != nil && objectKeyValid(key) && !strings.HasPrefix(key, "pack-uploads/") {
+		object, remoteInfo, remoteErr := s.s3.open(r.Context(), key)
+		file, modified, err = object, remoteInfo.LastModified, remoteErr
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		fail(w, http.StatusNotFound)
 		return
@@ -143,11 +159,10 @@ func (s *Service) serveDiskObject(w http.ResponseWriter, r *http.Request, key, f
 		return
 	}
 	defer file.Close()
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(15 * time.Minute))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if validHash(digest) {
 		w.Header().Set("ETag", `"`+digest+`"`)
 	}
-	http.ServeContent(w, r, filename, info.ModTime(), file)
+	http.ServeContent(w, r, filename, modified, file)
 }

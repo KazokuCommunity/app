@@ -135,7 +135,7 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request) {
 		filename = "ZokuLauncher-windows-x86_64.exe"
 	}
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
-	s.serveDiskObject(w, r, id, filename, digest)
+	s.serveReleaseObject(w, r, id, filename, digest)
 }
 func validID(s string) bool { u, e := uuid.Parse(s); return e == nil && u.String() == s }
 func (s *Service) staff(w http.ResponseWriter, r *http.Request) {
@@ -184,6 +184,11 @@ func (s *Service) staff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	upload := strings.HasSuffix(r.Pattern, "/artifacts")
+	storage := r.URL.Query().Get("storage")
+	if upload && storage != "" && storage != "disk" && (storage != "s3" || s.s3 == nil) {
+		fail(w, 422)
+		return
+	}
 	var limit int64 = 65536
 	if upload {
 		limit = 128 << 20
@@ -200,6 +205,9 @@ func (s *Service) staff(w http.ResponseWriter, r *http.Request) {
 	h := sha256.Sum256(body)
 	hash := hex.EncodeToString(h[:])
 	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(hash+"/"+r.Header.Get("If-Match"))))
+	if upload && storage == "s3" {
+		digest = fmt.Sprintf("%x", sha256.Sum256([]byte(digest+"/s3")))
+	}
 	tx, e := s.DB.Begin(ctx)
 	if e != nil {
 		fail(w, 503)
@@ -255,7 +263,7 @@ func (s *Service) staff(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		file := uuid.NewString()
-		e = s.putObject(ctx, file, bytes.NewReader(body), int64(len(body)))
+		e = s.putReleaseObject(ctx, file, bytes.NewReader(body), int64(len(body)), storage == "s3")
 		if e == nil {
 			_, e = tx.Exec(ctx, `INSERT INTO artifacts(id,release_id,sha256,size_bytes) VALUES($1,$2,$3,$4) ON CONFLICT(release_id) DO UPDATE SET id=excluded.id,sha256=excluded.sha256,size_bytes=excluded.size_bytes`, file, id, hash, len(body))
 		}

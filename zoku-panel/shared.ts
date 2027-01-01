@@ -30,7 +30,11 @@ export type Release = {
   id: string; version: string; target: string; kind: 'launcher' | 'modpack'; stable: boolean
   state: 'draft' | 'validating' | 'ready' | 'withdrawn'; last_published: string | null; summary?: string; body?: string
 }
-export type Operations = { revision: number; maintenance: string; gameAddress: string; discordInvite: string; releases: Release[] | null }
+export type Operations = { revision: number; maintenance: string; gameAddress: string; discordInvite: string; s3Available?: boolean; releases: Release[] | null }
+export const storageOptions = [
+  { value: 'disk', title: t('Local disk', 'Disk lokal'), text: t('On this server', 'Di server ini') },
+  { value: 's3', title: 'S3', text: t('Private bucket', 'Bucket privat') },
+]
 
 export type AuditEvent = { id: number; actor: string; action: string; target: string; reason: string; created_at: string }
 export const actions: Record<string, string> = {
@@ -79,9 +83,9 @@ const chunk = 24 * 1024 * 1024
  * Mengirim ZIP sepotong demi sepotong, karena Cloudflare menolak unggahan di atas 100 MB.
  * Server menjawab jumlah byte yang sudah diterima, jadi koneksi yang putus dilanjutkan.
  */
-export async function uploadPack(tools: Tools, variant: string, version: string, file: File, notes: { summary: string; body: string }, progress: (percent: number) => void) {
+export async function uploadPack(tools: Tools, variant: string, version: string, file: File, notes: { summary: string; body: string }, progress: (percent: number) => void, storage = 'disk') {
   const path = staff + 'modpack-zips/uploads'
-  const query = new URLSearchParams({ variant, version, size: String(file.size) })
+  const query = new URLSearchParams({ variant, version, size: String(file.size), storage })
   const { id } = await tools.api(path + '?' + query, 'POST', notes)
   let sent = 0, failures = 0
   for (let state = 'uploading'; state === 'uploading';) {

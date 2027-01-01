@@ -4,7 +4,7 @@
   import Choice from './ui/Choice.svelte'
   import Field from './ui/Field.svelte'
   import FileDrop from './ui/FileDrop.svelte'
-  import { bump, isVersion, publish, staff, targets, uploadPack, variants, versionProblem, when, type Operations, type Release, type Tools } from './shared'
+  import { bump, isVersion, publish, staff, storageOptions, targets, uploadPack, variants, versionProblem, when, type Operations, type Release, type Tools } from './shared'
   import { t } from './i18n'
   let { tools, busy }: { tools: Tools; busy: boolean } = $props()
 
@@ -14,6 +14,7 @@
   let active = $state<Record<string, string>>({}), uploads = $state<Upload[]>([]), releases = $state<Release[]>([])
   let variant = $state('regular'), version = $state(''), file = $state<File>(), percent = $state<number | null>(null)
   let summary = $state(''), body = $state('')
+  let storage = $state('disk'), s3Available = $state(false)
   let chosen = $state<Release>(), note = $state({ summary: '', body: '', evidence: '' })
   let show = $state('')
   const taken = $derived(releases.some(item => item.target === variant && item.version === version.trim()))
@@ -25,14 +26,15 @@
     const [zips, operations]: [{ active: Record<string, string>; uploads: Upload[] }, Operations] =
       await Promise.all([tools.api(staff + 'modpack-zips'), tools.api(staff + 'operations')])
     active = zips.active; uploads = zips.uploads
+    s3Available = operations.s3Available === true
     releases = (operations.releases ?? []).filter(item => item.kind === 'modpack')
   }
   function send() {
-    const selected = file, next = version.trim(), kind = variant
+    const selected = file, next = version.trim(), kind = variant, destination = s3Available ? storage : 'disk'
     if (!selected || !ready) return
     void tools.run(async () => {
       percent = 0
-      try { await uploadPack(tools, kind, next, selected, { summary: summary.trim(), body: body.trim() }, value => percent = value) }
+      try { await uploadPack(tools, kind, next, selected, { summary: summary.trim(), body: body.trim() }, value => percent = value, destination) }
       finally { percent = null }
       version = summary = body = ''; file = undefined
       await load()
@@ -80,6 +82,7 @@
           <button type="button" class="chip" onclick={() => version = bump(active[variant], 0)}>{bump(active[variant], 0)} {t('major change', 'perubahan besar')}</button></p>
       {/if}
       <FileDrop label={t('Modpack contents', 'Isi modpack')} bind:file accept=".zip" {limit} {percent} hint={t('ZIP, up to 512 MB', 'ZIP, paling besar 512 MB')} />
+      {#if s3Available}<Choice label={t('Storage', 'Penyimpanan')} bind:value={storage} options={storageOptions} />{/if}
       <Field label={t('Headline', 'Judul perubahan')} bind:value={summary} max={160} placeholder={t('New biomes and bamboo forest fixes', 'Bioma baru dan perbaikan hutan bambu')} hint={t("Shown on the launcher's home page.", 'Tampil di beranda launcher.')} />
       <Field label={t('Changelog', 'Catatan perubahan')} bind:value={body} max={3000} lines={6} placeholder={t('- Mods added\n- What was fixed', '- Mod yang ditambah\n- Yang diperbaiki')} hint={t('One change per line, starting with -.', 'Satu perubahan per baris, diawali tanda -.')} />
       <button class="primary" disabled={busy || !ready}>{percent === null ? t('Upload and publish', 'Unggah dan terbitkan') : t('Uploading…', 'Mengunggah…')}</button>

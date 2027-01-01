@@ -19,6 +19,7 @@ import (
 type Service struct {
 	DB                *pgxpool.Pool
 	files             *os.Root
+	s3                *s3Storage
 	localToken        string
 	accountMail       sendAccountMail
 	requireLoginEmail bool
@@ -69,6 +70,10 @@ func Open(ctx context.Context) (*Service, error) {
 	s.files, err = os.OpenRoot(storageDir)
 	if err != nil {
 		return nil, fmt.Errorf("buka penyimpanan disk: %w", err)
+	}
+	s.s3, err = loadS3Storage()
+	if err != nil {
+		return nil, err
 	}
 	accountMail, err := loadAccountMail()
 	if err != nil {

@@ -63,6 +63,11 @@ func (s *Service) startZip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	version := r.URL.Query().Get("version")
+	storage := r.URL.Query().Get("storage")
+	if storage != "" && storage != "disk" && (storage != "s3" || s.s3 == nil) {
+		fail(w, 422)
+		return
+	}
 	variant, known := packVariant(r)
 	size, err := strconv.ParseInt(r.URL.Query().Get("size"), 10, 64)
 	var notes struct{ Summary, Body string }
@@ -93,8 +98,8 @@ func (s *Service) startZip(w http.ResponseWriter, r *http.Request) {
 		if abandoned, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO zip_pack_uploads(id,version,actor,size_bytes,state,variant,summary,body)
-SELECT $1,$2,$3,$4,'uploading',$5,$6,$7 WHERE NOT EXISTS(SELECT FROM packs WHERE version=$2 AND variant=$5)`, id, version, p.ID, size, variant, notes.Summary, notes.Body)
+		tag, err := tx.Exec(ctx, `INSERT INTO zip_pack_uploads(id,version,actor,size_bytes,state,variant,summary,body,store_in_s3)
+SELECT $1,$2,$3,$4,'uploading',$5,$6,$7,$8 WHERE NOT EXISTS(SELECT FROM packs WHERE version=$2 AND variant=$5)`, id, version, p.ID, size, variant, notes.Summary, notes.Body, storage == "s3")
 		if err == nil && tag.RowsAffected() == 0 {
 			return errPackExists
 		}
@@ -204,8 +209,9 @@ func (s *Service) WorkZipPack(parent context.Context) {
 	}
 	var id, version, actor, variant, summary, body string
 	var size int64
-	err = tx.QueryRow(ctx, `SELECT id,version,actor,size_bytes,variant,summary,body FROM zip_pack_uploads
-WHERE state='pending' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &version, &actor, &size, &variant, &summary, &body)
+	var useS3 bool
+	err = tx.QueryRow(ctx, `SELECT id,version,actor,size_bytes,variant,summary,body,store_in_s3 FROM zip_pack_uploads
+WHERE state='pending' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &version, &actor, &size, &variant, &summary, &body, &useS3)
 	if err != nil {
 		return
 	}
@@ -214,7 +220,7 @@ WHERE state='pending' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(
 			_ = s.removeObject(ctx, "pack-uploads/"+id)
 		}
 	}
-	payload, err := s.prepareZipPack(ctx, id, version, size)
+	payload, err := s.prepareZipPack(ctx, id, version, size, useS3)
 	if err != nil {
 		var layout zipLayoutError
 		if errors.As(err, &layout) {
@@ -278,7 +284,7 @@ func zipEntryError(reason, name string) error {
 	return zipLayoutError(reason + ": " + name)
 }
 
-func (s *Service) prepareZipPack(ctx context.Context, id, version string, size int64) ([]byte, error) {
+func (s *Service) prepareZipPack(ctx context.Context, id, version string, size int64, useS3 bool) ([]byte, error) {
 	f, err := os.CreateTemp(s.files.Name(), "kazoku-pack-*.zip")
 	if err != nil {
 		return nil, err
@@ -308,7 +314,7 @@ func (s *Service) prepareZipPack(ctx context.Context, id, version string, size i
 	if _, err = f.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
-	if err = s.putObject(ctx, archive.Source, f, size); err != nil {
+	if err = s.putReleaseObject(ctx, archive.Source, f, size, useS3); err != nil {
 		return nil, err
 	}
 	m := pack{2, id, version, "1.21.1", "21.1.268", 21, packMinLauncher(files), "kazoku", files, archive}

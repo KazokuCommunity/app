@@ -163,6 +163,10 @@ func TestAdminPertamaLewatIsian(t *testing.T) {
 	if !strings.Contains(a.View(), "KUNCIRAHASIA") {
 		t.Fatal("kunci tidak tampil")
 	}
+	a.Update(tea.WindowSizeMsg{Width: 100, Height: 45})
+	if !strings.Contains(a.View(), "█") {
+		t.Fatal("kode QR tidak tampil setelah terminal diperbesar")
+	}
 	press(a, "enter")
 	if strings.Contains(a.View(), "KUNCIRAHASIA") {
 		t.Fatal("kunci masih tampil")
