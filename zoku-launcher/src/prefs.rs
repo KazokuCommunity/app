@@ -12,6 +12,7 @@ use std::{
 #[serde(default)]
 pub struct Prefs {
     pub language: crate::lang::Lang,
+    pub theme: crate::theme::Theme,
     pub offline_name: Option<String>,
     /// Akun Microsoft terakhir. Tokennya tidak di sini, melainkan di penyimpanan rahasia sistem.
     pub account: Option<Account>,
@@ -352,6 +353,7 @@ mod tests {
         let path = dir.path().join("sub/launcher.json");
         assert_eq!(load(&path), Prefs::default());
         let prefs = Prefs {
+            theme: crate::theme::Theme::Light,
             offline_name: Some("lazy".into()),
             account: Some(Account {
                 name: "Steve".into(),
@@ -387,6 +389,7 @@ mod tests {
         // Setelan launcher 0.1.x berlaku untuk semua profil.
         std::fs::write(&path, r#"{"ram":8,"java_args":"-Xss1M","lain":true}"#).unwrap();
         let old = load(&path);
+        assert_eq!(old.theme, crate::theme::Theme::Dark);
         assert_eq!(old.profiles.len(), 3);
         for profile in old.profiles.values() {
             assert_eq!(

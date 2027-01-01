@@ -159,7 +159,7 @@ impl Launcher {
     }
 
     pub fn open_project(&mut self, card: Card, cx: &mut Context<Self>) {
-        self.page = Page::Library;
+        self.select_page(Page::Library);
         self.library.turn += 1;
         let turn = self.library.turn;
         self.library.tab = Tab::About;

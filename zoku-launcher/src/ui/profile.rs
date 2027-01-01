@@ -14,7 +14,7 @@ pub(super) fn setting(name: &'static str, about: impl Into<SharedString>) -> Div
             .flex_1()
             .min_w_0()
             .child(strong(name, 14.))
-            .child(label(about, 13., MUTED)),
+            .child(label(about, 13., palette().muted)),
     )
 }
 
@@ -66,8 +66,8 @@ impl Launcher {
                     .relative()
                     .h(px(28.))
                     .w_full()
-                    .child(bar(center(MIN), center(self.ram_max), RULE))
-                    .child(bar(center(MIN), center(value), LANTERN))
+                    .child(bar(center(MIN), center(self.ram_max), palette().border))
+                    .child(bar(center(MIN), center(value), palette().accent))
                     .child(
                         div()
                             .absolute()
@@ -76,17 +76,17 @@ impl Launcher {
                             .ml(px(-9.))
                             .size(px(18.))
                             .rounded_full()
-                            .bg(rgb(LANTERN))
+                            .bg(rgb(palette().accent))
                             .border_2()
-                            .border_color(rgb(TEXT)),
+                            .border_color(rgb(palette().text)),
                     )
                     .child(cells),
             )
             .child(
                 row()
                     .justify_between()
-                    .child(label(format!("{MIN} GB"), 12., MUTED))
-                    .child(label(format!("{} GB", self.ram_max), 12., MUTED)),
+                    .child(label(format!("{MIN} GB"), 12., palette().muted))
+                    .child(label(format!("{} GB", self.ram_max), 12., palette().muted)),
             )
     }
 
@@ -118,7 +118,7 @@ impl Launcher {
                         tr!("{} profile", "Profil {}", self.variant.title()),
                         24.,
                     ))
-                    .child(label(version, 13., MUTED)),
+                    .child(label(version, 13., palette().muted)),
             )
             .child(
                 row()
@@ -165,7 +165,10 @@ impl Launcher {
                 row()
                     .justify_between()
                     .child(strong(t("Game memory", "Memori game"), 14.))
-                    .child(title(format!("{} GB", self.ram()), 20.).text_color(rgb(LANTERN_HOT))),
+                    .child(
+                        title(format!("{} GB", self.ram()), 20.)
+                            .text_color(rgb(palette().accent_hover)),
+                    ),
             )
             .child(self.ram_slider(cx))
             .child(
@@ -177,7 +180,7 @@ impl Launcher {
                             "{total}Saran untuk profil ini {suggested} GB."
                         ),
                         13.,
-                        MUTED,
+                        palette().muted,
                     ))
                     .when(profile.ram.is_some_and(|gb| gb != suggested), |d| {
                         d.child(
@@ -218,7 +221,7 @@ impl Launcher {
                 profile
                     .args()
                     .err()
-                    .map(|error| label(error.to_string(), 13., 0xff9d8f)),
+                    .map(|error| label(error.to_string(), 13., color(0xff9d8f, 0xa42823))),
             );
         let java = profile
             .java
@@ -321,7 +324,7 @@ impl Launcher {
             .child(
                 row()
                     .child(div().w(px(110.)).child(self.fields.width.clone()))
-                    .child(label("×", 16., MUTED))
+                    .child(label("×", 16., palette().muted))
                     .child(div().w(px(110.)).child(self.fields.height.clone()))
                     .child(label(
                         t(
@@ -329,7 +332,7 @@ impl Launcher {
                             "Kosongkan untuk memakai ukuran bawaan Minecraft.",
                         ),
                         13.,
-                        MUTED,
+                        palette().muted,
                     )),
             )
             .when(full, |d| d.opacity(0.45));

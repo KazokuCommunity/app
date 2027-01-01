@@ -78,8 +78,8 @@ impl Launcher {
             .max_h(room.height - px(TITLEBAR + 40.))
             .rounded(px(14.))
             .border_1()
-            .border_color(rgb(RULE))
-            .bg(rgb(BOARD))
+            .border_color(rgb(palette().border))
+            .bg(rgb(palette().surface))
             .shadow_2xl()
             .overflow_hidden()
             .occlude()
@@ -141,7 +141,7 @@ impl Launcher {
                 .id(id)
                 .cursor_pointer()
                 .hover(|d| d.opacity(0.8))
-                .child(label(name, 13., LANTERN_HOT).underline())
+                .child(label(name, 13., palette().accent_hover).underline())
                 .on_click(cx.listener(move |ui, _, w, cx| ui.open(Popup::Read(document), w, cx)))
         };
         row()
@@ -178,7 +178,7 @@ impl Launcher {
             .child(label(
                 t("By continuing, you agree to Kazoku's Terms of Service and Privacy Policy. In short:", "Dengan melanjutkan, Anda menyetujui Ketentuan Layanan dan Kebijakan Privasi Kazoku. Ringkasnya:"),
                 14.,
-                0xdccfdb,
+                color(0xdccfdb, 0x463940),
             ))
             .children(
                 [
@@ -190,8 +190,8 @@ impl Launcher {
                 .map(|text| {
                     row()
                         .gap_3()
-                        .child(icon("check", 16., LANTERN))
-                        .child(label(text, 14., TEXT).flex_1().min_w_0())
+                        .child(icon("check", 16., palette().accent))
+                        .child(label(text, 14., palette().text).flex_1().min_w_0())
                 }),
             )
             .child(self.document_links(cx))
@@ -222,7 +222,7 @@ impl Launcher {
                 .p_3()
                 .gap_3()
                 .rounded(px(10.))
-                .bg(rgb(NIGHT))
+                .bg(rgb(palette().background))
                 .child(artwork("avatar.png").size(px(40.)).rounded_full())
                 .child(
                     col()
@@ -237,7 +237,7 @@ impl Launcher {
                                 t("Offline name", "Nama offline")
                             },
                             12.,
-                            MUTED,
+                            palette().muted,
                         )),
                 )
                 .child(
@@ -255,7 +255,7 @@ impl Launcher {
                         "Lanjutkan login di browser yang terbuka.",
                     ),
                     14.,
-                    TEXT,
+                    palette().text,
                 ))
                 .child(
                     button("ms-cancel", t("Cancel", "Batalkan"), Tone::Plain)
@@ -286,7 +286,7 @@ impl Launcher {
         };
         let hint = Some(self.message.clone())
             .filter(|text| text == crate::account::name_rule())
-            .map(|text| label(text, 13., 0xff9d8f));
+            .map(|text| label(text, 13., color(0xff9d8f, 0xa42823)));
         col()
             .gap_4()
             .child(title(t("Minecraft account", "Akun Minecraft"), 24.))
@@ -296,7 +296,7 @@ impl Launcher {
                 row()
                     .gap_3()
                     .child(rule().flex_1())
-                    .child(label(t("or", "atau"), 13., MUTED))
+                    .child(label(t("or", "atau"), 13., palette().muted))
                     .child(rule().flex_1()),
             )
             .child(
@@ -315,7 +315,7 @@ impl Launcher {
                     .child(label(
                         t("3 to 16 letters, numbers, or underscores. A password on the server protects this name.", "3 sampai 16 huruf, angka, atau garis bawah. Nama ini dijaga dengan password di server."),
                         13.,
-                        MUTED,
+                        palette().muted,
                     )),
             )
     }
@@ -348,18 +348,25 @@ impl Launcher {
                     .p_4()
                     .rounded(px(12.))
                     .border_1()
-                    .border_color(rgb(if suggested { LANTERN } else { RULE }))
-                    .bg(rgb(NIGHT))
+                    .border_color(rgb(if suggested {
+                        palette().accent
+                    } else {
+                        palette().border
+                    }))
+                    .bg(rgb(palette().background))
                     .child(
                         row()
                             .justify_between()
                             .child(title(variant.title(), 19.))
                             .when(suggested && !only, |d| {
-                                d.child(chip(t("Recommended", "Disarankan"), LANTERN_HOT))
+                                d.child(chip(
+                                    t("Recommended", "Disarankan"),
+                                    palette().accent_hover,
+                                ))
                             }),
                     )
-                    .child(label(about, 13., MUTED).flex_1())
-                    .child(label(detail, 12., MUTED).h(px(18.)))
+                    .child(label(about, 13., palette().muted).flex_1())
+                    .child(label(detail, 12., palette().muted).h(px(18.)))
                     .child(if missing {
                         unavailable(t("Not released", "Belum terbit")).into_any_element()
                     } else {
@@ -400,14 +407,14 @@ impl Launcher {
                     .child(label(
                         tr!("{memory}They all join the same server, and you can switch at any time.", "{memory}Semuanya masuk ke server yang sama, dan bisa diganti kapan saja."),
                         14.,
-                        MUTED,
+                        palette().muted,
                     )),
             )
             .child(choices)
             .child(label(
                 t("The first download also sets up Java and Minecraft, about 1 GB.", "Unduhan pertama juga menyiapkan Java dan Minecraft, sekitar 1 GB."),
                 13.,
-                MUTED,
+                palette().muted,
             ))
     }
 
@@ -455,6 +462,28 @@ impl Launcher {
         col()
             .gap_4()
             .child(title(t("Launcher settings", "Pengaturan launcher"), 24.))
+            .child(
+                setting(t("Appearance", "Tampilan"), t("Color theme", "Tema warna")).child(
+                    self.segments(
+                        "theme",
+                        [
+                            (Theme::Dark, t("Dark", "Gelap").into()),
+                            (Theme::Light, t("Light", "Terang").into()),
+                        ],
+                        self.prefs.theme,
+                        |ui, theme, window, cx| {
+                            if ui.prefs.theme != theme {
+                                ui.prefs.theme = theme;
+                                crate::theme::set(theme);
+                                ui.save_prefs();
+                                window.refresh();
+                                cx.notify();
+                            }
+                        },
+                        cx,
+                    ),
+                ),
+            )
             .child(updates)
             .child(
                 setting(
@@ -533,7 +562,7 @@ impl Launcher {
             .child(
                 row()
                     .child(strong(note.title.clone(), 14.).flex_1().min_w_0())
-                    .child(label(note.version.clone(), 12., MUTED)),
+                    .child(label(note.version.clone(), 12., palette().muted)),
             )
             .child(self.blocks("note", &markdown(&note.body)))
     }
@@ -558,7 +587,7 @@ impl Launcher {
                                 env!("CARGO_PKG_VERSION")
                             ),
                             14.,
-                            MUTED,
+                            palette().muted,
                         )),
                 )
                 .children(notes.iter().map(|note| self.note(note)));
@@ -582,7 +611,7 @@ impl Launcher {
                         .child(label(
                             t("Only changed files are downloaded. Your settings and worlds stay as they are.", "Hanya berkas yang berubah yang diunduh. Setelan dan dunia Anda tetap."),
                             14.,
-                            MUTED,
+                            palette().muted,
                         )),
                 )
                 .children(notes.iter().take(1).map(|note| self.note(note)));
@@ -591,18 +620,22 @@ impl Launcher {
             let done = view::progress(&self.message).unwrap_or(0.);
             return page
                 .child(
-                    div().h(px(8.)).rounded_full().bg(rgb(NIGHT)).child(
-                        div()
-                            .h_full()
-                            .w(relative(done))
-                            .rounded_full()
-                            .bg(rgb(LANTERN)),
-                    ),
+                    div()
+                        .h(px(8.))
+                        .rounded_full()
+                        .bg(rgb(palette().background))
+                        .child(
+                            div()
+                                .h_full()
+                                .w(relative(done))
+                                .rounded_full()
+                                .bg(rgb(palette().accent)),
+                        ),
                 )
                 .child(
                     row()
                         .justify_between()
-                        .child(label(self.message.clone(), 13., TEXT))
+                        .child(label(self.message.clone(), 13., palette().text))
                         .child(
                             button("upgrade-stop", t("Cancel", "Batalkan"), Tone::Plain)
                                 .on_click(cx.listener(|ui, _, w, cx| ui.act(Action::Pause, w, cx))),
@@ -643,7 +676,7 @@ impl Launcher {
             .child(label(
                 format!("{kind} {} · {}", note.version, view::short_date(&note.date)),
                 13.,
-                LANTERN_HOT,
+                palette().accent_hover,
             ))
             .child(title(note.title.clone(), 24.).pr_6())
             .child(self.blocks("note", &markdown(&note.body)))
@@ -680,16 +713,20 @@ impl Launcher {
                 row()
                     .gap_3()
                     .pr_6()
-                    .child(icon("warning", 24., LANTERN))
+                    .child(icon("warning", 24., palette().accent))
                     .child(title(problem.title.clone(), 21.).flex_1().min_w_0()),
             )
-            .child(label(problem.detail.clone(), 14., 0xdccfdb))
+            .child(label(
+                problem.detail.clone(),
+                14.,
+                color(0xdccfdb, 0x463940),
+            ))
             .when(!problem.technical.is_empty(), |d| {
                 d.child(
-                    label(problem.technical.clone(), 12., MUTED)
+                    label(problem.technical.clone(), 12., palette().muted)
                         .p_3()
                         .rounded(px(8.))
-                        .bg(rgb(NIGHT))
+                        .bg(rgb(palette().background))
                         .font_family(MONO),
                 )
             })
@@ -704,11 +741,11 @@ impl Launcher {
                 row()
                     .gap_3()
                     .pr_6()
-                    .child(icon("warning", 24., TORII))
+                    .child(icon("warning", 24., palette().danger))
                     .child(title(t("Minecraft stopped", "Minecraft berhenti"), 24.)),
             )
             .child(strong(crash.cause.clone(), 15.))
-            .child(label(crash.advice.clone(), 14., 0xdccfdb));
+            .child(label(crash.advice.clone(), 14., color(0xdccfdb, 0x463940)));
         if !crash.suspects.is_empty() {
             page = page.child(label(
                 tr!(
@@ -717,7 +754,7 @@ impl Launcher {
                     crash.suspects.join(", ")
                 ),
                 13.,
-                LANTERN_HOT,
+                palette().accent_hover,
             ));
         }
         if !crash.excerpt.is_empty() {
@@ -727,7 +764,7 @@ impl Launcher {
                 .overflow_y_scroll()
                 .p_3()
                 .rounded(px(9.))
-                .bg(rgb(0x0f0c13))
+                .bg(rgb(color(0x0f0c13, 0xf3ede7)))
                 .font_family(MONO);
             for line in &crash.excerpt {
                 excerpt = excerpt.child(label(line.clone(), 12., super::log::tone(line)));
@@ -776,13 +813,13 @@ impl Launcher {
                 page.child(label(
                     t("The link is copied. Paste it in Discord or send it to an admin.", "Tautannya sudah disalin. Tempelkan di Discord atau kirim ke admin."),
                     14.,
-                    0xdccfdb,
+                    color(0xdccfdb, 0x463940),
                 ))
                 .child(
-                    label(url.clone(), 15., LANTERN_HOT)
+                    label(url.clone(), 15., palette().accent_hover)
                         .p_3()
                         .rounded(px(8.))
-                        .bg(rgb(NIGHT))
+                        .bg(rgb(palette().background))
                         .font_family(MONO),
                 )
                 .child(
@@ -804,19 +841,19 @@ impl Launcher {
                         ),
                 )
             }
-            Load::Busy => page.child(label(t("Uploading to mclo.gs…", "Mengunggah ke mclo.gs…"), 14., 0xdccfdb)),
+            Load::Busy => page.child(label(t("Uploading to mclo.gs…", "Mengunggah ke mclo.gs…"), 14., color(0xdccfdb, 0x463940))),
             state => page
                 .child(label(
                     t("The log is uploaded to mclo.gs, where anyone with the link can read it. Account tokens and your user folder name are removed first.", "Log diunggah ke mclo.gs dan bisa dibaca siapa pun yang punya tautannya. Token akun dan nama folder pengguna Anda dihapus dulu."),
                     14.,
-                    0xdccfdb,
+                    color(0xdccfdb, 0x463940),
                 ))
                 .when_some(
                     match state {
                         Load::Failed(error) => Some(error.clone()),
                         _ => None,
                     },
-                    |d, error| d.child(label(error, 13., 0xff9d8f)),
+                    |d, error| d.child(label(error, 13., color(0xff9d8f, 0xa42823))),
                 )
                 .child(
                     row()

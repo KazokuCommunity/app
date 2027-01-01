@@ -12,6 +12,7 @@ Unggahan S3 baru masuk ke folder launcher dan modpack yang terpisah.
 
 - Installer masuk ke `launcher/` dan arsip modpack masuk ke `modpack/`.
 - Unduhan rilis sebelumnya tetap membaca objek di akar bucket atau `packs/`.
+- Perbarui instalasi yang sudah berjalan melalui [update.sh server-v0.4.4](https://github.com/KazokuCommunity/get/releases/download/server-v0.4.4/update.sh).
 
 ## server-v0.4.3 - 2027-01-01
 
@@ -19,6 +20,7 @@ Pengaturan S3 dari zokuManage dan pemeriksaan bucket dari Panel.
 
 - Instalasi yang diperbarui dapat mengisi endpoint, bucket, dan kredensial dari zokuManage.
 - Panel bisa menguji koneksi bucket serta menjeda unggahan S3 baru. Berkas rilis yang sudah terbit tetap bisa diunduh.
+- Untuk Cloudflare R2, isi region `auto`. Isi Session Token hanya jika memakai kredensial sementara.
 
 ## server-v0.4.2 - 2027-01-01
 
@@ -27,7 +29,31 @@ Pilihan penyimpanan S3 dan kode QR untuk autentikator staf.
 - Panel bisa memilih disk lokal atau bucket S3 privat untuk berkas rilis launcher dan modpack.
 - Halaman penyiapan autentikator staf dan zokuManage menyediakan kode QR dengan pilihan memasukkan kunci secara manual.
 
-## server-v0.4.1 — 2026-12-29
+## launcher-v0.4.2 - 2027-01-01
+
+Paket Linux x86_64 dan pembaruan Discord Rich Presence.
+
+- Ubuntu 24.04 dipakai untuk membangun paket Linux. Arsip berisi biner, installer, dan ikon aplikasi.
+- Discord Rich Presence aktif saat launcher dibuka dan diperbarui saat bermain.
+- Launcher mencoba menyambung ulang jika Discord desktop dibuka belakangan.
+- Status kembali ke launcher setelah Minecraft ditutup.
+
+## launcher-v0.4.1 - 2027-01-01
+
+Pilihan tema gelap dan terang serta transisi tab yang lebih halus.
+
+- Tema gelap dipakai secara bawaan. Pilihan tema tersimpan di Pengaturan launcher.
+- Beranda, Pustaka, Terpasang, dan Log tampil dengan transisi singkat saat berpindah tab.
+
+## launcher-v0.4.0 - 2027-01-01
+
+Tema terang dan Discord Rich Presence untuk ZokuLauncher.
+
+- Discord menampilkan nama pemain dan profil modpack selama Minecraft berjalan.
+- Launcher menautkan halaman catatan perubahan di website.
+- Build Windows menggunakan API di `https://api.zokuy.my.id`.
+
+## server-v0.4.1 - 2026-12-29
 
 Website, halaman masuk, dan Panel berbahasa Inggris, dengan pilihan Bahasa Indonesia.
 
@@ -90,10 +116,10 @@ Profil High End dan tombol BERHENTI.
 
 ## server-v0.3.4 — 2026-12-25
 
-Installer server pindah ke `get.zokuy.net`.
+Installer server mendapat alamat unduhan singkat.
 
 - Paket dan skrip installer terbit di repo publik KazokuCommunity/get.
-- `https://get.zokuy.net/install.sh` selalu mengarah ke rilis terbaru.
+- Alamat unduhan singkat mengarah ke rilis terbaru di GitHub.
 
 ## launcher-v0.1.0 — 2026-12-25
 

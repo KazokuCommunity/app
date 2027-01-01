@@ -19,11 +19,13 @@ mod modrinth;
 mod pack;
 mod packs;
 mod prefs;
+mod presence;
 mod problem;
 mod profil;
 mod profiles;
 mod remote;
 mod setup;
+mod theme;
 mod ui;
 mod update;
 mod view;
@@ -142,6 +144,7 @@ struct Fields {
 
 struct Launcher {
     page: Page,
+    page_visit: usize,
     popups: Vec<Popup>,
     menu: Option<Menu>,
     popup_scroll: gpui::ScrollHandle,
@@ -177,6 +180,7 @@ struct Launcher {
     message: String,
     stop: Arc<AtomicBool>,
     playing: bool,
+    presence: mpsc::Sender<presence::Presence>,
     /// Terpisah dari `stop`, karena menutup launcher tidak boleh menutup game.
     quit: Arc<AtomicBool>,
 
@@ -213,6 +217,7 @@ impl Launcher {
         let prefs_path = data_dir().map(|base| base.join("Kazoku/launcher.json"));
         let prefs = prefs_path.as_deref().map(prefs::load).unwrap_or_default();
         lang::set(prefs.language);
+        theme::set(prefs.theme);
         let memory = prefs::total_memory();
         let recommended = prefs::recommended(memory);
         let variant = prefs.variant.unwrap_or(recommended);
@@ -263,6 +268,7 @@ impl Launcher {
         ];
         let mut ui = Self {
             page: Page::Home,
+            page_visit: 0,
             popups: Vec::new(),
             menu: None,
             popup_scroll: Default::default(),
@@ -291,6 +297,7 @@ impl Launcher {
             message: String::new(),
             stop: Arc::default(),
             playing: false,
+            presence: presence::start(),
             quit: Arc::default(),
             mods: Vec::new(),
             extras: Vec::new(),
@@ -316,6 +323,7 @@ impl Launcher {
             ui.session = Session::Local;
         }
         ui.place_profile();
+        ui.update_presence();
         ui.refresh_installed();
         ui.load_status(cx);
         ui.load_offers(cx);
@@ -362,6 +370,7 @@ impl Launcher {
         cx.notify();
     }
     fn save_prefs(&mut self) {
+        self.update_presence();
         // Selama sama dengan saran, pilihan ikut berubah bila RAM ditambah.
         self.prefs.variant = (self.variant != self.recommended).then_some(self.variant);
         let Some(path) = &self.prefs_path else { return };
@@ -521,7 +530,7 @@ impl Launcher {
     }
     fn go(&mut self, page: Page, cx: &mut Context<Self>) {
         self.menu = None;
-        self.page = page;
+        self.select_page(page);
         match page {
             Page::Library if matches!(self.library.hits, Load::Idle) => self.search(0, cx),
             Page::Files => self.load_files(),
@@ -529,6 +538,12 @@ impl Launcher {
             _ => {}
         }
         cx.notify();
+    }
+    fn select_page(&mut self, page: Page) {
+        if self.page != page {
+            self.page = page;
+            self.page_visit += 1;
+        }
     }
     fn open_link(&mut self, link: &str, cx: &mut Context<Self>) {
         if !link.starts_with("https://") || open::that_detached(link).is_err() {
@@ -771,7 +786,10 @@ impl Launcher {
                 show_window(true, cx);
             }
             self.busy = None;
-            self.playing = false;
+            if self.playing {
+                self.playing = false;
+                self.update_presence();
+            }
             self.refresh_installed();
             self.load_files();
         }
@@ -779,6 +797,7 @@ impl Launcher {
             Update::Progress(text) | Update::Done(text) => self.message = text,
             Update::Started => {
                 self.playing = true;
+                self.update_presence();
                 self.message = t("Minecraft is running", "Minecraft berjalan").into();
                 if self.prefs.minimize {
                     show_window(false, cx);
@@ -856,6 +875,14 @@ impl Launcher {
                 };
             }
         }
+    }
+
+    fn update_presence(&self) {
+        let _ = self.presence.send(presence::Presence {
+            playing: self.playing,
+            player: self.game.as_ref().map(|game| game.name.clone()),
+            profile: self.variant.title(),
+        });
     }
 
     // Data dari server.

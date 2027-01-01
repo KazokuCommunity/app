@@ -496,10 +496,10 @@ fn java_version() {
 fn jendela_dan_server_mengikuti_profil() -> Result<()> {
     let game = tempfile::tempdir()?;
     assert_eq!(first_server(game.path()), None);
-    let nbt = b"\x0a\x00\x00\x09\x00\x07servers\x0a\x00\x00\x00\x01\x08\x00\x04name\x00\x06Kazoku\x08\x00\x02ip\x00\x0emain.zokuy.net\x00\x00";
+    let nbt = b"\x0a\x00\x00\x09\x00\x07servers\x0a\x00\x00\x00\x01\x08\x00\x04name\x00\x06Kazoku\x08\x00\x02ip\x00\x10main.zokuy.my.id\x00\x00";
     fs::write(game.path().join("servers.dat"), nbt)?;
     let server = first_server(game.path());
-    assert_eq!(server.as_deref(), Some("main.zokuy.net"));
+    assert_eq!(server.as_deref(), Some("main.zokuy.my.id"));
     let mut launch = Launch {
         window: Some((1280, 720)),
         join: true,
@@ -507,7 +507,7 @@ fn jendela_dan_server_mengikuti_profil() -> Result<()> {
     };
     assert_eq!(
         launch.game_args(server.clone()).join(" "),
-        "--width 1280 --height 720 --quickPlayMultiplayer main.zokuy.net"
+        "--width 1280 --height 720 --quickPlayMultiplayer main.zokuy.my.id"
     );
     launch.fullscreen = true;
     launch.join = false;

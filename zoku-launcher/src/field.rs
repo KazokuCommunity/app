@@ -1,4 +1,5 @@
 //! Kolom teks: kursor, seleksi, tempel, dan papan ketik bahasa lain (IME).
+use crate::theme::{color, palette};
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler,
     Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, KeyBinding,
@@ -358,7 +359,10 @@ impl Element for Line {
         let field = self.0.read(cx);
         let style = window.text_style();
         let (text, color) = if field.content.is_empty() {
-            (field.placeholder.clone(), rgb(0x9a8f9a).into())
+            (
+                field.placeholder.clone(),
+                rgb(color(0x9a8f9a, 0x6e5c68)).into(),
+            )
         } else {
             (field.content.clone(), style.color)
         };
@@ -415,7 +419,7 @@ impl Element for Line {
                     point(bounds.left() + caret - shift, bounds.top() + px(1.)),
                     size(px(1.5), bounds.size.height - px(2.)),
                 ),
-                rgb(0xffb469),
+                rgb(palette().accent_hover),
             )
         });
         Some(Painted {
@@ -569,8 +573,12 @@ impl Render for Field {
             .overflow_hidden()
             .rounded(px(8.))
             .border_1()
-            .border_color(rgb(if focused { 0xff9a3d } else { 0x43364a }))
-            .bg(rgb(0x15111a))
+            .border_color(rgb(if focused {
+                palette().accent
+            } else {
+                palette().border
+            }))
+            .bg(rgb(palette().background))
             .text_size(px(14.))
             .line_height(px(20.))
             .child(

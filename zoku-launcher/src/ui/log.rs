@@ -8,13 +8,13 @@ pub(super) fn tone(line: &str) -> u32 {
         .iter()
         .any(|mark| line.contains(mark))
     {
-        0xff9d8f
+        color(0xff9d8f, 0xa42823)
     } else if line.contains("/WARN]") {
-        LANTERN_HOT
+        palette().accent_hover
     } else if line.trim_start().starts_with("at ") {
-        0x9a8f9a
+        color(0x9a8f9a, 0x6e5c68)
     } else {
-        0xdccfdb
+        color(0xdccfdb, 0x463940)
     }
 }
 
@@ -34,7 +34,7 @@ impl Launcher {
             })
             .unwrap_or_default();
         let actions = row()
-            .child(label(name, 12., MUTED).pr_2())
+            .child(label(name, 12., palette().muted).pr_2())
             .child(
                 button("log-refresh", t("Refresh", "Segarkan"), Tone::Plain).on_click(cx.listener(
                     |ui, _, _, cx| {
@@ -105,8 +105,8 @@ impl Launcher {
                     .py_2()
                     .rounded(px(10.))
                     .border_1()
-                    .border_color(rgb(RULE))
-                    .bg(rgb(0x0f0c13))
+                    .border_color(rgb(palette().border))
+                    .bg(rgb(color(0x0f0c13, 0xf3ede7)))
                     .font_family(MONO)
                     .text_size(px(12.))
                     .overflow_hidden()

@@ -8,19 +8,23 @@ fn line(name: &str, detail: String, dim: bool) -> Div {
         .py(px(10.))
         .gap_3()
         .border_b_1()
-        .border_color(rgb(BOARD_2))
+        .border_color(rgb(palette().raised))
         .child(
             col()
                 .gap_0()
                 .flex_1()
                 .min_w_0()
                 .child(
-                    label(name.to_owned(), 14., if dim { MUTED } else { TEXT })
-                        .font_weight(FontWeight::MEDIUM)
-                        .truncate(),
+                    label(
+                        name.to_owned(),
+                        14.,
+                        if dim { palette().muted } else { palette().text },
+                    )
+                    .font_weight(FontWeight::MEDIUM)
+                    .truncate(),
                 )
                 .when(!detail.is_empty(), |d| {
-                    d.child(label(detail, 12., MUTED).truncate())
+                    d.child(label(detail, 12., palette().muted).truncate())
                 }),
         )
 }
@@ -30,10 +34,13 @@ fn group(name: impl Into<SharedString>, hint: impl Into<SharedString>) -> Div {
         .pt_4()
         .pb_2()
         .child(strong(name, 15.))
-        .child(label(hint, 12., MUTED))
+        .child(label(hint, 12., palette().muted))
 }
 fn sheet() -> Div {
-    div().rounded(px(12.)).overflow_hidden().bg(rgb(BOARD))
+    div()
+        .rounded(px(12.))
+        .overflow_hidden()
+        .bg(rgb(palette().surface))
 }
 
 impl Launcher {
@@ -125,7 +132,7 @@ impl Launcher {
                             "Belum ada. Mod yang Anda pasang dari Pustaka muncul di sini.",
                         ),
                         13.,
-                        MUTED,
+                        palette().muted,
                     )
                     .p_4(),
                 ),
@@ -174,15 +181,18 @@ impl Launcher {
                         "Belum terpasang. Tekan UNDUH untuk memasangnya.",
                     ),
                     13.,
-                    MUTED,
+                    palette().muted,
                 )
                 .p_4(),
             );
         }
         for name in &self.mods {
             list = list.child(
-                line(name.trim_end_matches(".jar"), String::new(), false)
-                    .child(icon("lock", 15., MUTED)),
+                line(name.trim_end_matches(".jar"), String::new(), false).child(icon(
+                    "lock",
+                    15.,
+                    palette().muted,
+                )),
             );
         }
         page = page.child(list);
@@ -225,7 +235,7 @@ impl Launcher {
                 )
             },
             13.,
-            MUTED,
+            palette().muted,
         ));
         let mut list = sheet();
         for (index, item) in items.iter().enumerate() {

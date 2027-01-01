@@ -3,6 +3,7 @@ use crate::{
     Action, Launcher, Load, Menu, Page, Popup, ProfileTab, SAWERIA,
     lang::{t, tr},
     prefs::Variant,
+    theme::{Theme, background, color, palette},
     view,
 };
 use anyhow::Result;
@@ -80,18 +81,6 @@ impl AssetSource for Assets {
     }
 }
 
-// Palet mengikuti kazoku-website/tokens.css.
-const NIGHT: u32 = 0x15111a;
-const BOARD: u32 = 0x211a26;
-const BOARD_2: u32 = 0x2c2331;
-const RULE: u32 = 0x43364a;
-const TEXT: u32 = 0xf7ecee;
-const MUTED: u32 = 0xbfb0be;
-const LANTERN: u32 = 0xff9a3d;
-const LANTERN_HOT: u32 = 0xffb469;
-const INK: u32 = 0x241303;
-const TORII: u32 = 0xe5533f;
-const LEAF: u32 = 0x6fcf97;
 const DISPLAY: &str = if cfg!(windows) {
     "Bahnschrift"
 } else {
@@ -120,10 +109,10 @@ fn label(text: impl Into<SharedString>, size: f32, color: u32) -> Div {
         .child(text.into())
 }
 fn strong(text: impl Into<SharedString>, size: f32) -> Div {
-    label(text, size, TEXT).font_weight(FontWeight::SEMIBOLD)
+    label(text, size, palette().text).font_weight(FontWeight::SEMIBOLD)
 }
 fn title(text: impl Into<SharedString>, size: f32) -> Div {
-    label(text, size, TEXT)
+    label(text, size, palette().text)
         .font_family(DISPLAY)
         .font_weight(FontWeight::BOLD)
         .line_height(relative(1.15))
@@ -136,7 +125,11 @@ fn icon(name: &'static str, size: f32, color: u32) -> impl IntoElement {
         .text_color(rgb(color))
 }
 fn rule() -> Div {
-    div().h(px(1.)).w_full().flex_shrink_0().bg(rgb(RULE))
+    div()
+        .h(px(1.))
+        .w_full()
+        .flex_shrink_0()
+        .bg(rgb(palette().border))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -146,8 +139,18 @@ enum Tone {
 }
 fn button(id: impl Into<ElementId>, name: impl Into<SharedString>, tone: Tone) -> Stateful<Div> {
     let (bg, over, line, text) = match tone {
-        Tone::Primary => (LANTERN, LANTERN_HOT, LANTERN, INK),
-        Tone::Plain => (BOARD_2, 0x3a2f40, RULE, TEXT),
+        Tone::Primary => (
+            palette().accent,
+            palette().accent_hover,
+            palette().accent,
+            palette().on_accent,
+        ),
+        Tone::Plain => (
+            palette().raised,
+            color(0x3a2f40, 0xe4d7cf),
+            palette().border,
+            palette().text,
+        ),
     };
     row()
         .id(id)
@@ -173,8 +176,8 @@ fn unavailable(name: impl Into<SharedString>) -> Div {
         .px(px(14.))
         .rounded(px(8.))
         .border_1()
-        .border_color(rgb(RULE))
-        .child(label(name, 13., MUTED))
+        .border_color(rgb(palette().border))
+        .child(label(name, 13., palette().muted))
 }
 fn icon_button(id: impl Into<ElementId>, name: &'static str) -> Stateful<Div> {
     row()
@@ -184,9 +187,9 @@ fn icon_button(id: impl Into<ElementId>, name: &'static str) -> Stateful<Div> {
         .justify_center()
         .rounded(px(8.))
         .cursor_pointer()
-        .hover(|s| s.bg(rgb(BOARD_2)))
+        .hover(|s| s.bg(rgb(palette().raised)))
         .active(|s| s.opacity(0.7))
-        .child(icon(name, 18., TEXT))
+        .child(icon(name, 18., palette().text))
 }
 fn chip(text: impl Into<SharedString>, color: u32) -> Div {
     row()
@@ -194,7 +197,7 @@ fn chip(text: impl Into<SharedString>, color: u32) -> Div {
         .h(px(22.))
         .px_2()
         .rounded(px(5.))
-        .bg(rgb(BOARD_2))
+        .bg(rgb(palette().raised))
         .child(label(text, 12., color).font_weight(FontWeight::MEDIUM))
 }
 /// Sakelar nyala atau mati.
@@ -207,31 +210,38 @@ fn switch(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
         .p(px(3.))
         .rounded_full()
         .cursor_pointer()
-        .bg(rgb(if on { LANTERN } else { RULE }))
+        .bg(rgb(if on {
+            palette().accent
+        } else {
+            palette().border
+        }))
         .flex()
         .when(on, |d| d.justify_end())
-        .child(
-            div()
-                .size(px(16.))
-                .rounded_full()
-                .bg(rgb(if on { INK } else { TEXT })),
-        )
+        .child(div().size(px(16.)).rounded_full().bg(rgb(if on {
+            palette().on_accent
+        } else {
+            palette().text
+        })))
 }
 fn card() -> Div {
     col()
         .p_4()
         .rounded(px(12.))
         .border_1()
-        .border_color(rgb(RULE))
-        .bg(rgb(BOARD))
+        .border_color(rgb(palette().border))
+        .bg(rgb(palette().surface))
 }
 fn empty(name: &'static str, text: impl Into<SharedString>) -> Div {
     col()
         .py(px(48.))
         .items_center()
         .gap_3()
-        .child(icon(name, 30., MUTED))
-        .child(label(text, 14., MUTED).max_w(px(420.)).text_center())
+        .child(icon(name, 30., palette().muted))
+        .child(
+            label(text, 14., palette().muted)
+                .max_w(px(420.))
+                .text_center(),
+        )
 }
 /// Penunjuk posisi gulir; ukurannya diambil dari gambar sebelumnya.
 fn scrollbar(handle: &ScrollHandle) -> Option<Div> {
@@ -250,7 +260,7 @@ fn scrollbar(handle: &ScrollHandle) -> Option<Div> {
             .w(px(4.))
             .h(px(size))
             .rounded_full()
-            .bg(rgba(0xffffff33)),
+            .bg(rgba(color(0xffffff33, 0x3c233033))),
     )
 }
 /// Daerah yang bisa digulir beserta penunjuk posisinya.
@@ -271,16 +281,6 @@ fn scroll(id: impl Into<ElementId>, handle: &ScrollHandle, content: impl IntoEle
         )
         .children(scrollbar(handle))
 }
-fn appear(content: Div, id: impl Into<ElementId>) -> AnyElement {
-    content
-        .with_animation(
-            id,
-            Animation::new(FAST).with_easing(ease_out_quint()),
-            |content, t| content.opacity(t),
-        )
-        .into_any_element()
-}
-
 impl Launcher {
     /// Pilihan berjajar, seperti tab.
     fn segments<T: Copy + PartialEq + 'static>(
@@ -296,7 +296,7 @@ impl Launcher {
             .p(px(3.))
             .flex_shrink_0()
             .rounded(px(9.))
-            .bg(rgb(NIGHT));
+            .bg(rgb(palette().background));
         for (index, (item, name)) in items.into_iter().enumerate() {
             let on = item == active;
             bar = bar.child(
@@ -306,9 +306,9 @@ impl Launcher {
                     .px_3()
                     .rounded(px(7.))
                     .cursor_pointer()
-                    .when(on, |d| d.bg(rgb(BOARD_2)))
+                    .when(on, |d| d.bg(rgb(palette().raised)))
                     .child(
-                        label(name, 13., if on { TEXT } else { MUTED })
+                        label(name, 13., if on { palette().text } else { palette().muted })
                             .font_weight(FontWeight::MEDIUM),
                     )
                     .on_click(cx.listener(move |ui, _, window, cx| pick(ui, item, window, cx))),
@@ -340,7 +340,7 @@ impl Launcher {
                     .child(label(
                         concat!("ZokuLauncher ", env!("CARGO_PKG_VERSION")),
                         12.,
-                        MUTED,
+                        palette().muted,
                     )),
             )
             .child(
@@ -365,10 +365,24 @@ impl Launcher {
                 .rounded(px(9.))
                 .cursor_pointer()
                 .when(active, |d| d.bg(rgba(0xff9a3d24)))
-                .hover(|d| d.bg(rgba(if active { 0xff9a3d30 } else { 0xffffff12 })))
-                .child(icon(picture, 19., if active { LANTERN } else { TEXT }))
+                .hover(|d| {
+                    d.bg(rgba(if active {
+                        0xff9a3d30
+                    } else {
+                        color(0xffffff12, 0x3c233012)
+                    }))
+                })
+                .child(icon(
+                    picture,
+                    19.,
+                    if active {
+                        palette().accent
+                    } else {
+                        palette().text
+                    },
+                ))
                 .when(!compact, |d| {
-                    d.child(label(name, 14., TEXT).font_weight(if active {
+                    d.child(label(name, 14., palette().text).font_weight(if active {
                         FontWeight::SEMIBOLD
                     } else {
                         FontWeight::NORMAL
@@ -427,6 +441,17 @@ impl Launcher {
                     .on_click(cx.listener(|ui, _, _, cx| ui.open_link(SAWERIA, cx))),
             )
             .child(
+                icon_button("changelog", "log").on_click(cx.listener(|ui, _, _, cx| {
+                    ui.open_link(
+                        t(
+                            "https://zokuy.my.id/changelog/",
+                            "https://zokuy.my.id/id/changelog/",
+                        ),
+                        cx,
+                    )
+                })),
+            )
+            .child(
                 icon_button("settings", "gear")
                     .on_click(cx.listener(|ui, _, w, cx| ui.open(Popup::Settings, w, cx))),
             );
@@ -448,7 +473,7 @@ impl Launcher {
             .when(compact, |d| d.justify_center())
             .rounded(px(10.))
             .cursor_pointer()
-            .hover(|d| d.bg(rgba(0xffffff12)))
+            .hover(|d| d.bg(rgba(color(0xffffff12, 0x3c233012))))
             .on_click(cx.listener(|ui, _, w, cx| ui.open(Popup::Account, w, cx)))
             .child(
                 artwork("avatar.png")
@@ -463,7 +488,7 @@ impl Launcher {
                         .gap_0()
                         .min_w_0()
                         .child(strong(name, 14.).truncate())
-                        .child(label(kind, 12., MUTED).truncate()),
+                        .child(label(kind, 12., palette().muted).truncate()),
                 )
             });
         div()
@@ -472,9 +497,9 @@ impl Launcher {
             .flex_shrink_0()
             .w(px(if compact { 68. } else { 204. }))
             .h_full()
-            .bg(rgba(0x15111ae6))
+            .bg(rgba(background(0xe6)))
             .border_r_1()
-            .border_color(rgba(0xffffff14))
+            .border_color(rgba(color(0xffffff14, 0x3c233014)))
             .occlude()
             .child(
                 row()
@@ -515,20 +540,24 @@ impl Launcher {
                 .gap_3()
                 .rounded(px(10.))
                 .border_1()
-                .border_color(rgb(if open { LANTERN } else { RULE }))
-                .bg(rgb(BOARD))
+                .border_color(rgb(if open {
+                    palette().accent
+                } else {
+                    palette().border
+                }))
+                .bg(rgb(palette().surface))
                 .cursor_pointer()
-                .hover(|d| d.bg(rgb(BOARD_2)))
-                .child(icon("cube", 20., LANTERN))
+                .hover(|d| d.bg(rgb(palette().raised)))
+                .child(icon("cube", 20., palette().accent))
                 .child(
                     col()
                         .gap_0()
                         .flex_1()
                         .min_w_0()
                         .child(strong(self.variant.title(), 14.))
-                        .child(label(detail, 12., MUTED).truncate()),
+                        .child(label(detail, 12., palette().muted).truncate()),
                 )
-                .child(icon("down", 14., MUTED))
+                .child(icon("down", 14., palette().muted))
                 .on_click(cx.listener(|ui, _, _, cx| {
                     ui.menu = (ui.menu != Some(Menu::Profile)).then_some(Menu::Profile);
                     cx.notify()
@@ -558,14 +587,14 @@ impl Launcher {
                         .gap_3()
                         .rounded(px(8.))
                         .cursor_pointer()
-                        .hover(|d| d.bg(rgb(BOARD_2)))
+                        .hover(|d| d.bg(rgb(palette().raised)))
                         .child(
                             div()
                                 .w(px(16.))
-                                .when(active, |d| d.child(icon("check", 16., LANTERN))),
+                                .when(active, |d| d.child(icon("check", 16., palette().accent))),
                         )
                         .child(strong(variant.title(), 14.).flex_1())
-                        .child(label(state, 12., MUTED))
+                        .child(label(state, 12., palette().muted))
                         .on_click(cx.listener(move |ui, _, _, cx| ui.choose(variant, cx))),
                 );
             }
@@ -578,8 +607,8 @@ impl Launcher {
                         .w(px(280.))
                         .rounded(px(12.))
                         .border_1()
-                        .border_color(rgb(RULE))
-                        .bg(rgb(BOARD))
+                        .border_color(rgb(palette().border))
+                        .bg(rgb(palette().surface))
                         .shadow_lg()
                         .occlude()
                         .on_mouse_down_out(cx.listener(|ui, _, _, cx| {
@@ -596,8 +625,8 @@ impl Launcher {
                 .size(px(54.))
                 .rounded(px(10.))
                 .border_1()
-                .border_color(rgb(RULE))
-                .bg(rgb(BOARD))
+                .border_color(rgb(palette().border))
+                .bg(rgb(palette().surface))
                 .on_click(
                     cx.listener(|ui, _, w, cx| ui.open(Popup::Profile(ProfileTab::Memory), w, cx)),
                 ),
@@ -628,10 +657,20 @@ impl Launcher {
             .h(px(54.))
             .rounded(px(10.))
             .overflow_hidden()
-            .bg(rgb(if quiet { BOARD_2 } else { LANTERN }))
-            .when(quiet, |d| d.border_1().border_color(rgb(RULE)))
+            .bg(rgb(if quiet {
+                palette().raised
+            } else {
+                palette().accent
+            }))
+            .when(quiet, |d| d.border_1().border_color(rgb(palette().border)))
             .cursor_pointer()
-            .hover(move |d| d.bg(rgb(if quiet { 0x3a2f40 } else { LANTERN_HOT })))
+            .hover(move |d| {
+                d.bg(rgb(if quiet {
+                    color(0x3a2f40, 0xe4d7cf)
+                } else {
+                    palette().accent_hover
+                }))
+            })
             .active(|d| d.opacity(0.88))
             // Tombolnya sendiri terisi selama mengunduh.
             .when_some(done, |d, done| {
@@ -645,13 +684,17 @@ impl Launcher {
                         .bg(rgba(0xff9a3d66)),
                 )
             })
-            .child(title(name, 24.).text_color(rgb(if quiet { TEXT } else { INK })))
+            .child(title(name, 24.).text_color(rgb(if quiet {
+                palette().text
+            } else {
+                palette().on_accent
+            })))
             .when_some(action, |d, action| {
                 d.on_click(cx.listener(move |ui, _, w, cx| ui.act(action, w, cx)))
             });
         let mut info = col().gap_1().flex_1().min_w_0().px_2();
         if !self.message.is_empty() {
-            info = info.child(label(self.message.clone(), 13., TEXT).line_clamp(2));
+            info = info.child(label(self.message.clone(), 13., palette().text).line_clamp(2));
         }
         if self.offer_disable {
             info = info.child(
@@ -671,9 +714,9 @@ impl Launcher {
             .h(px(86.))
             .px_5()
             .gap_4()
-            .bg(rgba(0x15111aeb))
+            .bg(rgba(background(0xeb)))
             .border_t_1()
-            .border_color(rgba(0xffffff14))
+            .border_color(rgba(color(0xffffff14, 0x3c233014)))
             .occlude()
             .child(self.profile_picker(cx))
             .child(info)
@@ -695,21 +738,34 @@ impl Launcher {
             .child(title(name, 28.))
     }
     fn body(&self, cx: &mut Ui) -> AnyElement {
-        let content = match self.page {
-            Page::Home => return self.home(cx),
-            Page::Library => self.library_page(cx),
-            Page::Files => self.files_page(cx),
-            Page::Log => self.log_page(cx),
+        let shell = |content: Div| {
+            col()
+                .size_full()
+                .px_6()
+                .bg(rgba(background(0xf2)))
+                .occlude()
+                .child(content)
+                .into_any_element()
         };
-        let page = div()
-            .flex()
-            .flex_col()
+        let content = match self.page {
+            Page::Home => self.home(cx),
+            Page::Library => shell(self.library_page(cx)),
+            Page::Files => shell(self.files_page(cx)),
+            Page::Log => shell(self.log_page(cx)),
+        };
+        if self.page_visit == 0 {
+            return content;
+        }
+        col()
             .size_full()
-            .px_6()
-            .bg(rgba(0x15111af2))
-            .occlude()
-            .child(content);
-        appear(page, ("page", self.page as usize))
+            .relative()
+            .child(content)
+            .with_animation(
+                ("page", self.page_visit),
+                Animation::new(Duration::from_millis(190)).with_easing(ease_out_quint()),
+                |page, t| page.opacity(0.48 + 0.52 * t).top(px(8. * (1. - t))),
+            )
+            .into_any_element()
     }
 
     /// Penjelasan tunggal untuk keadaan memuat dan gagal.
@@ -747,10 +803,10 @@ fn window_button(name: &'static str, area: WindowControlArea) -> impl IntoElemen
             d.bg(if close {
                 Hsla::from(rgb(0xc42b1c))
             } else {
-                Hsla::from(rgba(0xffffff1f))
+                Hsla::from(rgba(color(0xffffff1f, 0x3c23301f)))
             })
         })
-        .child(icon(name, 15., TEXT))
+        .child(icon(name, 15., palette().text))
         // Windows menangani tombol ini sendiri; platform lain lewat klik.
         .when(cfg!(not(windows)), |d| {
             d.on_click(move |_, window, _| match area {
@@ -786,8 +842,8 @@ impl Render for Launcher {
             }))
             .size_full()
             .relative()
-            .bg(rgb(NIGHT))
-            .text_color(rgb(TEXT))
+            .bg(rgb(palette().background))
+            .text_color(rgb(palette().text))
             .text_size(px(14.))
             .line_height(relative(1.45))
             // Foto hanya digambar di Beranda; halaman lain menutupinya.
@@ -801,14 +857,14 @@ impl Render for Launcher {
                         .object_fit(ObjectFit::Cover),
                 )
                 .child(
-                    shade(90., 0x15111acc, 0x15111a00)
+                    shade(90., background(0xcc), background(0x00))
                         .top_0()
                         .left_0()
                         .h_full()
                         .w(relative(0.7)),
                 )
                 .child(
-                    shade(0., 0x15111ae6, 0x15111a00)
+                    shade(0., background(0xe6), background(0x00))
                         .bottom_0()
                         .left_0()
                         .w_full()
@@ -831,10 +887,17 @@ impl Render for Launcher {
                             .min_w_0()
                             .h_full()
                             .child(
-                                self.titlebar()
-                                    .when(self.page != Page::Home, |d| d.bg(rgba(0x15111af2))),
+                                self.titlebar().when(self.page != Page::Home, |d| {
+                                    d.bg(rgba(background(0xf2)))
+                                }),
                             )
-                            .child(div().flex_1().min_h_0().child(self.body(cx)))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .overflow_hidden()
+                                    .child(self.body(cx)),
+                            )
                             .child(self.dock(cx)),
                     ),
             )

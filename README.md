@@ -11,7 +11,7 @@ Website, panel, launcher, dan layanan untuk server Minecraft **Kazoku Survival S
 ![NeoForge 21.1.268](https://img.shields.io/badge/NeoForge-21.1.268-2b2329)
 ![Java 21](https://img.shields.io/badge/Java-21-2b2329)
 
-[Website](https://zokuy.net) • [Pasang di server](#pasang-di-server) • [Pengembangan](#pengembangan) • [Merilis](#merilis) • [Dokumen](#dokumen)
+[Website](https://zokuy.my.id) • [Pasang di server](#pasang-di-server) • [Pengembangan](#pengembangan) • [Merilis](#merilis) • [Dokumen](#dokumen)
 
 <img src="docs/gambar/launcher.jpg" width="820" alt="Halaman utama ZokuLauncher">
 
@@ -52,19 +52,31 @@ flowchart TB
 
 Format ZIP dan langkah lengkapnya ada di [alur utama](docs/ALUR-UTAMA.md).
 
-## Pasang di server
+## Pasang launcher di Linux
 
-Untuk server Linux x86_64 dengan akses root:
+Paket ini dibangun di Ubuntu 24.04 untuk desktop Linux x86_64. Ekstrak arsip dan jalankan installer sebagai pengguna biasa. Sesuaikan nama arsip di perintah berikut jika nama unduhan memuat nomor versi.
 
 ```sh
-curl -fsSL https://get.zokuy.net/install.sh | bash
+mkdir -p zoku-launcher-linux
+tar -xzf ZokuLauncher-linux-x86_64.tar.gz -C zoku-launcher-linux
+sh zoku-launcher-linux/install.sh
+```
+
+Buka **ZokuLauncher** dari menu aplikasi atau jalankan `~/.local/bin/zoku-launcher`. Launcher mengelola Java, Minecraft, NeoForge, dan modpack. Bila memasang pembaruan ke direktori yang sama, installer menyimpan versi sebelumnya. Jalankan `sh zoku-launcher-linux/install.sh --rollback` untuk kembali ke versi itu.
+
+## Pasang di server
+
+Untuk instalasi baru di server Linux x86_64 dengan akses root, ambil installer langsung dari GitHub Releases:
+
+```sh
+curl -fsSL https://github.com/KazokuCommunity/get/releases/latest/download/install.sh | bash
 ```
 
 | Keperluan | Perintah |
 |---|---|
 | Kelola server | `zokuManage` |
-| Perbarui, data tetap | `curl -fsSL https://get.zokuy.net/update.sh \| bash` |
-| Copot | `curl -fsSL https://get.zokuy.net/uninstall.sh \| bash` |
+| Perbarui, data tetap | `curl -fsSL https://get.zokuy.my.id/update.sh \| bash` |
+| Copot | `curl -fsSL https://get.zokuy.my.id/uninstall.sh \| bash` |
 
 Persiapan domain, Cloudflare Tunnel, email, HeidiSQL, dan cadangan dijelaskan di [panduan server](docs/SETUP-SERVER-LOKAL.md).
 
@@ -99,13 +111,12 @@ Setiap update dicatat dulu di [CHANGELOG](CHANGELOG.md), lalu catatan yang sama 
 
 **Server.** Push tag `server-vX.Y.Z`. GitHub Actions membangun dan menguji paketnya, lalu menerbitkannya ke repo publik [KazokuCommunity/get](https://github.com/KazokuCommunity/get) dengan catatan dari CHANGELOG. Tag tanpa catatan gagal terbit. Lihat [rilis installer server](docs/OPERASI.md#rilis-installer-server).
 
-**Launcher.** [Bangun installer Windows](docs/SETUP-SERVER-LOKAL.md#8-build-installer-windows-untuk-server-ini), lalu unggah dan terbitkan di ZokuPanel, halaman **Launcher**. Catatannya diambil dengan `sh ops/changelog.sh launcher-vX.Y.Z`: baris pertama untuk ringkasan, sisanya untuk isi. Launcher yang sudah terpasang menawarkan pembaruannya sendiri.
+**Launcher.** Workflow [Kandidat ZokuLauncher](.github/workflows/installer.yml) membangun paket Linux dan installer Windows. Untuk build Windows lokal, lihat [panduan installer Windows](docs/SETUP-SERVER-LOKAL.md#8-build-installer-windows-untuk-server-ini). Di ZokuPanel, buka **Launcher**, pilih sistem yang sesuai, lalu unggah dan terbitkan paketnya. Ambil catatan dengan `sh ops/changelog.sh launcher-vX.Y.Z`. Baris pertama dipakai untuk ringkasan dan sisanya untuk isi catatan. Launcher yang sudah terpasang menawarkan pembaruan untuk sistemnya.
 
 ## Yang belum selesai
 
 - CurseForge di launcher menunggu kunci API dipasang di server.
 - Login Microsoft menunggu persetujuan API Minecraft dari Microsoft. Nama offline sudah bisa dipakai.
-- Launcher versi sekarang belum dibangun untuk Linux.
 - Profil mod kustom dan Support dimatikan sementara.
 
 ## Dokumen

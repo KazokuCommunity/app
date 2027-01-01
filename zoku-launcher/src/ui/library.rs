@@ -94,13 +94,13 @@ impl Launcher {
             .gap_3()
             .p_3()
             .rounded(px(9.))
-            .bg(rgb(0x3a2a14))
-            .child(icon("sun", 18., LANTERN_HOT))
+            .bg(rgb(color(0x3a2a14, 0xffedda)))
+            .child(icon("sun", 18., palette().accent_hover))
             .child(
                 label(
                     t("Shaders only show in the game with the Iris mod installed. Find Iris in the Mods tab, or use a profile that includes it.", "Shader baru terlihat di game bila mod Iris terpasang. Cari Iris di tab Mod, atau pakai profil yang sudah membawanya."),
                     13.,
-                    0xffd9ae,
+                    color(0xffd9ae, 0x773c16),
                 )
                 .flex_1()
                 .min_w_0(),
@@ -116,11 +116,15 @@ impl Launcher {
                 .px_3()
                 .rounded(px(9.))
                 .border_1()
-                .border_color(rgb(if open { LANTERN } else { RULE }))
+                .border_color(rgb(if open {
+                    palette().accent
+                } else {
+                    palette().border
+                }))
                 .cursor_pointer()
-                .hover(|d| d.bg(rgb(BOARD_2)))
-                .child(label(self.library.sort.name(), 13., TEXT))
-                .child(icon("down", 13., MUTED))
+                .hover(|d| d.bg(rgb(palette().raised)))
+                .child(label(self.library.sort.name(), 13., palette().text))
+                .child(icon("down", 13., palette().muted))
                 .on_click(cx.listener(|ui, _, _, cx| {
                     ui.menu = (ui.menu != Some(Menu::Sort)).then_some(Menu::Sort);
                     cx.notify()
@@ -136,14 +140,14 @@ impl Launcher {
                         .px_3()
                         .rounded(px(7.))
                         .cursor_pointer()
-                        .hover(|d| d.bg(rgb(BOARD_2)))
+                        .hover(|d| d.bg(rgb(palette().raised)))
                         .child(label(
                             sort.name(),
                             13.,
                             if sort == self.library.sort {
-                                LANTERN
+                                palette().accent
                             } else {
-                                TEXT
+                                palette().text
                             },
                         ))
                         .on_click(cx.listener(move |ui, _, _, cx| {
@@ -162,8 +166,8 @@ impl Launcher {
                         .w(px(200.))
                         .rounded(px(10.))
                         .border_1()
-                        .border_color(rgb(RULE))
-                        .bg(rgb(BOARD))
+                        .border_color(rgb(palette().border))
+                        .bg(rgb(palette().surface))
                         .shadow_lg()
                         .occlude()
                         .on_mouse_down_out(cx.listener(|ui, _, _, cx| {
@@ -187,7 +191,7 @@ impl Launcher {
             .size(px(size))
             .rounded(px(size / 6.))
             .overflow_hidden()
-            .bg(rgb(BOARD_2));
+            .bg(rgb(palette().raised));
         match card.icon.as_deref().and_then(|url| self.pictures.get(url)) {
             Some(image) => place.child(
                 img(image)
@@ -202,7 +206,7 @@ impl Launcher {
                     Kind::Resource => "picture",
                 },
                 size * 0.45,
-                MUTED,
+                palette().muted,
             )),
         }
     }
@@ -235,11 +239,14 @@ impl Launcher {
             .p_3()
             .gap_4()
             .rounded(px(12.))
-            .bg(rgb(BOARD))
+            .bg(rgb(palette().surface))
             .border_1()
-            .border_color(rgb(BOARD))
+            .border_color(rgb(palette().surface))
             .cursor_pointer()
-            .hover(|d| d.border_color(rgb(RULE)).bg(rgb(0x271f2c)))
+            .hover(|d| {
+                d.border_color(rgb(palette().border))
+                    .bg(rgb(color(0x271f2c, 0xf4ece4)))
+            })
             .child(self.picture(card, 60.))
             .child(
                 col()
@@ -250,20 +257,22 @@ impl Launcher {
                         row()
                             .child(strong(card.title.clone(), 15.).truncate())
                             .child(
-                                label(tr!("by {}", "oleh {}", card.author), 12., MUTED)
+                                label(tr!("by {}", "oleh {}", card.author), 12., palette().muted)
                                     .flex_shrink_0()
                                     .max_w(px(180.))
                                     .truncate(),
                             ),
                     )
-                    .child(label(card.summary.clone(), 13., 0xdccfdb).line_clamp(2))
+                    .child(
+                        label(card.summary.clone(), 13., color(0xdccfdb, 0x463940)).line_clamp(2),
+                    )
                     .child(
                         row()
                             .gap_3()
                             .child(label(
                                 tr!("{} downloads", "{} unduhan", view::compact(card.downloads)),
                                 12.,
-                                MUTED,
+                                palette().muted,
                             ))
                             .child(label(
                                 tr!(
@@ -272,7 +281,7 @@ impl Launcher {
                                     view::short_date(&card.updated)
                                 ),
                                 12.,
-                                MUTED,
+                                palette().muted,
                             )),
                     ),
             )
@@ -299,7 +308,7 @@ impl Launcher {
                 label(
                     tr!("Page {page} of {pages}", "Halaman {page} dari {pages}"),
                     13.,
-                    MUTED,
+                    palette().muted,
                 )
                 .px_3(),
             )
@@ -333,17 +342,23 @@ impl Launcher {
                     .flex_1()
                     .min_w_0()
                     .child(title(card.title.clone(), 26.).truncate())
-                    .child(label(card.summary.clone(), 14., 0xdccfdb).line_clamp(2))
+                    .child(
+                        label(card.summary.clone(), 14., color(0xdccfdb, 0x463940)).line_clamp(2),
+                    )
                     .child(
                         row()
                             .gap_3()
                             .when(!card.author.is_empty(), |d| {
-                                d.child(label(tr!("by {}", "oleh {}", card.author), 12., MUTED))
+                                d.child(label(
+                                    tr!("by {}", "oleh {}", card.author),
+                                    12.,
+                                    palette().muted,
+                                ))
                             })
                             .child(label(
                                 tr!("{} downloads", "{} unduhan", view::compact(card.downloads)),
                                 12.,
-                                MUTED,
+                                palette().muted,
                             ))
                             .child(label(
                                 tr!(
@@ -352,7 +367,7 @@ impl Launcher {
                                     view::short_date(&card.updated)
                                 ),
                                 12.,
-                                MUTED,
+                                palette().muted,
                             )),
                     ),
             )
@@ -430,7 +445,7 @@ impl Launcher {
         if !project.detail.card.categories.is_empty() {
             let mut tags = row().flex_wrap().gap_1();
             for name in project.detail.card.categories.iter().take(8) {
-                tags = tags.child(chip(name.replace('-', " "), MUTED));
+                tags = tags.child(chip(name.replace('-', " "), palette().muted));
             }
             side = side
                 .child(strong(t("Categories", "Kategori"), 13.))
@@ -445,8 +460,8 @@ impl Launcher {
                         .id(("project-link", index))
                         .cursor_pointer()
                         .hover(|d| d.opacity(0.8))
-                        .child(icon("external", 14., LANTERN_HOT))
-                        .child(label(name.clone(), 13., LANTERN_HOT))
+                        .child(icon("external", 14., palette().accent_hover))
+                        .child(label(name.clone(), 13., palette().accent_hover))
                         .on_click(cx.listener(move |ui, _, _, cx| ui.open_link(&url, cx))),
                 );
             }
@@ -454,7 +469,7 @@ impl Launcher {
         if !project.detail.license.is_empty() {
             side = side
                 .child(strong(t("License", "Lisensi"), 13.))
-                .child(label(project.detail.license.clone(), 13., MUTED));
+                .child(label(project.detail.license.clone(), 13., palette().muted));
         }
         div()
             .flex()
@@ -489,7 +504,7 @@ impl Launcher {
                 .w_full()
                 .rounded(px(10.))
                 .overflow_hidden()
-                .bg(rgb(BOARD))
+                .bg(rgb(palette().surface))
                 .when_some(self.pictures.get(&shot.url), |d, image| {
                     d.child(
                         img(image)
@@ -503,7 +518,7 @@ impl Launcher {
                     .gap_1()
                     .child(picture)
                     .when(!shot.title.is_empty(), |d| {
-                        d.child(label(shot.title.clone(), 12., MUTED).truncate())
+                        d.child(label(shot.title.clone(), 12., palette().muted).truncate())
                     }),
             );
         }
@@ -566,21 +581,21 @@ impl Launcher {
             .py_3()
             .gap_4()
             .border_b_1()
-            .border_color(rgb(BOARD_2))
+            .border_color(rgb(palette().raised))
             .child(
                 col()
                     .gap_0()
                     .flex_1()
                     .min_w_0()
                     .child(strong(release.name.clone(), 14.).truncate())
-                    .child(label(release.file.name.clone(), 12., MUTED).truncate()),
+                    .child(label(release.file.name.clone(), 12., palette().muted).truncate()),
             )
             .when(!release.stable, |d| {
-                d.child(chip(t("Beta", "Uji coba"), LANTERN_HOT))
+                d.child(chip(t("Beta", "Uji coba"), palette().accent_hover))
             })
-            .child(label(view::short_date(&release.date), 12., MUTED).flex_shrink_0())
+            .child(label(view::short_date(&release.date), 12., palette().muted).flex_shrink_0())
             .child(
-                label(view::size(release.file.size), 12., MUTED)
+                label(view::size(release.file.size), 12., palette().muted)
                     .flex_shrink_0()
                     .w(px(70.)),
             )

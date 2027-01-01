@@ -13,17 +13,17 @@ fn rich(id: ElementId, text: &Text) -> AnyElement {
             let mut style = HighlightStyle::default();
             if look.bold {
                 style.font_weight = Some(FontWeight::BOLD);
-                style.color = Some(rgb(TEXT).into());
+                style.color = Some(rgb(palette().text).into());
             }
             if look.italic {
                 style.font_style = Some(gpui::FontStyle::Italic);
             }
             if look.code {
-                style.background_color = Some(rgb(BOARD_2).into());
-                style.color = Some(rgb(LANTERN_HOT).into());
+                style.background_color = Some(rgb(palette().raised).into());
+                style.color = Some(rgb(palette().accent_hover).into());
             }
             if let Some(url) = &look.link {
-                style.color = Some(rgb(LANTERN_HOT).into());
+                style.color = Some(rgb(palette().accent_hover).into());
                 style.underline = Some(UnderlineStyle {
                     thickness: px(1.),
                     ..Default::default()
@@ -49,7 +49,10 @@ fn rich(id: ElementId, text: &Text) -> AnyElement {
 
 impl Launcher {
     pub(super) fn blocks(&self, id: &'static str, blocks: &[Block]) -> Div {
-        let mut page = col().gap_3().text_size(px(14.)).text_color(rgb(0xdccfdb));
+        let mut page = col()
+            .gap_3()
+            .text_size(px(14.))
+            .text_color(rgb(color(0xdccfdb, 0x463940)));
         for (index, block) in blocks.iter().enumerate() {
             let text = |text| rich(ElementId::from((id, index)), text);
             let element = match block {
@@ -61,7 +64,7 @@ impl Launcher {
                         .font_weight(FontWeight::BOLD)
                         .text_size(px(size))
                         .line_height(relative(1.2))
-                        .text_color(rgb(TEXT))
+                        .text_color(rgb(palette().text))
                         .child(text(content))
                         .into_any_element()
                 }
@@ -76,14 +79,14 @@ impl Launcher {
                             .size(px(5.))
                             .flex_shrink_0()
                             .rounded_full()
-                            .bg(rgb(LANTERN)),
+                            .bg(rgb(palette().accent)),
                     )
                     .child(div().flex_1().min_w_0().child(text(content)))
                     .into_any_element(),
                 Block::Code(code) => div()
                     .p_3()
                     .rounded(px(8.))
-                    .bg(rgb(NIGHT))
+                    .bg(rgb(palette().background))
                     .font_family(MONO)
                     .text_size(px(12.))
                     .child(code.clone())
