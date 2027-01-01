@@ -6,6 +6,13 @@ Setiap update dicatat di sini **sebelum** dirilis. Server dan launcher punya nom
 - Baris pertama adalah ringkasan, paling panjang 160 karakter. Di bawahnya daftar perubahan, paling panjang 3000 karakter. Batas ini mengikuti kolom catatan di ZokuPanel.
 - Catatan server terbit di repo publik, jadi jangan tulis rahasia, alamat pribadi, atau celah keamanan yang belum ditutup.
 
+## server-v0.4.5 - 2027-01-01
+
+Website menampilkan catatan perubahan dan panduan instalasi launcher Linux.
+
+- Bagian unduhan memiliki tombol menuju halaman changelog dalam navigasi Inggris dan Indonesia.
+- Panduan Linux mencakup ekstraksi arsip, menjalankan installer, dan membuka launcher dari menu aplikasi atau terminal.
+
 ## server-v0.4.4 - 2027-01-01
 
 Unggahan S3 baru masuk ke folder launcher dan modpack yang terpisah.
