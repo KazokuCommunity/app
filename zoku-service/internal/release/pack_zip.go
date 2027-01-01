@@ -64,8 +64,7 @@ func (s *Service) startZip(w http.ResponseWriter, r *http.Request) {
 	}
 	version := r.URL.Query().Get("version")
 	storage := r.URL.Query().Get("storage")
-	if storage != "" && storage != "disk" && (storage != "s3" || s.s3 == nil) {
-		fail(w, 422)
+	if !s.s3UploadAllowed(w, r, storage) {
 		return
 	}
 	variant, known := packVariant(r)

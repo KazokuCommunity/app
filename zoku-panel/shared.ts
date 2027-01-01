@@ -30,7 +30,11 @@ export type Release = {
   id: string; version: string; target: string; kind: 'launcher' | 'modpack'; stable: boolean
   state: 'draft' | 'validating' | 'ready' | 'withdrawn'; last_published: string | null; summary?: string; body?: string
 }
-export type Operations = { revision: number; maintenance: string; gameAddress: string; discordInvite: string; s3Available?: boolean; releases: Release[] | null }
+export type Operations = {
+  revision: number; maintenance: string; gameAddress: string; discordInvite: string
+  s3Available?: boolean; s3?: { configured: boolean; enabled: boolean; endpoint: string; bucket: string; region: string }
+  releases: Release[] | null
+}
 export const storageOptions = [
   { value: 'disk', title: t('Local disk', 'Disk lokal'), text: t('On this server', 'Di server ini') },
   { value: 's3', title: 'S3', text: t('Private bucket', 'Bucket privat') },
@@ -44,6 +48,7 @@ export const actions: Record<string, string> = {
   'pack.zip.published': t('Modpack published', 'Modpack diterbitkan'), 'operations.notes': t('Release notes saved', 'Catatan rilis disimpan'),
   'operations.promote': t('Version published', 'Versi diterbitkan'), 'operations.rollback': t('Rolled back to an older version', 'Kembali ke versi lama'),
   'operations.maintenance': t('Announcement changed', 'Pengumuman diubah'), 'operations.connections': t('Connections changed', 'Sambungan diubah'),
+  'operations.s3_uploads': t('S3 upload setting changed', 'Pengaturan unggahan S3 diubah'),
   'player.password_reset': t('Player password changed', 'Password pemain diganti'), 'game.token_created': t('Server token created', 'Token server dibuat'), 'roles.changed': t('Role changed', 'Peran diubah'),
   'account.invited': t('Account invited', 'Akun diundang'), 'account.updated': t('Account changed', 'Akun diubah'), 'account.deleted': t('Account deleted', 'Akun dihapus'),
   'account.sessions_revoked': t('Sessions ended', 'Sesi dicabut'), 'account.invite_requested': t('Invitation resent', 'Undangan dikirim ulang'),

@@ -249,7 +249,11 @@ Updater pada bagian 6 hanya mengelola paket yang dipasang lewat perintah di bagi
 
 ## Penyimpanan rilis di S3
 
-Disk lokal adalah pilihan bawaan. Untuk mengaktifkan pilihan S3 di formulir unggah Launcher dan Modpack, siapkan bucket privat lalu isi variabel berikut di **api.env** dan **worker.env** pada folder konfigurasi instalasi:
+Disk lokal adalah pilihan bawaan. Pada instalasi yang sudah berjalan, terapkan update server, buka **zokuManage → Konfigurasi → Penyimpanan rilis S3**, isi endpoint, bucket, region, dan kredensial, lalu tekan **s** untuk menerapkan. zokuManage menyimpan konfigurasi API dan worker serta memulai ulang layanan yang berubah. Database, folder data, dan rilis yang sudah ada tetap memakai instalasi yang sama.
+
+Di **Panel → Sambungan → Penyimpanan rilis**, klik **Uji bucket**. Bagian ini juga bisa menjeda pilihan S3 untuk unggahan baru. Unduhan dan antrean yang sudah diterima tetap memakai penyimpanan semula. Uji bucket memerlukan izin untuk mengecek keberadaan bucket, selain izin baca dan unggah untuk pemakaian biasa.
+
+Untuk pemasangan yang masih memakai server 0.4.2 atau konfigurasi dari terminal, isi variabel berikut di **api.env** dan **worker.env**:
 
 | Variabel | Isi |
 |---|---|

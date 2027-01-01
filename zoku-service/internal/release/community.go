@@ -82,11 +82,16 @@ func (s *Service) operations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != "POST" {
+		var endpoint, bucket, region string
+		if s.s3 != nil {
+			endpoint, bucket, region = s.s3.endpoint, s.s3.bucket, s.s3.region
+		}
 		var state json.RawMessage
-		e := s.DB.QueryRow(ctx, `SELECT json_build_object('revision',revision,'maintenance',maintenance_message,'gameAddress',game_status_addr,'discordInvite',discord_invite,'s3Available',$1::boolean,
+		e := s.DB.QueryRow(ctx, `SELECT json_build_object('revision',revision,'maintenance',maintenance_message,'gameAddress',game_status_addr,'discordInvite',discord_invite,
+ 's3Available',$1::boolean AND s3_uploads_enabled,'s3',json_build_object('configured',$1::boolean,'enabled',s3_uploads_enabled,'endpoint',$2::text,'bucket',$3::text,'region',$4::text),
  'releases',(SELECT coalesce(json_agg(x),'[]') FROM (SELECT c.*,h.last_published,n.summary,n.body FROM catalog c LEFT JOIN publication_history h ON h.release_id=c.id LEFT JOIN release_notes n ON n.release_id=c.id ORDER BY stable DESC,kind,version DESC) x),
  'jobs',(SELECT coalesce(json_agg(j),'[]') FROM (SELECT id,state,release_id,created_at FROM jobs ORDER BY created_at DESC LIMIT 20) j),
- 'grants',(SELECT coalesce(json_agg(g),'[]') FROM (SELECT id,account_id,ends_at FROM support_grants WHERE revoked_at IS NULL AND (ends_at IS NULL OR ends_at>now()) ORDER BY starts_at DESC) g)) FROM operations`, s.s3 != nil).Scan(&state)
+ 'grants',(SELECT coalesce(json_agg(g),'[]') FROM (SELECT id,account_id,ends_at FROM support_grants WHERE revoked_at IS NULL AND (ends_at IS NULL OR ends_at>now()) ORDER BY starts_at DESC) g)) FROM operations`, s.s3 != nil, endpoint, bucket, region).Scan(&state)
 		if e != nil {
 			dbFail(w, e)
 			return
@@ -94,7 +99,10 @@ func (s *Service) operations(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, data{"data": state})
 		return
 	}
-	var in struct{ Action, ID, Reason, Summary, Body, Evidence, Address, Discord string }
+	var in struct {
+		Action, ID, Reason, Summary, Body, Evidence, Address, Discord string
+		Enabled                                                       *bool
+	}
 	body, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 16384))
 	key := r.Header.Get("Idempotency-Key")
 	match := r.Header.Get("If-Match")
@@ -106,13 +114,17 @@ func (s *Service) operations(w http.ResponseWriter, r *http.Request) {
 		fail(w, 428)
 		return
 	}
-	serverAction, ok := map[string]bool{"promote": false, "rollback": false, "notes": false, "revoke": false, "maintenance": true, "connections": true}[in.Action]
+	serverAction, ok := map[string]bool{"promote": false, "rollback": false, "notes": false, "revoke": false, "maintenance": true, "connections": true, "s3_uploads": true}[in.Action]
 	if len([]rune(in.Reason)) > 240 || len([]rune(in.Summary)) > 160 || len([]rune(in.Body)) > 3000 || (in.Action == "maintenance" && len([]rune(in.Body)) > 240) {
 		fail(w, 422)
 		return
 	}
 	if !ok {
 		fail(w, 403)
+		return
+	}
+	if in.Action == "s3_uploads" && (in.Enabled == nil || s.s3 == nil) {
+		fail(w, 422)
 		return
 	}
 	if in.Action == "connections" {
@@ -179,6 +191,8 @@ func (s *Service) operations(w http.ResponseWriter, r *http.Request) {
 		exec("UPDATE operations SET maintenance_message=$1", strings.TrimSpace(in.Body))
 	case "connections":
 		exec("UPDATE operations SET game_status_addr=$1,discord_invite=$2", in.Address, in.Discord)
+	case "s3_uploads":
+		exec("UPDATE operations SET s3_uploads_enabled=$1", *in.Enabled)
 	case "notes":
 		if strings.TrimSpace(in.Summary) == "" || strings.TrimSpace(in.Body) == "" {
 			fail(w, 422)

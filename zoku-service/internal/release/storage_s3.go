@@ -4,16 +4,20 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 )
 
 type s3Storage struct {
-	client *minio.Client
-	bucket string
+	client   *minio.Client
+	bucket   string
+	endpoint string
+	region   string
 }
 
 func loadS3Storage() (*s3Storage, error) {
@@ -38,7 +42,54 @@ func loadS3Storage() (*s3Storage, error) {
 	if err != nil {
 		return nil, errors.New("endpoint S3 tidak valid")
 	}
-	return &s3Storage{client: client, bucket: bucket}, nil
+	return &s3Storage{client: client, bucket: bucket, endpoint: address.Scheme + "://" + address.Host, region: os.Getenv("ZOKU_S3_REGION")}, nil
+}
+
+func (s *Service) s3UploadsEnabled(ctx context.Context) (bool, error) {
+	if s.s3 == nil {
+		return false, nil
+	}
+	var enabled bool
+	err := s.DB.QueryRow(ctx, "SELECT s3_uploads_enabled FROM operations").Scan(&enabled)
+	return enabled, err
+}
+
+// s3UploadAllowed hanya memeriksa unggahan baru. Unduhan dan job yang telah diterima tetap berjalan.
+func (s *Service) s3UploadAllowed(w http.ResponseWriter, r *http.Request, storage string) bool {
+	switch storage {
+	case "", "disk":
+		return true
+	case "s3":
+		enabled, err := s.s3UploadsEnabled(r.Context())
+		if err != nil {
+			fail(w, 503)
+			return false
+		}
+		if enabled {
+			return true
+		}
+	}
+	fail(w, 422)
+	return false
+}
+
+func (s *Service) testS3Bucket(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.staffRequest(w, r)
+	if !ok || !s.limitAuth(w, r, "s3:test:"+p.ID, 6) {
+		return
+	}
+	if s.s3 == nil {
+		fail(w, 422)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	found, err := s.s3.client.BucketExists(ctx, s.s3.bucket)
+	if err != nil || !found {
+		failCode(w, 502, "s3_bucket_unavailable")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Service) putReleaseObject(ctx context.Context, key string, body io.Reader, size int64, useS3 bool) error {

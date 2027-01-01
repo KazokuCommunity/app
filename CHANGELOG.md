@@ -6,6 +6,13 @@ Setiap update dicatat di sini **sebelum** dirilis. Server dan launcher punya nom
 - Baris pertama adalah ringkasan, paling panjang 160 karakter. Di bawahnya daftar perubahan, paling panjang 3000 karakter. Batas ini mengikuti kolom catatan di ZokuPanel.
 - Catatan server terbit di repo publik, jadi jangan tulis rahasia, alamat pribadi, atau celah keamanan yang belum ditutup.
 
+## server-v0.4.3 - 2027-01-01
+
+Pengaturan S3 dari zokuManage dan pemeriksaan bucket dari Panel.
+
+- Instalasi yang diperbarui dapat mengisi endpoint, bucket, dan kredensial dari zokuManage.
+- Panel bisa menguji koneksi bucket serta menjeda unggahan S3 baru. Berkas rilis yang sudah terbit tetap bisa diunduh.
+
 ## server-v0.4.2 - 2027-01-01
 
 Pilihan penyimpanan S3 dan kode QR untuk autentikator staf.

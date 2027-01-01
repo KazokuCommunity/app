@@ -235,6 +235,39 @@ func (p *settingsPage) rows(a *app) []setting {
 			return nil
 		})
 
+		group = "Penyimpanan rilis S3"
+		for _, field := range []struct {
+			label, note string
+			value       *string
+			saved       string
+			secret      bool
+		}{
+			{"Endpoint S3", "Origin HTTPS tanpa nama bucket atau path.", &d.S3.Endpoint, s.S3.Endpoint, false},
+			{"Bucket S3", "Nama bucket privat yang sudah dibuat.", &d.S3.Bucket, s.S3.Bucket, false},
+			{"Region S3", "Kosongkan jika penyedia menentukan region otomatis.", &d.S3.Region, s.S3.Region, false},
+			{"Access Key S3", "Masukkan Access Key bucket.", &d.S3.AccessKey, s.S3.AccessKey, true},
+			{"Secret Key S3", "Masukkan Secret Key bucket.", &d.S3.SecretKey, s.S3.SecretKey, true},
+			{"Session Token S3", "Isi untuk kredensial sementara. Kosongkan untuk menghapus token.", &d.S3.SessionToken, s.S3.SessionToken, true},
+		} {
+			display := *field.value
+			if field.secret && display != "" {
+				display = "terisi"
+			}
+			add(field.label, orEmpty(display), *field.value != field.saved, func(a *app) tea.Cmd {
+				accept := func(_ *app, next string) tea.Cmd {
+					*field.value = strings.TrimSpace(next)
+					return nil
+				}
+				if field.secret {
+					a.askSecret(field.label, field.note, true, accept)
+				} else {
+					a.askFor(field.label, field.note, *field.value, accept)
+					a.prompt.optional = true
+				}
+				return nil
+			})
+		}
+
 		group = "Komunitas (langsung berlaku)"
 		if p.publicErr != nil {
 			add("Tidak terbaca", p.publicErr.Error(), false, nil)

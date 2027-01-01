@@ -66,6 +66,7 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/public/changelogs/{id}", s.changelogs)
 	mux.HandleFunc("GET /api/v1/staff/operations", s.operations)
 	mux.HandleFunc("POST /api/v1/staff/operations", s.operations)
+	mux.HandleFunc("POST /api/v1/staff/storage/s3/test", s.testS3Bucket)
 	mux.HandleFunc("GET /api/v1/public/launcher-releases", s.list)
 	mux.HandleFunc("GET /api/v1/public/downloads/{id}", s.download)
 	mux.HandleFunc("GET /api/v1/public/modpacks", s.publicModpacks)
@@ -185,8 +186,7 @@ func (s *Service) staff(w http.ResponseWriter, r *http.Request) {
 	}
 	upload := strings.HasSuffix(r.Pattern, "/artifacts")
 	storage := r.URL.Query().Get("storage")
-	if upload && storage != "" && storage != "disk" && (storage != "s3" || s.s3 == nil) {
-		fail(w, 422)
+	if upload && !s.s3UploadAllowed(w, r, storage) {
 		return
 	}
 	var limit int64 = 65536

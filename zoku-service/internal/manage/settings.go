@@ -43,7 +43,8 @@ type Settings struct {
 	CertDir                     string
 	Sender, AppPassword         string
 	CurseForge                  string // kunci API; kosong berarti CurseForge mati di launcher
-	Custom                      bool   // Caddyfile diubah dengan tangan
+	S3                          S3Settings
+	Custom                      bool // Caddyfile diubah dengan tangan
 }
 
 const (
@@ -91,6 +92,10 @@ func (i *Install) Settings() (Settings, error) {
 		}
 		s.Sender, s.AppPassword = values["SMTP_USERNAME"], values["SMTP_APP_PASSWORD"]
 		s.CurseForge = values["CURSEFORGE_API_KEY"]
+		s.S3 = S3Settings{
+			Endpoint: values["ZOKU_S3_ENDPOINT"], Bucket: values["ZOKU_S3_BUCKET"], Region: values["ZOKU_S3_REGION"],
+			AccessKey: values["ZOKU_S3_ACCESS_KEY"], SecretKey: values["ZOKU_S3_SECRET_KEY"], SessionToken: values["ZOKU_S3_SESSION_TOKEN"],
+		}
 	}
 	current, err := os.ReadFile(i.file("CADDY_CONFIG", "Caddyfile"))
 	if err != nil {
@@ -187,7 +192,7 @@ func (s Settings) Check() error {
 	if strings.ContainsFunc(s.CurseForge, func(r rune) bool { return r < 33 || r > 126 || r == '\'' }) {
 		return errors.New("kunci CurseForge berisi karakter yang salah; salin ulang dari console.curseforge.com")
 	}
-	return nil
+	return s.S3.check()
 }
 
 // TunnelTarget adalah URL yang diisi di dashboard Cloudflare.
@@ -275,6 +280,9 @@ func (i *Install) files(old, next Settings) (map[string]*string, error) {
 	}
 	if next.Service {
 		origins := map[string]string{"WEB_ORIGIN": "https://" + next.WebHost, "PANEL_ORIGIN": "https://" + next.PanelHost}
+		if old.S3 != next.S3 {
+			maps.Copy(origins, next.S3.env())
+		}
 		if err := edit(i.file("WORKER_ENV", "worker.env"), origins); err != nil {
 			return nil, err
 		}

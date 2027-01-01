@@ -114,6 +114,46 @@ func TestPengaturanGagalDikembalikan(t *testing.T) {
 	}
 }
 
+func TestS3DapatDitambahkanKeInstalasiLama(t *testing.T) {
+	i := installed(t)
+	old, err := i.Settings()
+	if err != nil || old.S3 != (S3Settings{}) {
+		t.Fatalf("pengaturan instalasi lama: %v", err)
+	}
+	next := old
+	next.S3 = S3Settings{
+		Endpoint: "https://storage.example.net", Bucket: "kazoku-releases", Region: "auto",
+		AccessKey: "test-access", SecretKey: "test-secret",
+	}
+	if err := next.Check(); err != nil {
+		t.Fatal(err)
+	}
+	files, err := i.files(old, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 2 {
+		t.Fatalf("perubahan S3 seharusnya hanya menyentuh kedua berkas env, didapat %d berkas", len(files))
+	}
+	if err := i.change(t.Context(), files, func(context.Context, bool) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"api.env", "worker.env"} {
+		env, err := readEnv(filepath.Join(i.Dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for key, value := range next.S3.env() {
+			if env[key] != value {
+				t.Errorf("%s tidak menyimpan %s", name, key)
+			}
+		}
+		if env["DATABASE_URL"] == "" {
+			t.Errorf("%s kehilangan DATABASE_URL", name)
+		}
+	}
+}
+
 func TestCaddyfileBuatanTanganDikenali(t *testing.T) {
 	i := installed(t)
 	write(t, i.Dir, map[string]string{"Caddyfile": caddyTemplate + "# tambahan saya\n"})
