@@ -6,6 +6,13 @@ Setiap update dicatat di sini **sebelum** dirilis. Server dan launcher punya nom
 - Baris pertama adalah ringkasan, paling panjang 160 karakter. Di bawahnya daftar perubahan, paling panjang 3000 karakter. Batas ini mengikuti kolom catatan di ZokuPanel.
 - Catatan server terbit di repo publik, jadi jangan tulis rahasia, alamat pribadi, atau celah keamanan yang belum ditutup.
 
+## server-v0.4.7 - 2027-01-01
+
+Panel menampilkan catatan rilis server, dan website menampilkan catatan rilis ZokuLauncher.
+
+- Buka menu **Server → Catatan perubahan server** di Panel untuk melihat riwayat pembaruan server.
+- Halaman changelog website dalam bahasa Indonesia dan Inggris menampilkan riwayat rilis ZokuLauncher.
+
 ## server-v0.4.6 - 2027-01-01
 
 Panel dan website mendukung distribusi ZokuLauncher dalam format `.deb`.

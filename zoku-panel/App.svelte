@@ -6,6 +6,7 @@
   import Players from './Players.svelte'
   import Releases from './Releases.svelte'
   import Server from './Server.svelte'
+  import ServerChangelog from './ServerChangelog.svelte'
   import Accounts from './Accounts.svelte'
   import Security from './Security.svelte'
   import Audit from './Audit.svelte'
@@ -20,6 +21,7 @@
     { id: 'ringkasan', label: t('Overview', 'Ringkasan'), icon: 'home', group: '' },
     { id: 'pemain', label: t('Players', 'Pemain'), icon: 'players', group: 'Server' },
     { id: 'server', label: t('Connections', 'Sambungan'), icon: 'server', group: 'Server' },
+    { id: 'changelog-server', label: t('Server changelog', 'Catatan perubahan server'), icon: 'list', group: 'Server' },
     { id: 'modpack', label: 'Modpack', icon: 'cube', group: t('Releases', 'Rilis') },
     { id: 'rilis', label: 'Launcher', icon: 'rocket', group: t('Releases', 'Rilis') },
     { id: 'akun', label: t('Admin accounts', 'Akun admin'), icon: 'key', group: 'Panel' },
@@ -184,6 +186,7 @@
         {:else if page === 'pemain'}<Players {tools} {busy} />
         {:else if page === 'rilis'}<Releases {tools} {busy} />
         {:else if page === 'server'}<Server {tools} {busy} />
+        {:else if page === 'changelog-server'}<ServerChangelog />
         {:else if page === 'akun'}<Accounts {tools} {busy} {emailEnabled} currentID={profile.account_id} />
         {:else if page === 'keamanan'}<Security {tools} {busy} />
         {:else}<Audit {tools} {busy} />{/if}
