@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/minio/minio-go/v7"
@@ -99,13 +100,33 @@ func (s *Service) putReleaseObject(ctx context.Context, key string, body io.Read
 	if s.s3 == nil || !objectKeyValid(key) || size <= 0 {
 		return errors.New("penyimpanan S3 tidak tersedia atau objek tidak valid")
 	}
-	_, err := s.s3.client.PutObject(ctx, s.s3.bucket, key, body, size, minio.PutObjectOptions{
+	_, err := s.s3.client.PutObject(ctx, s.s3.bucket, s3ReleaseKey(key), body, size, minio.PutObjectOptions{
 		ContentType: "application/octet-stream",
 	})
 	return err
 }
 
+func s3ReleaseKey(key string) string {
+	if suffix, ok := strings.CutPrefix(key, "packs/"); ok {
+		return "modpack/" + suffix
+	}
+	if validID(key) {
+		return "launcher/" + key
+	}
+	return key
+}
+
 func (s *s3Storage) open(ctx context.Context, key string) (*minio.Object, minio.ObjectInfo, error) {
+	objectKey := s3ReleaseKey(key)
+	file, info, err := s.openKey(ctx, objectKey)
+	if errors.Is(err, os.ErrNotExist) && objectKey != key {
+		// Rilis lama menyimpan installer di akar bucket dan modpack di packs/.
+		return s.openKey(ctx, key)
+	}
+	return file, info, err
+}
+
+func (s *s3Storage) openKey(ctx context.Context, key string) (*minio.Object, minio.ObjectInfo, error) {
 	file, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
 	if err != nil {
 		return nil, minio.ObjectInfo{}, err

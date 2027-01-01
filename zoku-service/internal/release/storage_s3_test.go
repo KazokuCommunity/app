@@ -2,6 +2,7 @@ package release
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,15 +16,33 @@ import (
 
 func TestReleaseDownloadKeepsRangeSupportForS3AndDisk(t *testing.T) {
 	const diskKey = "11111111-1111-4111-8111-111111111111"
-	const s3Key = "22222222-2222-4222-8222-222222222222"
+	const oldLauncher = "22222222-2222-4222-8222-222222222222"
+	const newLauncher = "33333333-3333-4333-8333-333333333333"
+	const oldModpack = "packs/44444444-4444-4444-8444-444444444444/" +
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const newModpack = "packs/55555555-5555-4555-8555-555555555555/" +
+		"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	newModpackPath := "/releases/modpack/" + strings.TrimPrefix(newModpack, "packs/")
 	const contents = "release contents"
 	bucket := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/releases/"+s3Key {
+		switch r.URL.Path {
+		case "/releases/launcher/" + oldLauncher, "/releases/modpack/" + strings.TrimPrefix(oldModpack, "packs/"):
+			http.NotFound(w, r)
+		case "/releases/" + oldLauncher, "/releases/" + oldModpack:
+			http.ServeContent(w, r, "release", time.Unix(1, 0), strings.NewReader(contents))
+		case "/releases/launcher/" + newLauncher, newModpackPath:
+			if r.Method == http.MethodPut {
+				if _, err := io.Copy(io.Discard, r.Body); err != nil {
+					t.Error(err)
+				}
+				w.Header().Set("ETag", `"f03e9b8ba4d5f3cea584ef2c89d2e932"`)
+				return
+			}
+			http.ServeContent(w, r, "release", time.Unix(1, 0), strings.NewReader(contents))
+		default:
 			t.Errorf("unexpected S3 path: %s", r.URL.Path)
 			http.NotFound(w, r)
-			return
 		}
-		http.ServeContent(w, r, "release", time.Unix(1, 0), strings.NewReader(contents))
 	}))
 	defer bucket.Close()
 
@@ -45,7 +64,12 @@ func TestReleaseDownloadKeepsRangeSupportForS3AndDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, key := range []string{diskKey, s3Key} {
+	for _, key := range []string{newLauncher, newModpack} {
+		if err := service.putReleaseObject(t.Context(), key, strings.NewReader(contents), int64(len(contents)), true); err != nil {
+			t.Fatalf("upload of %s: %v", key, err)
+		}
+	}
+	for _, key := range []string{diskKey, oldLauncher, oldModpack, newLauncher, newModpack} {
 		request := httptest.NewRequest(http.MethodGet, "/downloads/"+key, nil)
 		request.Header.Set("Range", "bytes=0-6")
 		response := httptest.NewRecorder()

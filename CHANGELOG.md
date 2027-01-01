@@ -6,6 +6,13 @@ Setiap update dicatat di sini **sebelum** dirilis. Server dan launcher punya nom
 - Baris pertama adalah ringkasan, paling panjang 160 karakter. Di bawahnya daftar perubahan, paling panjang 3000 karakter. Batas ini mengikuti kolom catatan di ZokuPanel.
 - Catatan server terbit di repo publik, jadi jangan tulis rahasia, alamat pribadi, atau celah keamanan yang belum ditutup.
 
+## server-v0.4.4 - 2027-01-01
+
+Unggahan S3 baru masuk ke folder launcher dan modpack yang terpisah.
+
+- Installer masuk ke `launcher/` dan arsip modpack masuk ke `modpack/`.
+- Unduhan rilis sebelumnya tetap membaca objek di akar bucket atau `packs/`.
+
 ## server-v0.4.3 - 2027-01-01
 
 Pengaturan S3 dari zokuManage dan pemeriksaan bucket dari Panel.

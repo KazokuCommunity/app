@@ -263,7 +263,7 @@ Untuk pemasangan yang masih memakai server 0.4.2 atau konfigurasi dari terminal,
 | `ZOKU_S3_REGION` | Region bucket jika diwajibkan penyedia |
 | `ZOKU_S3_SESSION_TOKEN` | Token sesi jika penyedia memakai kredensial sementara |
 
-Terapkan konfigurasi pada API dan worker dengan `~/.config/zoku-install/zoku-compose up -d --force-recreate api worker`. Pilih **S3** saat mengunggah rilis baru. Arsip modpack tetap dirakit dan diperiksa di disk sebelum dikirim ke bucket. Unduhan tetap dilayani lewat API Zoku dan bisa memakai permintaan byte range. Rilis di disk dan rilis baru di S3 bisa diunduh bersamaan.
+Terapkan konfigurasi pada API dan worker dengan `~/.config/zoku-install/zoku-compose up -d --force-recreate api worker`. Pilih **S3** saat mengunggah rilis baru. R2 dan layanan S3 lainnya menampilkan awalan `launcher/` dan `modpack/` sebagai folder di dashboard. Awalan ini muncul setelah unggahan pertama. Berkas lama di akar bucket atau di `packs/` masih dapat diunduh. Arsip modpack dirakit dan diperiksa di disk sebelum dikirim ke bucket. Unduhan tetap dilayani lewat API Zoku dan mendukung byte range.
 
 Instalasi dari skema S3 lama perlu mengikuti prosedur pemulihan versi sebelumnya sebelum mengandalkan bucket yang baru. Simpan konfigurasi bucket selama rilis yang disimpan di sana masih digunakan.
 
