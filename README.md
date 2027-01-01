@@ -54,6 +54,18 @@ Format ZIP dan langkah lengkapnya ada di [alur utama](docs/ALUR-UTAMA.md).
 
 ## Pasang launcher di Linux
 
+### Paket .deb
+
+Untuk Ubuntu 24.04 dan Debian 13 pada x86_64, buka terminal di folder tempat paket `zokulauncher_0.4.2_amd64.deb` disimpan, lalu jalankan:
+
+```sh
+sudo apt install ./zokulauncher_0.4.2_amd64.deb
+```
+
+Buka **ZokuLauncher** dari menu aplikasi atau jalankan `zoku-launcher`. Untuk memperbarui instalasi ini, pasang paket `.deb` yang lebih baru lewat APT.
+
+### Arsip .tar.gz
+
 Paket ini dibangun di Ubuntu 24.04 untuk desktop Linux x86_64. Ekstrak arsip dan jalankan installer sebagai pengguna biasa. Sesuaikan nama arsip di perintah berikut jika nama unduhan memuat nomor versi.
 
 ```sh
@@ -111,7 +123,7 @@ Setiap update dicatat dulu di [CHANGELOG](CHANGELOG.md), lalu catatan yang sama 
 
 **Server.** Push tag `server-vX.Y.Z`. GitHub Actions membangun dan menguji paketnya, lalu menerbitkannya ke repo publik [KazokuCommunity/get](https://github.com/KazokuCommunity/get) dengan catatan dari CHANGELOG. Tag tanpa catatan gagal terbit. Lihat [rilis installer server](docs/OPERASI.md#rilis-installer-server).
 
-**Launcher.** Workflow [Kandidat ZokuLauncher](.github/workflows/installer.yml) membangun paket Linux dan installer Windows. Untuk build Windows lokal, lihat [panduan installer Windows](docs/SETUP-SERVER-LOKAL.md#8-build-installer-windows-untuk-server-ini). Di ZokuPanel, buka **Launcher**, pilih sistem yang sesuai, lalu unggah dan terbitkan paketnya. Ambil catatan dengan `sh ops/changelog.sh launcher-vX.Y.Z`. Baris pertama dipakai untuk ringkasan dan sisanya untuk isi catatan. Launcher yang sudah terpasang menawarkan pembaruan untuk sistemnya.
+**Launcher.** Workflow [Kandidat ZokuLauncher](.github/workflows/installer.yml) membangun arsip Linux, paket `.deb`, dan installer Windows. Untuk build Windows lokal, lihat [panduan installer Windows](docs/SETUP-SERVER-LOKAL.md#8-build-installer-windows-untuk-server-ini). Di ZokuPanel, buka **Launcher**, pilih **Windows**, **Linux** untuk arsip `.tar.gz`, atau **Debian / Ubuntu (.deb)**, lalu unggah dan terbitkan paketnya. Website menawarkan setiap format yang sudah terbit. Ambil catatan dengan `sh ops/changelog.sh launcher-vX.Y.Z`. Baris pertama dipakai untuk ringkasan dan sisanya untuk isi catatan.
 
 ## Yang belum selesai
 

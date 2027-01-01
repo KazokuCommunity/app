@@ -61,11 +61,16 @@ pub fn parse_notes(data: &Value) -> Vec<Note> {
 
 /// Paling banyak tiga catatan untuk launcher ini atau satu profil modpack.
 pub fn notes_for(notes: &[Note], variant: Option<Variant>) -> Vec<Note> {
+    let launcher_target = if update::managed_by_deb() {
+        "linux-deb-x86_64".to_owned()
+    } else {
+        format!("{}-x86_64", std::env::consts::OS)
+    };
     notes
         .iter()
         .filter(|note| match variant {
             Some(variant) => !note.launcher && note.target == variant.name(),
-            None => note.launcher && note.target.starts_with(std::env::consts::OS),
+            None => note.launcher && note.target == launcher_target,
         })
         .take(3)
         .cloned()
@@ -77,6 +82,13 @@ pub fn notes() -> Result<Vec<Note>> {
 }
 
 pub fn launcher() -> Result<Check> {
+    if update::managed_by_deb() {
+        return Ok(Check {
+            summary: update::deb_update_hint().to_owned(),
+            notes: Vec::new(),
+            newer: None,
+        });
+    }
     let current = env!("CARGO_PKG_VERSION");
     let latest = update::check()?;
     Ok(Check {

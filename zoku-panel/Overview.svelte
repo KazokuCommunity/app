@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import Icon from './Icon.svelte'
-  import { actions, ago, staff, targets, variants, when, type AuditEvent, type Operations, type Tools } from './shared'
+  import { actions, ago, launcherTargets, staff, targets, variants, when, type AuditEvent, type Operations, type Tools } from './shared'
   import { t } from './i18n'
   let { tools }: { tools: Tools } = $props()
 
@@ -14,7 +14,7 @@
   const online = $derived(link?.players.filter(player => player.online) ?? [])
   const rows = $derived([
     ...variants.map(target => ({ target, name: 'Modpack ' + targets[target], page: 'modpack', release: live.find(item => item.kind === 'modpack' && item.target === target) })),
-    ...['windows-x86_64', 'linux-x86_64'].map(target => ({ target, name: 'Launcher ' + targets[target], page: 'rilis', release: live.find(item => item.kind === 'launcher' && item.target === target) })),
+    ...Object.keys(launcherTargets).map(target => ({ target, name: 'Launcher ' + targets[target], page: 'rilis', release: live.find(item => item.kind === 'launcher' && item.target === target) })),
   ])
   const todo = $derived(!operations || !link ? [] : [
     { done: rows.some(row => row.page === 'modpack' && row.release), text: t('Upload a modpack', 'Unggah modpack'), page: 'modpack' },

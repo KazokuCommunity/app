@@ -41,7 +41,7 @@ type Installer = {
   notes?: string
   experimental?: boolean
 }
-const platforms: Record<string, string> = { 'windows-x86_64': 'Windows', 'linux-x86_64': 'Linux' }
+const platforms: Record<string, string> = { 'windows-x86_64': 'Windows', 'linux-x86_64': 'Linux', 'linux-deb-x86_64': 'Debian / Ubuntu' }
 const megabytes = (size: number) => (size / 1e6).toLocaleString(indonesian ? 'id-ID' : 'en-GB', { maximumFractionDigits: 1 }) + ' MB'
 
 function checksum(value: string) {
@@ -86,8 +86,10 @@ async function loadReleases() {
       row.className = 'file'
       const info = element('p', t('Version ', 'Versi ') + file.version + ', ' + megabytes(file.size_bytes) + (file.experimental ? t(' (local test)', ' (uji lokal)') : ''))
       info.className = 'quiet'
+      const deb = file.target === 'linux-deb-x86_64'
       row.append(element('h3', platforms[file.target] + ' 64-bit'), info,
-        download(t('Download', 'Unduh'), '/api/v1/public/downloads/' + encodeURIComponent(file.artifact_id)), checksum(file.sha256))
+        download(deb ? t('Download .deb', 'Unduh .deb') : t('Download', 'Unduh'),
+          '/api/v1/public/downloads/' + encodeURIComponent(file.artifact_id)), checksum(file.sha256))
       return row
     }))
   } catch {

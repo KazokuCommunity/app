@@ -6,6 +6,11 @@ Setiap update dicatat di sini **sebelum** dirilis. Server dan launcher punya nom
 - Baris pertama adalah ringkasan, paling panjang 160 karakter. Di bawahnya daftar perubahan, paling panjang 3000 karakter. Batas ini mengikuti kolom catatan di ZokuPanel.
 - Catatan server terbit di repo publik, jadi jangan tulis rahasia, alamat pribadi, atau celah keamanan yang belum ditutup.
 
+## Belum dirilis
+
+- Panel bisa mengunggah dan menerbitkan paket launcher `.deb` untuk Debian dan Ubuntu.
+- Website menawarkan unduhan `.deb` setelah paket diterbitkan di Panel. Arsip Linux `.tar.gz` tetap memakai kanal pembaruan launcher sendiri.
+
 ## server-v0.4.5 - 2027-01-01
 
 Website menampilkan catatan perubahan dan panduan instalasi launcher Linux.
@@ -41,6 +46,7 @@ Pilihan penyimpanan S3 dan kode QR untuk autentikator staf.
 Paket Linux x86_64 dan pembaruan Discord Rich Presence.
 
 - Ubuntu 24.04 dipakai untuk membangun paket Linux. Arsip berisi biner, installer, dan ikon aplikasi.
+- Paket `.deb` bisa dipasang lewat APT di Ubuntu 24.04 dan Debian 13 x86_64.
 - Discord Rich Presence aktif saat launcher dibuka dan diperbarui saat bermain.
 - Launcher mencoba menyambung ulang jika Discord desktop dibuka belakangan.
 - Status kembali ke launcher setelah Minecraft ditutup.

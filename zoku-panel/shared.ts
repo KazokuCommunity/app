@@ -58,7 +58,15 @@ export const actions: Record<string, string> = {
 }
 
 export const staff = '/api/v1/staff/'
-export const targets: Record<string, string> = { 'windows-x86_64': 'Windows', 'linux-x86_64': 'Linux', minimal: 'Minimal', regular: 'Regular', highend: 'High End' }
+export const launcherTargets = {
+  'windows-x86_64': { title: 'Windows', extension: '.exe' },
+  'linux-x86_64': { title: 'Linux', extension: '.tar.gz' },
+  'linux-deb-x86_64': { title: 'Debian / Ubuntu (.deb)', extension: '.deb' },
+}
+export const targets: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(launcherTargets).map(([target, details]) => [target, details.title])),
+  minimal: 'Minimal', regular: 'Regular', highend: 'High End',
+}
 export const variants = ['minimal', 'regular', 'highend']
 export const when = (value?: string | null) => value ? new Date(value).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }) : t('Never', 'Belum pernah')
 /** "3 menit lalu", untuk hal yang baru terjadi. */

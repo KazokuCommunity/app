@@ -435,7 +435,11 @@ impl Launcher {
             .child(
                 setting(
                     concat!("ZokuLauncher ", env!("CARGO_PKG_VERSION")),
-                    self.lookup(&self.launcher_check),
+                    if crate::update::managed_by_deb() {
+                        crate::update::deb_update_hint().to_owned()
+                    } else {
+                        self.lookup(&self.launcher_check)
+                    },
                 )
                 .when(newer, |d| {
                     d.child(self.upgrade_button("settings-upgrade", cx))

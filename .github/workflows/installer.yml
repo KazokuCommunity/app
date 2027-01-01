@@ -27,6 +27,8 @@ jobs:
         run: |
           mkdir out
           tar czf "$PWD/out/ZokuLauncher-linux-x86_64.tar.gz" -C "$PWD/zoku-launcher/target/release" zoku-launcher -C "$PWD/ops/installer" install.sh zoku-launcher.png
+          version=$(cargo metadata --locked --no-deps --format-version 1 --manifest-path zoku-launcher/Cargo.toml | jq -r '.packages[0].version')
+          sh ops/installer/build-deb.sh "$version" zoku-launcher/target/release/zoku-launcher out
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -50,10 +52,10 @@ jobs:
         run: |
           set -eu
           cd out
-          for file in ZokuLauncher-linux-x86_64.tar.gz ZokuLauncher-windows-x86_64.exe; do
+          for file in ZokuLauncher-linux-x86_64.tar.gz ZokuLauncher-windows-x86_64.exe zokulauncher_*_amd64.deb; do
             test "$(stat -c%s "$file")" -le 134217728
           done
-          sha256sum ZokuLauncher-* > SHA256SUMS
+          sha256sum ZokuLauncher-* zokulauncher_*_amd64.deb > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: installers

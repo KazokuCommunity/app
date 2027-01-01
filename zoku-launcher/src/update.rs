@@ -9,6 +9,19 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+pub fn managed_by_deb() -> bool {
+    cfg!(target_os = "linux")
+        && std::env::current_exe()
+            .is_ok_and(|path| path == Path::new("/usr/lib/zoku-launcher/zoku-launcher"))
+}
+
+pub fn deb_update_hint() -> &'static str {
+    t(
+        "Install a newer .deb package with APT to update the launcher.",
+        "Pasang paket .deb yang lebih baru lewat APT untuk memperbarui launcher.",
+    )
+}
+
 #[derive(Deserialize)]
 struct Installer {
     target: String,
@@ -76,6 +89,7 @@ pub fn download(
     stop: &AtomicBool,
     progress: impl Fn(String),
 ) -> Result<Option<PathBuf>> {
+    ensure!(!managed_by_deb(), deb_update_hint());
     let Some((item, version, id)) = latest()? else {
         return Ok(None);
     };
@@ -149,6 +163,7 @@ pub fn download(
 /// Menjalankan installer yang sudah diperiksa. Launcher harus segera ditutup setelah ini;
 /// installer membukanya lagi bila selesai.
 pub fn install(path: &Path) -> Result<()> {
+    ensure!(!managed_by_deb(), deb_update_hint());
     #[cfg(windows)]
     let mut command = {
         let mut command = std::process::Command::new(path);

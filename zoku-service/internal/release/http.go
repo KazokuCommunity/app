@@ -131,9 +131,10 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request) {
 		fail(w, 410)
 		return
 	}
-	filename := "ZokuLauncher-linux-x86_64.tar.gz"
-	if target == "windows-x86_64" {
-		filename = "ZokuLauncher-windows-x86_64.exe"
+	filename, known := launcherFilenames[target]
+	if !known {
+		fail(w, 404)
+		return
 	}
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
 	s.serveReleaseObject(w, r, id, filename, digest)
@@ -152,7 +153,7 @@ func (s *Service) staff(w http.ResponseWriter, r *http.Request) {
 	actor, status := p.ID, 0
 	id := r.PathValue("id")
 	if strings.Contains(r.Pattern, "channels/") {
-		if id != "linux-x86_64-stable" && id != "windows-x86_64-stable" {
+		if target, stable := strings.CutSuffix(id, "-stable"); !stable || launcherFilenames[target] == "" {
 			fail(w, 404)
 			return
 		}
@@ -246,7 +247,7 @@ func (s *Service) staff(w http.ResponseWriter, r *http.Request) {
 	action := r.Pattern
 	switch {
 	case strings.HasSuffix(action, "/releases"):
-		if (in.Target != "linux-x86_64" && in.Target != "windows-x86_64") || !regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$`).MatchString(in.Version) {
+		if launcherFilenames[in.Target] == "" || !regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$`).MatchString(in.Version) {
 			fail(w, 422)
 			return
 		}
@@ -257,9 +258,13 @@ func (s *Service) staff(w http.ResponseWriter, r *http.Request) {
 			fail(w, 422)
 			return
 		}
-		var state string
-		if tx.QueryRow(ctx, "SELECT state FROM releases WHERE id=$1 FOR UPDATE", id).Scan(&state) != nil || state != "draft" {
+		var target, state string
+		if tx.QueryRow(ctx, "SELECT target,state FROM releases WHERE id=$1 FOR UPDATE", id).Scan(&target, &state) != nil || state != "draft" {
 			fail(w, 409)
+			return
+		}
+		if target == debLauncher && !hasDebHeader(body) {
+			failCode(w, 422, "invalid_deb")
 			return
 		}
 		file := uuid.NewString()

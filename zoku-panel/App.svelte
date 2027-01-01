@@ -48,6 +48,7 @@
     if (status === 401) { profile = null; csrf = ''; return new Failure(t('Your session ended. Sign in again to continue.', 'Sesi berakhir. Masuk lagi untuk melanjutkan.'), '/auth/login') }
     if (code === 'reauth_required') return new Failure(t('This action needs a recent sign-in (within 5 minutes).', 'Tindakan ini perlu login yang masih baru (5 menit).'), '/auth/login')
     if (code === 's3_bucket_unavailable') return new Failure(t('The bucket could not be reached. Check the endpoint, bucket name, and permissions in zokuManage.', 'Bucket tidak bisa diakses. Periksa endpoint, nama bucket, dan izin di zokuManage.'))
+    if (code === 'invalid_deb') return new Failure(t('Choose a valid Debian .deb package.', 'Pilih paket Debian .deb yang valid.'))
     if (code === 'passkey_limit') return new Failure(t("Each account can have 10 passkeys at most. Remove the ones you don't use.", 'Paling banyak 10 passkey per akun. Hapus yang tidak dipakai.'))
     if (path.endsWith('/passkeys') && status === 404) return new Failure(t('The passkey was rejected or time ran out. Try adding it again.', 'Passkey ditolak atau waktunya habis. Coba tambahkan lagi.'))
     return new Failure(({

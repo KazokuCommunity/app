@@ -748,7 +748,7 @@ paths:
               type: object
               required: [target, version]
               properties:
-                target: {enum: [windows-x86_64, linux-x86_64]}
+                target: {enum: [windows-x86_64, linux-x86_64, linux-deb-x86_64]}
                 version: {type: string}
                 notes: {type: string}
       responses:
@@ -843,7 +843,7 @@ components:
       type: object
       required: [target, artifact_id, version, size_bytes, sha256]
       properties:
-        target: {enum: [windows-x86_64, linux-x86_64]}
+        target: {enum: [windows-x86_64, linux-x86_64, linux-deb-x86_64]}
         artifact_id: {type: string, minLength: 1}
         version: {type: string, minLength: 1}
         size_bytes: {type: integer, minimum: 1}

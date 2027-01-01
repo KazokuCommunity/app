@@ -3,18 +3,23 @@
   import Choice from './ui/Choice.svelte'
   import Field from './ui/Field.svelte'
   import FileDrop from './ui/FileDrop.svelte'
-  import { isVersion, publish, staff, storageOptions, targets, versionProblem, when, type Operations, type Release, type Tools } from './shared'
+  import { isVersion, launcherTargets, publish, staff, storageOptions, targets, versionProblem, when, type Operations, type Release, type Tools } from './shared'
   import { t } from './i18n'
   let { tools, busy }: { tools: Tools; busy: boolean } = $props()
 
   const limit = 128 * 1024 * 1024
   const states = { draft: t('Incomplete', 'Belum lengkap'), validating: t('Checking', 'Diperiksa'), ready: t('Ready to publish', 'Siap terbit'), withdrawn: t('Withdrawn', 'Ditarik') }
   let releases = $state<Release[]>([])
-  let target = $state('windows-x86_64'), version = $state(''), file = $state<File>(), percent = $state<number | null>(null)
+  let target = $state<keyof typeof launcherTargets>('windows-x86_64')
+  let version = $state(''), file = $state<File>(), percent = $state<number | null>(null)
   let chosen = $state<Release>(), summary = $state(''), body = $state('')
   let storage = $state('disk'), s3Available = $state(false)
   const current = (name: string) => releases.find(item => item.target === name && item.stable)?.version
   const used = $derived(releases.some(item => item.target === target && item.version === version.trim() && item.state !== 'draft'))
+  const validFile = $derived(file?.name.toLowerCase().endsWith(launcherTargets[target].extension) === true)
+  $effect(() => {
+    if (file && !validFile) file = undefined
+  })
 
   async function load() {
     const operations: Operations = await tools.api(staff + 'operations')
@@ -23,7 +28,7 @@
   }
   function create() {
     const selected = file, next = version.trim(), destination = s3Available ? storage : 'disk'
-    if (!selected || !isVersion(next) || used) return
+    if (!selected || !validFile || !isVersion(next) || used) return
     void tools.run(async () => {
       // Unggahan yang pernah gagal dilanjutkan, bukan dibuat dua kali.
       const draft = releases.find(item => item.target === target && item.version === next && item.state === 'draft')
@@ -44,7 +49,10 @@
   async function activate() {
     const release = chosen
     if (!release) return
-    const reason = await tools.ask({ title: t('Publish launcher ', 'Terbitkan launcher ') + release.version + t(' for ', ' untuk ') + targets[release.target] + '?', text: t('The website offers this version right away. Older launchers show an update popup.', 'Website langsung menawarkan versi ini. Launcher yang lebih lama menampilkan popup pembaruan.'), confirm: t('Publish', 'Terbitkan'), reason: t('Publishing version ', 'Menerbitkan versi ') + release.version })
+    const text = release.target === 'linux-deb-x86_64'
+      ? t('The website offers this package right away. Players install it through APT.', 'Website langsung menawarkan paket ini. Pemain memasangnya lewat APT.')
+      : t('The website offers this version right away. Older launchers show an update popup.', 'Website langsung menawarkan versi ini. Launcher yang lebih lama menampilkan popup pembaruan.')
+    const reason = await tools.ask({ title: t('Publish launcher ', 'Terbitkan launcher ') + release.version + t(' for ', ' untuk ') + targets[release.target] + '?', text, confirm: t('Publish', 'Terbitkan'), reason: t('Publishing version ', 'Menerbitkan versi ') + release.version })
     if (reason === null) return
     void tools.run(async () => {
       await publish(tools.api, release, { summary, body }, reason)
@@ -73,13 +81,14 @@
   <section>
     <h2>{t('Upload an installer', 'Unggah installer')}</h2>
     <form novalidate onsubmit={event => { event.preventDefault(); create() }}>
-      <Choice label={t('System', 'Sistem')} bind:value={target} options={[
-        { value: 'windows-x86_64', title: 'Windows', text: t('.exe file', 'Berkas .exe'), note: current('windows-x86_64') ? t('Now ', 'Sekarang ') + current('windows-x86_64') : t('Not published yet', 'Belum terbit') },
-        { value: 'linux-x86_64', title: 'Linux', text: t('.tar.gz file', 'Berkas .tar.gz'), note: current('linux-x86_64') ? t('Now ', 'Sekarang ') + current('linux-x86_64') : t('Not published yet', 'Belum terbit') }]} />
+      <Choice label={t('System', 'Sistem')} bind:value={target} options={(Object.keys(launcherTargets) as (keyof typeof launcherTargets)[]).map(value => ({
+        value, title: launcherTargets[value].title, text: launcherTargets[value].extension,
+        note: current(value) ? t('Now ', 'Sekarang ') + current(value) : t('Not published yet', 'Belum terbit'),
+      }))} />
       <Field label={t('Version number', 'Nomor versi')} bind:value={version} mono max={29} placeholder="0.2.0" hint={t('Must match the version inside the launcher.', 'Harus sama dengan versi di dalam launcher.')} check={value => versionProblem(value) || (used ? t('This version was already uploaded.', 'Versi ini sudah pernah diunggah.') : '')} />
-      <FileDrop label="Installer" bind:file accept={target === 'windows-x86_64' ? '.exe' : '.gz'} {limit} {percent} hint={t('Up to 128 MB', 'Paling besar 128 MB')} />
+      <FileDrop label="Installer" bind:file accept={launcherTargets[target].extension} {limit} {percent} hint={t('Up to 128 MB', 'Paling besar 128 MB')} />
       {#if s3Available}<Choice label={t('Storage', 'Penyimpanan')} bind:value={storage} options={storageOptions} />{/if}
-      <button class="primary" disabled={busy || !file || !isVersion(version) || used}>{percent === null ? t('Upload', 'Unggah') : t('Uploading…', 'Mengunggah…')}</button>
+      <button class="primary" disabled={busy || !validFile || !isVersion(version) || used}>{percent === null ? t('Upload', 'Unggah') : t('Uploading…', 'Mengunggah…')}</button>
     </form>
   </section>
   <section class="flush">
