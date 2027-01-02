@@ -14,7 +14,6 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc,
     },
 };
 
@@ -68,7 +67,7 @@ pub fn official_root() -> Option<PathBuf> {
 }
 
 impl Job {
-    pub fn start(self, tx: mpsc::Sender<Update>) {
+    pub fn start(self, tx: async_channel::Sender<Update>) {
         std::thread::spawn(move || {
             let result = self
                 .run(&tx)
@@ -76,12 +75,12 @@ impl Job {
                     Ok(crash::Crashed(found)) => Update::Crashed(Box::new(found)),
                     Err(e) => Update::Failed(e),
                 });
-            let _ = tx.send(result);
+            let _ = tx.try_send(result);
         });
     }
 
     /// Memastikan token Minecraft masih berlaku sebelum game dijalankan.
-    fn player(&self, tx: &mpsc::Sender<Update>) -> Result<Game> {
+    fn player(&self, tx: &async_channel::Sender<Update>) -> Result<Game> {
         let game = self
             .game
             .clone()
@@ -96,7 +95,7 @@ impl Job {
             )
             .into());
         };
-        let _ = tx.send(Update::Progress(
+        let _ = tx.try_send(Update::Progress(
             t(
                 "Refreshing your Microsoft sign-in…",
                 "Memperbarui login Microsoft…",
@@ -105,22 +104,22 @@ impl Job {
         ));
         match Game::resume(refresh) {
             Ok(renewed) => {
-                let _ = tx.send(Update::Renewed(Box::new(renewed.clone())));
+                let _ = tx.try_send(Update::Renewed(Box::new(renewed.clone())));
                 Ok(renewed)
             }
             Err(error) => {
                 if account::session_ended(&error) {
-                    let _ = tx.send(Update::Ended);
+                    let _ = tx.try_send(Update::Ended);
                 }
                 Err(error)
             }
         }
     }
 
-    fn run(&self, tx: &mpsc::Sender<Update>) -> Result<Update> {
+    fn run(&self, tx: &async_channel::Sender<Update>) -> Result<Update> {
         let (action, selected, stop) = (self.action, self.selected, &*self.stop);
         let report = |line| {
-            let _ = tx.send(Update::Progress(line));
+            let _ = tx.try_send(Update::Progress(line));
         };
         match action {
             Action::Logout => {
@@ -256,9 +255,14 @@ impl Job {
             profil::switch(&root, self.variant)?;
         }
         let thorough = action == Action::Verify;
+        let mode = match action {
+            Action::Play => pack::InstallMode::Play,
+            Action::Verify => pack::InstallMode::Verify,
+            _ => pack::InstallMode::Sync,
+        };
         let install = || match &self.session {
             Session::Account(client) | Session::Player(client) => {
-                pack::install_profile(&root, client, stop, report, custom, self.variant, thorough)
+                pack::install_profile(&root, client, stop, report, custom, self.variant, mode)
             }
             #[cfg(debug_assertions)]
             Session::Local => {
@@ -297,7 +301,7 @@ impl Job {
         if let Some(player) = player {
             anyhow::ensure!(!stop.load(Ordering::Relaxed), t("Cancelled", "Dibatalkan"));
             minecraft::play(&root, &player, &self.launch, &self.quit, || {
-                let _ = tx.send(Update::Started);
+                let _ = tx.try_send(Update::Started);
             })?;
             return Ok(Update::Installed(
                 if self.quit.load(Ordering::Relaxed) {
@@ -337,7 +341,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         // SAFETY: tidak ada tes lain yang membaca atau menulis variabel ini.
         unsafe { std::env::set_var("ZOKU_TEST_ROOT", dir.path()) };
-        let (tx, _rx) = mpsc::channel();
+        let (tx, _rx) = async_channel::unbounded();
         for (action, selected) in [(Action::Add, 0), (Action::Next, 0), (Action::Install, 1)] {
             let job = Job {
                 action,
@@ -357,7 +361,7 @@ mod tests {
 
     #[test]
     fn akun_microsoft_tanpa_sesi_diminta_masuk_lagi() {
-        let (tx, _rx) = mpsc::channel();
+        let (tx, _rx) = async_channel::unbounded();
         let job = Job {
             action: Action::Play,
             selected: 0,

@@ -71,6 +71,28 @@ func TestPingPlayers(t *testing.T) {
 	}
 }
 
+func TestGamePingReusesResultAndFollowsAddress(t *testing.T) {
+	var cache gamePingCache
+	addr, _ := minecraftPalsu(t, statusPacket(`{"players":{"max":50,"online":12}}`))
+	start := time.Now()
+	first, online := cache.status(addr)
+	cold := time.Since(start)
+	if !online || first == nil || first.Online != 12 {
+		t.Fatalf("cold ping: %+v online=%v", first, online)
+	}
+	start = time.Now()
+	next, online := cache.status(addr)
+	t.Logf("cold ping %s, reused ping %s", cold, time.Since(start))
+	if !online || next != first {
+		t.Fatalf("cached ping: %+v online=%v", next, online)
+	}
+	other, _ := minecraftPalsu(t, statusPacket(`{"players":{"max":50,"online":4}}`))
+	players, online := cache.status(other)
+	if !online || players == nil || players.Online != 4 {
+		t.Fatalf("new address: %+v online=%v", players, online)
+	}
+}
+
 func TestPingTanpaJawabanStatus(t *testing.T) {
 	// Port terbuka tetapi balasannya rusak, terlalu besar, atau tanpa data pemain.
 	for name, reply := range map[string][]byte{

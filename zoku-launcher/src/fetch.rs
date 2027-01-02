@@ -87,10 +87,7 @@ pub fn verified(
     let mut body = reply(request.call(), site)?
         .into_reader()
         .take(file.size + 1);
-    let (kind, wanted) = match &file.hash {
-        Hash::Sha512(hash) => (&digest::SHA512, hash),
-        Hash::Sha1(hash) => (&digest::SHA1_FOR_LEGACY_USE_ONLY, hash),
-    };
+    let (kind, wanted) = digest_spec(&file.hash);
     let mut hash = digest::Context::new(kind);
     let mut out = tempfile::NamedTempFile::new_in(dir)?;
     let (mut size, mut buf) = (0, [0; 65536]);
@@ -121,6 +118,34 @@ pub fn verified(
     }
     out.as_file().sync_all()?;
     Ok(out)
+}
+
+fn digest_spec(hash: &Hash) -> (&'static digest::Algorithm, &str) {
+    match hash {
+        Hash::Sha512(value) => (&digest::SHA512, value),
+        Hash::Sha1(value) => (&digest::SHA1_FOR_LEGACY_USE_ONLY, value),
+    }
+}
+
+pub fn matches(path: &Path, file: &Download) -> Result<bool> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.is_file() || meta.len() != file.size {
+        return Ok(false);
+    }
+    let (kind, expected) = digest_spec(&file.hash);
+    let mut hash = digest::Context::new(kind);
+    let mut stream = std::fs::File::open(path)?.take(file.size + 1);
+    let mut buffer = [0; 65536];
+    let mut size = 0u64;
+    loop {
+        let count = stream.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        hash.update(&buffer[..count]);
+        size += count as u64;
+    }
+    Ok(size == file.size && hex::encode(hash.finish()).eq_ignore_ascii_case(expected))
 }
 
 pub fn picture(url: &str) -> Result<Vec<u8>> {

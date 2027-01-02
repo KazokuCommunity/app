@@ -229,6 +229,87 @@ pub fn add(
     stop: &AtomicBool,
     progress: impl Fn(String),
 ) -> Result<String> {
+    install(root, store, wanted, None, stop, progress)
+}
+
+#[derive(Clone, Debug)]
+pub struct ModUpdate {
+    pub installed: Extra,
+    pub release: Release,
+}
+
+pub fn updates(list: Vec<Extra>) -> (Vec<ModUpdate>, usize) {
+    let stores = Source::ALL.map(|source| (source, source.store()));
+    let mut results = Vec::new();
+    let mut failures = 0;
+    for installed in list {
+        let Some((_, store)) = stores
+            .iter()
+            .find(|(source, _)| *source == installed.source)
+        else {
+            continue;
+        };
+        match store.releases(&installed.project, Kind::Mod) {
+            Ok(mut releases) => {
+                if let Some(current) = releases
+                    .iter()
+                    .position(|entry| entry.id == installed.version)
+                {
+                    releases.truncate(current);
+                } else if !releases.is_empty() {
+                    // Some catalog pages omit older versions. Look up the
+                    // installed file before offering any version as newer.
+                    match store.release(Some(&installed.project), &installed.version) {
+                        Ok(Some(current)) if !current.date.is_empty() => {
+                            releases.retain(|entry| entry.date > current.date);
+                        }
+                        _ => {
+                            failures += 1;
+                            continue;
+                        }
+                    }
+                }
+                if let Some(release) = releases.into_iter().find(|entry| {
+                    entry.stable && entry.file.url.is_some() && entry.project == installed.project
+                }) {
+                    results.push(ModUpdate { installed, release });
+                }
+            }
+            Err(_) => failures += 1,
+        }
+    }
+    (results, failures)
+}
+
+pub fn apply_update(
+    root: &Path,
+    update: &ModUpdate,
+    stop: &AtomicBool,
+    progress: impl Fn(String),
+) -> Result<String> {
+    let store = update.installed.source.store();
+    let wanted = Wanted {
+        project: &update.installed.project,
+        version: Some(&update.release.id),
+    };
+    install(
+        root,
+        &*store,
+        &wanted,
+        Some(&update.installed.version),
+        stop,
+        progress,
+    )
+}
+
+fn install(
+    root: &Path,
+    store: &dyn Store,
+    wanted: &Wanted,
+    replace: Option<&str>,
+    stop: &AtomicBool,
+    progress: impl Fn(String),
+) -> Result<String> {
     let official_names = official_jars(root);
     ensure!(
         !official_names.is_empty(),
@@ -238,10 +319,26 @@ pub fn add(
         )
     );
     let mut list = load(root);
-    ensure!(
-        !list.iter().any(|e| e.project == wanted.project),
-        t("This mod is already installed", "Mod ini sudah terpasang")
-    );
+    let previous = if let Some(expected) = replace {
+        let at = list
+            .iter()
+            .position(|item| {
+                item.project == wanted.project
+                    && item.source == store.source()
+                    && item.version == expected
+            })
+            .context(t(
+                "The installed mod changed. Check again.",
+                "Mod terpasang berubah. Periksa lagi.",
+            ))?;
+        Some(list.remove(at))
+    } else {
+        ensure!(
+            !list.iter().any(|e| e.project == wanted.project),
+            t("This mod is already installed", "Mod ini sudah terpasang")
+        );
+        None
+    };
     progress(t("Checking required mods…", "Memeriksa mod yang dibutuhkan…").into());
     // Dilewati bila situsnya tidak menjawab; ID di dalam JAR tetap diperiksa di bawah.
     let official = official_projects(root, store).unwrap_or_default();
@@ -258,7 +355,26 @@ pub fn add(
             .filter_map(|e| jar::mod_ids(&path(root, e)).ok())
             .flatten(),
     );
+    let enable_new = previous.as_ref().is_none_or(|old| old.enabled);
+    let old_flags = (!enable_new).then(|| list.iter().map(|item| item.enabled).collect::<Vec<_>>());
     let releases = resolve(store, wanted, &official, &mut list, stop)?;
+    if let Some(flags) = old_flags {
+        for (item, enabled) in list.iter_mut().zip(flags) {
+            item.enabled = enabled;
+        }
+    }
+    if replace.is_some() {
+        ensure!(
+            releases
+                .iter()
+                .any(|release| release.project == wanted.project
+                    && Some(release.id.as_str()) == wanted.version),
+            t(
+                "That mod update is no longer available. Check again.",
+                "Update mod itu sudah tidak tersedia. Periksa lagi."
+            )
+        );
+    }
     let folder = root.join("tambahan");
     pack::directory(&folder)?;
     let mut taken: HashSet<String> = official_names
@@ -270,15 +386,36 @@ pub fn add(
     let mut ready = Vec::new();
     for release in &releases {
         let main = release.project == wanted.project;
-        let name = local_name(&release.file.name).context(t(
+        let mut name = local_name(&release.file.name).context(t(
             "The mod's file name can't be used",
             "Nama berkas mod tidak bisa dipakai",
         ))?;
         let title = store.detail(&release.project, Kind::Mod)?.card;
         refuse_xray(&[&title.title, &title.slug, &title.summary, &name])?;
-        progress(tr!("Downloading {}…", "Mengunduh {}…", title.title));
-        let downloaded = store.download(&release.file, &folder, stop)?;
-        let own = jar::mod_ids(downloaded.path()).unwrap_or_default();
+        let existing = folder.join(&name);
+        let replaced_name = previous
+            .as_ref()
+            .is_some_and(|old| old.file.eq_ignore_ascii_case(&name));
+        let shared = !replaced_name
+            && !taken.contains(&name.to_ascii_lowercase())
+            && crate::fetch::matches(&existing, &release.file).unwrap_or(false);
+        if replaced_name
+            || !shared && existing.exists() && !taken.contains(&name.to_ascii_lowercase())
+        {
+            name = format!("update-{}.jar", uuid::Uuid::new_v4());
+        }
+        let downloaded = if shared {
+            None
+        } else {
+            progress(tr!("Downloading {}…", "Mengunduh {}…", title.title));
+            Some(store.download(&release.file, &folder, stop)?)
+        };
+        let own = jar::mod_ids(
+            downloaded
+                .as_ref()
+                .map_or(existing.as_path(), |file| file.path()),
+        )
+        .unwrap_or_default();
         refuse_xray(&own.iter().map(String::as_str).collect::<Vec<_>>())?;
         if !own.is_disjoint(&ids) {
             // Dependensi yang sudah dibawa modpack dari situs lain tidak perlu dipasang.
@@ -311,7 +448,7 @@ pub fn add(
                 crate::catalog::Hash::Sha512(hash) => hash.clone(),
                 crate::catalog::Hash::Sha1(_) => String::new(),
             },
-            enabled: true,
+            enabled: enable_new,
             source: store.source(),
             requires: release
                 .requires
@@ -322,13 +459,36 @@ pub fn add(
         ready.push((extra, downloaded));
     }
     let mut titles = Vec::new();
-    for (extra, downloaded) in ready {
-        downloaded.persist(path(root, &extra))?;
-        titles.push(extra.title.clone());
-        list.push(extra);
+    let mut written = Vec::new();
+    let commit = (|| -> Result<()> {
+        for (extra, downloaded) in ready {
+            let destination = path(root, &extra);
+            if let Some(downloaded) = downloaded {
+                downloaded.persist_noclobber(&destination)?;
+                written.push(destination);
+            }
+            titles.push(extra.title.clone());
+            list.push(extra);
+        }
+        if let Some(old) = &previous {
+            take_out(root, &old.file)?;
+        }
+        save(root, &list)
+    })();
+    if commit.is_err() {
+        for destination in written {
+            let _ = fs::remove_file(destination);
+        }
     }
-    save(root, &list)?;
-    Ok(tr!("Installed: {}", "Terpasang: {}", titles.join(", ")))
+    commit?;
+    if let Some(old) = previous {
+        if !used_by_other_profile(root, &old.file) {
+            let _ = fs::remove_file(path(root, &old));
+        }
+        Ok(tr!("Updated: {}", "Diperbarui: {}", titles.join(", ")))
+    } else {
+        Ok(tr!("Installed: {}", "Terpasang: {}", titles.join(", ")))
+    }
 }
 
 /// Salinan di folder game dicabut agar tidak terbaca sebagai mod modpack.
@@ -337,6 +497,12 @@ fn take_out(root: &Path, file: &str) -> Result<()> {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
         _ => Ok(()),
     }
+}
+
+fn used_by_other_profile(root: &Path, file: &str) -> bool {
+    profil::others(root)
+        .iter()
+        .any(|dir| read(dir).iter().any(|item| item.file == file))
 }
 
 /// Keterangan tambahan bila mod aktif lain masih membutuhkan proyek ini.
@@ -389,10 +555,7 @@ pub fn remove(root: &Path, project: &str) -> Result<String> {
     let gone = list.remove(at);
     take_out(root, &gone.file)?;
     // Berkasnya tetap disimpan bila profil lain masih memakainya.
-    let shared = profil::others(root)
-        .iter()
-        .any(|dir| read(dir).iter().any(|e| e.file == gone.file));
-    if !shared {
+    if !used_by_other_profile(root, &gone.file) {
         match fs::remove_file(path(root, &gone)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
             _ => {}
@@ -532,6 +695,47 @@ mod tests {
         assert!(
             add_now(root.path(), &api, "AAA").is_err(),
             "dipasang dua kali"
+        );
+    }
+
+    #[test]
+    fn update_yang_dipilih_mengganti_satu_mod_dan_tetap_nonaktif() {
+        let (api, files, _) = mock();
+        publish(&api, &files, "AAA", json!([]));
+        publish(&api, &files, "BBB", json!([]));
+        let root = installed();
+        add_now(root.path(), &api, "AAA").unwrap();
+        add_now(root.path(), &api, "BBB").unwrap();
+        set_enabled(root.path(), "AAA", false).unwrap();
+        let old = load(root.path())
+            .into_iter()
+            .find(|item| item.project == "AAA")
+            .unwrap();
+        let body = jar("mod_aaa_updated");
+        let mut next = version(&api, &files, "AAA", "release", &body, json!([]));
+        next["id"] = json!("vAAAnext");
+        put(&files, "/v2/version/vAAAnext", next.to_string().as_bytes());
+        install(
+            root.path(),
+            &api,
+            &Wanted {
+                project: "AAA",
+                version: Some("vAAAnext"),
+            },
+            Some(&old.version),
+            &AtomicBool::new(false),
+            quiet,
+        )
+        .unwrap();
+        let mods = load(root.path());
+        let updated = mods.iter().find(|item| item.project == "AAA").unwrap();
+        assert_eq!(updated.version, "vAAAnext");
+        assert!(!updated.enabled);
+        assert_eq!(fs::read(path(root.path(), updated)).unwrap(), body);
+        assert!(!path(root.path(), &old).exists());
+        assert!(
+            mods.iter()
+                .any(|item| item.project == "BBB" && item.version == "vBBBrelease")
         );
     }
 

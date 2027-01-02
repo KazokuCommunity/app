@@ -187,6 +187,7 @@ struct Launcher {
 
     mods: Vec<String>,
     extras: Vec<extras::Extra>,
+    extra_updates: Load<(Vec<extras::ModUpdate>, usize)>,
     shaders: Vec<packs::Item>,
     resources: Vec<packs::Item>,
     saved_packs: Vec<packs::Saved>,
@@ -303,6 +304,7 @@ impl Launcher {
             quit: Arc::default(),
             mods: Vec::new(),
             extras: Vec::new(),
+            extra_updates: Load::Idle,
             shaders: Vec::new(),
             resources: Vec::new(),
             saved_packs: Vec::new(),
@@ -331,7 +333,8 @@ impl Launcher {
         ui.load_offers(cx);
         ui.load_notes(cx);
         ui.restore_login(cx);
-        ui.daily_check(cx);
+        ui.check_launcher(true, cx);
+        ui.check_modpack(cx);
         // Jumlah pemain disegarkan selama launcher terbuka.
         cx.spawn(async move |this, cx| {
             loop {
@@ -475,6 +478,7 @@ impl Launcher {
         } else if self.variant != variant {
             self.variant = variant;
             self.modpack_check = Load::Idle;
+            self.extra_updates = Load::Idle;
             self.place_profile();
             self.refresh_installed();
             self.save_prefs();
@@ -492,6 +496,7 @@ impl Launcher {
                 )
             };
             self.fill_profile_fields(cx);
+            self.check_modpack(cx);
         }
         cx.notify();
     }
@@ -520,6 +525,21 @@ impl Launcher {
     /// Menampilkan galat sebagai popup, kecuali pemain sendiri yang membatalkan.
     fn fail(&mut self, action: Action, error: anyhow::Error) {
         let text = error.to_string();
+        if let Some(update) = error.downcast_ref::<pack::UpdateRequired>() {
+            self.modpack_check = Load::Done(check::Check {
+                summary: text.clone(),
+                newer: Some(update.0.clone()),
+            });
+            self.message = text;
+            if !self
+                .popups
+                .iter()
+                .any(|popup| matches!(popup, Popup::Update))
+            {
+                self.popups.push(Popup::Update);
+            }
+            return;
+        }
         if problem::cancelled(&text) {
             self.message = text;
             return;
@@ -713,7 +733,7 @@ impl Launcher {
             _ => t("Checking the modpack…", "Memeriksa modpack…"),
         }
         .into();
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = async_channel::unbounded();
         self.stop = Arc::default();
         self.quit = Arc::default();
         let selected = self.selected;
@@ -736,38 +756,25 @@ impl Launcher {
         &mut self,
         action: Action,
         selected: u64,
-        rx: mpsc::Receiver<Update>,
+        rx: async_channel::Receiver<Update>,
         cx: &mut Context<Self>,
     ) {
         cx.spawn(async move |this, cx| {
             loop {
-                Timer::after(Duration::from_millis(80)).await;
-                let mut news = Vec::new();
-                loop {
-                    match rx.try_recv() {
-                        // Hanya kemajuan terakhir yang perlu digambar.
-                        Ok(update) => {
-                            if matches!(update, Update::Progress(_))
-                                && matches!(news.last(), Some(Update::Progress(_)))
-                            {
-                                news.pop();
-                            }
-                            news.push(update);
-                        }
-                        Err(mpsc::TryRecvError::Empty) => break,
-                        Err(_) => {
-                            if !news.iter().any(finished) {
-                                news.push(Update::Failed(anyhow::anyhow!(t(
-                                    "The task ended unexpectedly",
-                                    "Proses berhenti"
-                                ))));
-                            }
-                            break;
-                        }
+                let first = rx.recv().await.unwrap_or_else(|_| {
+                    Update::Failed(anyhow::anyhow!(t(
+                        "The task ended unexpectedly",
+                        "Proses berhenti"
+                    )))
+                });
+                let mut news = vec![first];
+                while let Ok(update) = rx.try_recv() {
+                    if matches!(update, Update::Progress(_))
+                        && matches!(news.last(), Some(Update::Progress(_)))
+                    {
+                        news.pop();
                     }
-                }
-                if news.is_empty() {
-                    continue;
+                    news.push(update);
                 }
                 let done = news.iter().any(finished);
                 let alive = this.update(cx, |ui, cx| {
@@ -823,6 +830,17 @@ impl Launcher {
                 self.message = text;
             }
             Update::Ready(path) => {
+                if update::managed_by_deb() {
+                    self.popups.retain(|popup| !matches!(popup, Popup::Update));
+                    self.message = tr!(
+                        "Package downloaded. Install it with your package manager: {}",
+                        "Paket sudah diunduh. Pasang lewat pengelola paket: {}",
+                        path.display()
+                    );
+                    let _ =
+                        open::that(&path).or_else(|err| path.parent().map_or(Err(err), open::that));
+                    return;
+                }
                 self.message = t(
                     "Installing the update. The launcher will reopen in a moment.",
                     "Memasang pembaruan. Launcher terbuka lagi sebentar lagi.",
@@ -941,31 +959,17 @@ impl Launcher {
 
     // Pembaruan.
 
-    /// Sekali sehari, saat launcher pertama kali dibuka.
-    fn daily_check(&mut self, cx: &mut Context<Self>) {
-        let today = prefs::today();
-        if self.prefs.checked == today {
+    fn check_launcher(&mut self, announce: bool, cx: &mut Context<Self>) {
+        if matches!(self.launcher_check, Load::Busy) {
             return;
         }
-        let variant = self.variant;
-        let installed = self.installed_label(variant);
+        self.launcher_check = Load::Busy;
         cx.spawn(async move |this, cx| {
-            let known = installed.is_some();
-            let launcher = quietly(check::launcher).await;
-            let modpack = quietly(move || check::modpack(installed, variant)).await;
+            let result = quietly(check::launcher).await;
             let _ = this.update(cx, |ui, cx| {
-                // Tanpa internet, pemeriksaan diulang saat launcher dibuka lagi hari ini.
-                if launcher.is_ok() {
-                    ui.prefs.checked = today;
-                    ui.save_prefs();
-                }
-                let new_launcher = launcher.as_ref().is_ok_and(|c| c.newer.is_some());
-                let new_pack = known && modpack.as_ref().is_ok_and(|c| c.newer.is_some());
-                ui.launcher_check = finish(launcher);
-                if ui.variant == variant {
-                    ui.modpack_check = finish(modpack);
-                }
-                if (new_launcher || new_pack) && ui.busy.is_none() {
+                let newer = result.as_ref().is_ok_and(|check| check.newer.is_some());
+                ui.launcher_check = finish(result);
+                if announce && newer && !ui.popups.iter().any(|p| matches!(p, Popup::Update)) {
                     // Di bawah popup lain yang sudah lebih dulu terbuka.
                     ui.popups.insert(0, Popup::Update);
                 }
@@ -974,22 +978,32 @@ impl Launcher {
         })
         .detach();
     }
-    fn check_updates(&mut self, cx: &mut Context<Self>) {
-        self.launcher_check = Load::Busy;
+    fn check_modpack(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.modpack_check, Load::Busy) {
+            return;
+        }
         self.modpack_check = Load::Busy;
         let variant = self.variant;
         let installed = self.installed_label(variant);
         cx.spawn(async move |this, cx| {
-            let launcher = quietly(check::launcher).await;
-            let modpack = quietly(move || check::modpack(installed, variant)).await;
+            let current = installed.clone();
+            let result = quietly(move || check::modpack(installed, variant)).await;
             let _ = this.update(cx, |ui, cx| {
-                ui.launcher_check = finish(launcher);
-                ui.modpack_check = finish(modpack);
-                cx.notify();
+                if ui.variant == variant
+                    && ui.installed_label(variant) == current
+                    && matches!(ui.modpack_check, Load::Busy)
+                {
+                    ui.modpack_check = finish(result);
+                    cx.notify();
+                }
             });
         })
         .detach();
         cx.notify();
+    }
+    fn check_updates(&mut self, cx: &mut Context<Self>) {
+        self.check_launcher(false, cx);
+        self.check_modpack(cx);
     }
 
     // Log.

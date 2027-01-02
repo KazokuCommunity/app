@@ -20,8 +20,6 @@ pub struct Prefs {
     pub variant: Option<Variant>,
     pub profiles: BTreeMap<Variant, Profile>,
     pub minimize: bool,
-    /// Tanggal terakhir pembaruan diperiksa otomatis, misalnya "2026-12-29".
-    pub checked: String,
     /// Versi Ketentuan Layanan yang sudah disetujui.
     pub terms: u32,
     // Setelan launcher sebelum 0.2.0, ketika semua profil memakai nilai yang sama.
@@ -277,35 +275,6 @@ pub fn ram_max(total_bytes: Option<u64>) -> u8 {
     total_bytes.map_or(16, |bytes| bytes.div_ceil(1 << 30).clamp(2, 16) as u8)
 }
 
-/// Tanggal hari ini menurut jam komputer, "2026-12-29".
-#[cfg(windows)]
-pub fn today() -> String {
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetLocalTime(time: *mut [u16; 8]);
-    }
-    let mut time = [0u16; 8];
-    // SAFETY: SYSTEMTIME terdiri dari delapan u16.
-    unsafe { GetLocalTime(&mut time) };
-    format!("{:04}-{:02}-{:02}", time[0], time[1], time[3])
-}
-#[cfg(not(windows))]
-pub fn today() -> String {
-    // SAFETY: tm diisi oleh localtime_r dari waktu yang sah.
-    let tm = unsafe {
-        let now = libc::time(std::ptr::null_mut());
-        let mut tm = std::mem::zeroed();
-        libc::localtime_r(&now, &mut tm);
-        tm
-    };
-    format!(
-        "{:04}-{:02}-{:02}",
-        tm.tm_year + 1900,
-        tm.tm_mon + 1,
-        tm.tm_mday
-    )
-}
-
 /// RAM terpasang menurut sistem; `None` bila tidak bisa dibaca.
 #[cfg(windows)]
 pub fn total_memory() -> Option<u64> {
@@ -370,7 +339,6 @@ mod tests {
                 },
             )]
             .into(),
-            checked: "2026-12-29".into(),
             terms: 1,
             ..Prefs::default()
         };
@@ -438,13 +406,6 @@ mod tests {
         assert_eq!(suggested_ram(Variant::HighEnd, Some(gib * 8)), 4);
         assert_eq!(suggested_ram(Variant::Minimal, Some(gib * 4)), 2);
         assert_eq!(suggested_ram(Variant::Minimal, None), 4);
-    }
-
-    #[test]
-    fn tanggal_hari_ini_terbaca() {
-        let today = today();
-        assert_eq!(today.len(), 10);
-        assert!(today.as_str() > "2026-12-01", "{today}");
     }
 
     #[test]

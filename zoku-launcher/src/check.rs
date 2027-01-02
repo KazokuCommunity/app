@@ -19,7 +19,6 @@ pub struct Note {
 #[derive(Clone)]
 pub struct Check {
     pub summary: String,
-    pub notes: Vec<Note>,
     /// Versi baru yang bisa dipasang.
     pub newer: Option<String>,
 }
@@ -82,19 +81,10 @@ pub fn notes() -> Result<Vec<Note>> {
 }
 
 pub fn launcher() -> Result<Check> {
-    if update::managed_by_deb() {
-        return Ok(Check {
-            summary: update::deb_update_hint().to_owned(),
-            notes: Vec::new(),
-            newer: None,
-        });
-    }
     let current = env!("CARGO_PKG_VERSION");
     let latest = update::check()?;
     Ok(Check {
         summary: summary(Some(current), latest.as_deref().unwrap_or(current)),
-        // Catatan yang gagal dimuat tidak membatalkan hasil cek versi.
-        notes: notes_for(&notes().unwrap_or_default(), None),
         newer: latest,
     })
 }
@@ -108,7 +98,6 @@ pub fn modpack(installed: Option<String>, wanted: Variant) -> Result<Check> {
     let label = pack::version_label(latest, variant);
     Ok(Check {
         summary: summary(installed.as_deref(), &label),
-        notes: notes_for(&notes().unwrap_or_default(), Some(variant)),
         newer: (installed.as_ref() != Some(&label)).then(|| latest.to_owned()),
     })
 }

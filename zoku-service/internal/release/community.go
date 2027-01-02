@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -30,7 +29,7 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 	} else if addr != "" {
 		state = "offline"
 		var open bool
-		if players, open = pingGame(addr, 2*time.Second); open {
+		if players, open = s.gamePing.status(addr); open {
 			state = "online"
 		}
 	}

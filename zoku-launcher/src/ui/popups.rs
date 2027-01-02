@@ -435,11 +435,7 @@ impl Launcher {
             .child(
                 setting(
                     concat!("ZokuLauncher ", env!("CARGO_PKG_VERSION")),
-                    if crate::update::managed_by_deb() {
-                        crate::update::deb_update_hint().to_owned()
-                    } else {
-                        self.lookup(&self.launcher_check)
-                    },
+                    self.lookup(&self.launcher_check),
                 )
                 .when(newer, |d| {
                     d.child(self.upgrade_button("settings-upgrade", cx))
@@ -452,8 +448,8 @@ impl Launcher {
                     "{} {}",
                     self.lookup(&self.modpack_check),
                     t(
-                        "New versions are installed when you press DOWNLOAD or PLAY.",
-                        "Versi baru dipasang saat Anda menekan UNDUH atau MAIN."
+                        "Download the latest modpack before playing.",
+                        "Unduh modpack terbaru sebelum bermain."
                     )
                 ),
             ))
@@ -575,21 +571,24 @@ impl Launcher {
         let running = self.busy == Some(Action::Upgrade);
         let mut page = col().gap_4();
         let launcher = match &self.launcher_check {
-            Load::Done(found) => found.newer.as_ref().map(|version| (version, &found.notes)),
+            Load::Done(found) => found.newer.as_ref(),
             _ => None,
         };
-        if let Some((version, notes)) = launcher {
+        if let Some(version) = launcher {
+            let notes = crate::check::notes_for(&self.notes, None);
             page = page
                 .child(
                     col()
                         .gap_1()
                         .child(title(tr!("ZokuLauncher {version} is out", "ZokuLauncher {version} sudah ada"), 24.))
                         .child(label(
-                            tr!(
+                            if crate::update::managed_by_deb() {
+                                crate::update::deb_update_hint().to_owned()
+                            } else { tr!(
                                 "You have version {}. The update installs by itself, then the launcher reopens.",
                                 "Anda memakai versi {}. Pembaruan dipasang otomatis, lalu launcher terbuka lagi.",
                                 env!("CARGO_PKG_VERSION")
-                            ),
+                            ) },
                             14.,
                             palette().muted,
                         )),
@@ -597,10 +596,11 @@ impl Launcher {
                 .children(notes.iter().map(|note| self.note(note)));
         }
         let modpack = match &self.modpack_check {
-            Load::Done(found) => found.newer.as_ref().map(|version| (version, &found.notes)),
+            Load::Done(found) => found.newer.as_ref(),
             _ => None,
         };
-        if let Some((version, notes)) = modpack.filter(|_| !running) {
+        if let Some(version) = modpack.filter(|_| !running) {
+            let notes = crate::check::notes_for(&self.notes, Some(self.variant));
             let heading = tr!(
                 "Modpack {} {version} is out",
                 "Modpack {} {version} sudah ada",
@@ -650,10 +650,11 @@ impl Launcher {
             button("update-later", t("Later", "Nanti"), Tone::Plain)
                 .on_click(cx.listener(|ui, _, _, cx| ui.close_popup(cx))),
         );
-        actions = if launcher.is_some() {
-            actions.child(self.upgrade_button("upgrade", cx))
-        } else {
-            actions.child(
+        if launcher.is_some() {
+            actions = actions.child(self.upgrade_button("upgrade", cx));
+        }
+        if modpack.is_some() {
+            actions = actions.child(
                 button(
                     "update-pack",
                     t("Update modpack", "Perbarui modpack"),
@@ -663,8 +664,8 @@ impl Launcher {
                     ui.close_popup(cx);
                     ui.act(Action::Install, w, cx)
                 })),
-            )
-        };
+            );
+        }
         page.child(actions)
     }
 

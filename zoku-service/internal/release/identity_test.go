@@ -507,6 +507,31 @@ FROM accounts a WHERE a.id=$1`, emailID).Scan(&removed))
 	_, err = s.registerLocal(ctx, username, password, email)
 	must(err)
 	exerciseOperator(t, s)
+	func() {
+		const path = "/api/v1/staff/server-update"
+		const target = "server-v0.4.9"
+		body := `{"version":"server-v0.4.9","reason":"installer integration test"}`
+		files, err := os.OpenRoot(t.TempDir())
+		must(err)
+		s.files = files
+		defer func() { s.files = nil; files.Close() }()
+		call(panelAdmin, "POST", path, body, "", 403)
+		exec("UPDATE web_sessions SET authenticated_at=now() WHERE digest=$1", digest(panelAdmin.token))
+		defer exec("UPDATE web_sessions SET authenticated_at=now()-interval '10 minutes' WHERE digest=$1", digest(panelAdmin.token))
+		call(panelAdmin, "POST", path, body, "", 409)
+		state, err := json.Marshal(hostUpdate{Current: "server-v0.4.8", Latest: target, State: "available", Checked: time.Now().Unix()})
+		must(err)
+		must(files.WriteFile("panel-update.json", state, 0644))
+		call(session{origin: panel, token: panelAdmin.token}, "POST", path, body, "", 403)
+		call(panelAdmin, "POST", path, `{"version":"https://other.invalid/update.sh","reason":"integration test"}`, "", 422)
+		call(panelAdmin, "POST", path, body, "", 202)
+		queued, err := files.ReadFile(panelUpdateRequest)
+		must(err)
+		if string(queued) != target+"\n" {
+			t.Fatalf("queued update: %q", queued)
+		}
+		call(panelAdmin, "POST", path, body, "", 409)
+	}()
 	exerciseZipPublication(t, s, panel, panelAdmin.token, panelAdmin.csrf)
 	exerciseCurseForge(t, s)
 	exercisePasskey(t, s, adminID, panelAdmin.token, panelAdmin.csrf)

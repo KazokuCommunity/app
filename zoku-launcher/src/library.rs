@@ -12,7 +12,7 @@ use anyhow::{Context as _, Result};
 use gpui::{Context, ScrollHandle};
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, atomic::AtomicBool, mpsc},
+    sync::{Arc, atomic::AtomicBool},
 };
 
 #[derive(Default)]
@@ -74,6 +74,51 @@ pub async fn quietly<T: Send + 'static>(task: impl FnOnce() -> T + Send + 'stati
 }
 
 impl Launcher {
+    pub fn check_extra_updates(&mut self, cx: &mut Context<Self>) {
+        if self.extras.is_empty() || matches!(self.extra_updates, Load::Busy) {
+            return;
+        }
+        self.extra_updates = Load::Busy;
+        let list = self.extras.clone();
+        let variant = self.variant;
+        cx.spawn(async move |this, cx| {
+            let result = quietly(move || extras::updates(list)).await;
+            let _ = this.update(cx, |ui, cx| {
+                if ui.variant == variant && matches!(ui.extra_updates, Load::Busy) {
+                    ui.extra_updates = Load::Done(result);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub fn update_extra(&mut self, update: extras::ModUpdate, cx: &mut Context<Self>) {
+        let Some(root) = official_root().filter(|_| self.busy.is_none()) else {
+            return;
+        };
+        self.busy = Some(Action::AddMod);
+        self.message = tr!("Updating {}…", "Memperbarui {}…", update.installed.title);
+        self.stop = Arc::new(AtomicBool::new(false));
+        let stop = self.stop.clone();
+        let (tx, rx) = async_channel::unbounded();
+        std::thread::spawn(move || {
+            let result = (|| {
+                let _lock = pack::lock(&root)?;
+                extras::apply_update(&root, &update, &stop, |line| {
+                    let _ = tx.try_send(Update::Progress(line));
+                })
+            })();
+            let _ = tx.try_send(match result {
+                Ok(message) => Update::Done(message),
+                Err(error) => Update::Failed(error),
+            });
+        });
+        self.follow(Action::AddMod, 0, rx, cx);
+        cx.notify();
+    }
+
     pub fn search(&mut self, offset: u32, cx: &mut Context<Self>) {
         let library = &mut self.library;
         library.turn += 1;
@@ -259,13 +304,13 @@ impl Launcher {
         self.stop = Arc::new(AtomicBool::new(false));
         let stop = self.stop.clone();
         let (source, kind, project) = (card.source, card.kind, card.id.clone());
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = async_channel::unbounded();
         std::thread::spawn(move || {
             let result = (|| {
                 let _lock = pack::lock(&root)?;
                 let store = source.store();
                 let progress = |line| {
-                    let _ = tx.send(Update::Progress(line));
+                    let _ = tx.try_send(Update::Progress(line));
                 };
                 if kind == Kind::Mod {
                     let wanted = extras::Wanted {
@@ -278,7 +323,7 @@ impl Launcher {
                     packs::add(&root, &*store, kind, &project, version, &stop, progress)
                 }
             })();
-            let _ = tx.send(match result {
+            let _ = tx.try_send(match result {
                 Ok(message) => Update::Done(message),
                 Err(e) => Update::Failed(e),
             });
@@ -322,6 +367,15 @@ impl Launcher {
     pub fn load_files(&mut self) {
         let Some(root) = official_root() else { return };
         self.extras = extras::load(&root);
+        if let Load::Done((updates, _)) = &mut self.extra_updates {
+            updates.retain(|update| {
+                self.extras.iter().any(|item| {
+                    item.source == update.installed.source
+                        && item.project == update.installed.project
+                        && item.version == update.installed.version
+                })
+            });
+        }
         self.mods = extras::official_jars(&root);
         self.shaders = packs::list(&root, Kind::Shader);
         self.resources = packs::list(&root, Kind::Resource);

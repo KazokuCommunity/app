@@ -6,6 +6,24 @@ Setiap update dicatat di sini **sebelum** dirilis. Server dan launcher punya nom
 - Baris pertama adalah ringkasan, paling panjang 160 karakter. Di bawahnya daftar perubahan, paling panjang 3000 karakter. Batas ini mengikuti kolom catatan di ZokuPanel.
 - Catatan server terbit di repo publik, jadi jangan tulis rahasia, alamat pribadi, atau celah keamanan yang belum ditutup.
 
+## server-v0.4.9 - 2027-01-02
+
+Panel menjaga unggahan yang sedang berjalan dan bisa menjadwalkan pembaruan server.
+
+- Panel menahan navigasi dan logout selama unggahan serta menampilkan peringatan browser saat tab ditutup atau dimuat ulang.
+- Menu Pembaruan server dapat meminta updater resmi pada host setelah penjadwal diaktifkan.
+- Login Panel memuat profil admin dalam satu permintaan. Ringkasan mengurangi permintaan berkala, dan hasil ping Minecraft dipakai bersama selama 10 detik.
+- Feed pembaruan launcher mendukung paket Debian dan Ubuntu.
+
+## launcher-v0.4.4 - 2027-01-02
+
+Launcher memeriksa versi baru setiap dibuka, dan meminta pembaruan modpack sebelum memulai Minecraft.
+
+- Popup dan beranda menampilkan update launcher. Windows dan arsip Linux memasang pembaruan dari launcher. Paket Debian dan Ubuntu dapat diunduh dari launcher untuk dibuka dengan pengelola paket.
+- Tombol utama menawarkan pembaruan modpack jika ada versi aktif yang belum terpasang.
+- Halaman Terpasang memeriksa update mod tambahan dari Modrinth dan CurseForge. Pemain memilih mod yang ingin diperbarui.
+- Pemeriksaan versi berjalan di latar, catatan rilis dimuat satu kali, dan tampilan kemajuan bereaksi saat pekerja mengirim perubahan.
+
 ## server-v0.4.8 - 2027-01-02
 
 Panel menerima unggahan ZIP modpack hingga 1 GB, dan API menyediakan alamat Minecraft yang diatur di Panel.

@@ -499,7 +499,7 @@ paths:
   /updates/{target}/{arch}/{version}:
     get:
       parameters:
-        - {in: path, name: target, required: true, schema: {enum: [windows, linux]}}
+        - {in: path, name: target, required: true, schema: {enum: [windows, linux, linux-deb]}}
         - {in: path, name: arch, required: true, schema: {const: x86_64}}
         - {in: path, name: version, required: true, schema: {type: string}}
       responses:
@@ -590,6 +590,30 @@ paths:
       security: [{cookie: []}]
       responses:
         '200': {description: Versi modpack aktif dan hingga 25 unggahan terakhir}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/staff/server-update:
+    get:
+      description: Versi paket server dan status penjadwal pembaruan di host.
+      security: [{cookie: []}]
+      responses:
+        '200': {description: Status penjadwal dan versi server}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      description: Jadwalkan versi terbaru yang ditampilkan oleh penjadwal host. Memerlukan masuk ulang dalam lima menit terakhir.
+      security: [{cookie: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, reason]
+              properties:
+                version: {type: string, pattern: '^server-v[0-9]+\.[0-9]+\.[0-9]+$'}
+                reason: {type: string, minLength: 1, maxLength: 240}
+      responses:
+        '202': {description: Permintaan masuk antrean host}
+        '409': {description: Penjadwal belum siap atau unggahan modpack masih berlangsung}
         default: {$ref: '#/components/responses/Error'}
   /api/v1/staff/modpack-zips/uploads:
     post:

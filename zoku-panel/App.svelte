@@ -7,6 +7,7 @@
   import Releases from './Releases.svelte'
   import Server from './Server.svelte'
   import ServerChangelog from './ServerChangelog.svelte'
+  import ServerUpdate from './ServerUpdate.svelte'
   import Accounts from './Accounts.svelte'
   import Security from './Security.svelte'
   import Audit from './Audit.svelte'
@@ -22,6 +23,7 @@
     { id: 'pemain', label: t('Players', 'Pemain'), icon: 'players', group: 'Server' },
     { id: 'server', label: t('Connections', 'Sambungan'), icon: 'server', group: 'Server' },
     { id: 'changelog-server', label: t('Server changelog', 'Catatan perubahan server'), icon: 'list', group: 'Server' },
+    { id: 'update-server', label: t('Server update', 'Pembaruan server'), icon: 'refresh', group: 'Server' },
     { id: 'modpack', label: 'Modpack', icon: 'cube', group: t('Releases', 'Rilis') },
     { id: 'rilis', label: 'Launcher', icon: 'rocket', group: t('Releases', 'Rilis') },
     { id: 'akun', label: t('Admin accounts', 'Akun admin'), icon: 'key', group: 'Panel' },
@@ -34,6 +36,7 @@
   let profile = $state<Profile | null>(null)
   let csrf = ''
   let working = $state(0), loading = $state(true), configured = $state(true)
+  let uploading = $state(false)
   let notice = $state<{ text: string; bad: boolean; link?: string } | null>(null)
   const busy = $derived(working > 0)
   const here = $derived(pages.find(item => item.id === page)!)
@@ -49,6 +52,8 @@
     const account = path.includes('/accounts')
     if (status === 401) { profile = null; csrf = ''; return new Failure(t('Your session ended. Sign in again to continue.', 'Sesi berakhir. Masuk lagi untuk melanjutkan.'), '/auth/login') }
     if (code === 'reauth_required') return new Failure(t('This action needs a recent sign-in (within 5 minutes).', 'Tindakan ini perlu login yang masih baru (5 menit).'), '/auth/login')
+    if (code === 'server_update_uploads_active') return new Failure(t('Wait for modpack uploads and checks to finish.', 'Tunggu unggahan dan pemeriksaan modpack selesai.'))
+    if (code === 'server_update_unavailable') return new Failure(t('The update request changed. Reload for the current status.', 'Permintaan pembaruan berubah. Muat ulang untuk melihat status terbaru.'))
     if (code === 's3_bucket_unavailable') return new Failure(t('The bucket could not be reached. Check the endpoint, bucket name, and permissions in zokuManage.', 'Bucket tidak bisa diakses. Periksa endpoint, nama bucket, dan izin di zokuManage.'))
     if (code === 'invalid_deb') return new Failure(t('Choose a valid Debian .deb package.', 'Pilih paket Debian .deb yang valid.'))
     if (code === 'passkey_limit') return new Failure(t("Each account can have 10 passkeys at most. Remove the ones you don't use.", 'Paling banyak 10 passkey per akun. Hapus yang tidak dipakai.'))
@@ -116,7 +121,29 @@
   }
   function settle(value: string | null) { question = null; answer?.(value); answer = undefined }
   const allowed = $derived(!!reason.trim() && (!question?.word || typed === question.word))
-  const tools: Tools = { api, upload, run, notify, refresh, ask }
+  function warnUpload() {
+    notice = { text: t('An upload is in progress. Wait for it to finish before leaving this page.', 'Unggahan sedang berlangsung. Tunggu sampai selesai sebelum meninggalkan halaman ini.'), bad: true }
+  }
+  function warnOnUnload(event: BeforeUnloadEvent) {
+    event.preventDefault()
+    event.returnValue = ''
+  }
+  async function runUpload(task: () => Promise<void>) {
+    if (uploading) return
+    uploading = true
+    addEventListener('beforeunload', warnOnUnload)
+    try { await run(task) }
+    finally {
+      uploading = false
+      removeEventListener('beforeunload', warnOnUnload)
+    }
+  }
+  function guardNavigation(event: MouseEvent) {
+    if (!uploading) return
+    event.preventDefault()
+    warnUpload()
+  }
+  const tools: Tools = { api, upload, run, runUpload, notify, refresh, ask }
 
   async function init() {
     try {
@@ -125,17 +152,23 @@
       emailEnabled = session.email_enabled === true
       if (!session.authenticated) return
       csrf = session.csrf_token
-      const me: Profile = await api('/api/v1/me')
+      const me: Profile = session.profile ?? await api('/api/v1/me')
       if (!me.roles.includes('admin')) throw Error(t('ZokuPanel needs the Admin role.', 'ZokuPanel memerlukan peran Admin.'))
       profile = me
     } finally { loading = false }
   }
   async function logout() {
+    if (uploading) return warnUpload()
     await api('/auth/logout', 'POST')
     location.assign('/')
   }
   function route() {
     const next = location.hash.slice(1)
+    if (uploading && next !== page) {
+      history.replaceState(history.state, '', '#' + page)
+      warnUpload()
+      return
+    }
     page = pages.some(item => item.id === next) ? next : 'ringkasan'
     notice = null; menu = false; reload = undefined
     document.title = pages.find(item => item.id === page)!.label + ' · ZokuPanel'
@@ -151,13 +184,13 @@
 {#if profile}
   <div class="shell">
     <aside class={{ open: menu }}>
-      <a class="brand" href="#ringkasan"><img src={mark} width="26" height="26" alt="">ZokuPanel</a>
+      <a class="brand" href="#ringkasan" onclick={guardNavigation}><img src={mark} width="26" height="26" alt="">ZokuPanel</a>
       <button class="icon menu" aria-label="Menu" aria-expanded={menu} onclick={() => menu = !menu}><Icon name={menu ? 'close' : 'menu'} /></button>
       <nav aria-label={t('Panel pages', 'Halaman panel')}>
         {#each groups as group}
           <div>{#if group}<p>{group}</p>{/if}
             {#each pages.filter(item => item.group === group) as item (item.id)}
-              <a href={'#' + item.id} aria-current={page === item.id ? 'page' : undefined}><Icon name={item.icon} /><span>{item.label}</span></a>
+              <a href={'#' + item.id} onclick={guardNavigation} aria-current={page === item.id ? 'page' : undefined}><Icon name={item.icon} /><span>{item.label}</span></a>
             {/each}</div>
         {/each}
       </nav>
@@ -165,7 +198,7 @@
       <div class="who">
         <span class="avatar" aria-hidden="true">{profile.display_name.slice(0, 1).toUpperCase()}</span>
         <span class="grow"><b>{profile.display_name}</b><small>Admin</small></span>
-        <button class="icon" aria-label={t('Sign out', 'Keluar')} data-tip={t('Sign out', 'Keluar')} disabled={busy} onclick={() => run(logout)}><Icon name="logout" /></button>
+        <button class="icon" aria-label={t('Sign out', 'Keluar')} data-tip={t('Sign out', 'Keluar')} disabled={busy && !uploading} onclick={() => uploading ? warnUpload() : run(logout)}><Icon name="logout" /></button>
       </div>
     </aside>
     <main aria-busy={busy}>
@@ -187,6 +220,7 @@
         {:else if page === 'rilis'}<Releases {tools} {busy} />
         {:else if page === 'server'}<Server {tools} {busy} />
         {:else if page === 'changelog-server'}<ServerChangelog />
+        {:else if page === 'update-server'}<ServerUpdate {tools} {busy} />
         {:else if page === 'akun'}<Accounts {tools} {busy} {emailEnabled} currentID={profile.account_id} />
         {:else if page === 'keamanan'}<Security {tools} {busy} />
         {:else}<Audit {tools} {busy} />{/if}

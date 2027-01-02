@@ -20,6 +20,7 @@ export type Tools = {
   upload: Upload
   /** Menjalankan pekerjaan, menampilkan galat, dan mengunci tombol selama berjalan. */
   run: (task: () => Promise<void>) => Promise<void>
+  runUpload: (task: () => Promise<void>) => Promise<void>
   notify: (message: string) => void
   /** Memuat data halaman sekarang, dan lagi saat tombol muat ulang ditekan. */
   refresh: (load: () => Promise<void>) => void

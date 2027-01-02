@@ -35,7 +35,7 @@ func versionParts(s string) (out [3]uint64, ok bool) {
 func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 	target := r.PathValue("target")
 	current, ok := versionParts(r.PathValue("version"))
-	if !ok || r.PathValue("arch") != "x86_64" || (target != "windows" && target != "linux") {
+	if !ok || r.PathValue("arch") != "x86_64" || (target != "windows" && target != "linux" && target != "linux-deb") {
 		fail(w, 400)
 		return
 	}

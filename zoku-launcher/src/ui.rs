@@ -639,8 +639,15 @@ impl Launcher {
     }
 
     fn dock(&self, cx: &mut Ui) -> Div {
-        let (name, action) =
+        let (mut name, mut action) =
             view::primary(self.busy, self.playing, self.ready, self.game.is_some());
+        if self.busy.is_none()
+            && self.ready
+            && matches!(&self.modpack_check, Load::Done(found) if found.newer.is_some())
+        {
+            name = t("UPDATE MODPACK", "UPDATE MODPACK");
+            action = Some(Action::Install);
+        }
         let done = self
             .busy
             .filter(|_| !self.playing)
@@ -684,11 +691,13 @@ impl Launcher {
                         .bg(rgba(0xff9a3d66)),
                 )
             })
-            .child(title(name, 24.).text_color(rgb(if quiet {
-                palette().text
-            } else {
-                palette().on_accent
-            })))
+            .child(
+                title(name, if name.len() > 12 { 17. } else { 24. }).text_color(rgb(if quiet {
+                    palette().text
+                } else {
+                    palette().on_accent
+                })),
+            )
             .when_some(action, |d, action| {
                 d.on_click(cx.listener(move |ui, _, w, cx| ui.act(action, w, cx)))
             });

@@ -50,6 +50,7 @@ jobs:
           bash -n ops/installer/tui.sh
           bash -n ops/installer/server-bootstrap.sh
           bash -n ops/installer/server-maintenance.sh
+          bash -n ops/installer/panel-update.sh
           bun install --frozen-lockfile
           bun run build
           mkdir -p ops/build/bin out
@@ -57,7 +58,7 @@ jobs:
           chmod +x install.sh
           tar -czf out/zoku-server-linux-amd64.tar.gz \
             install.sh \
-            ops/installer/{server-maintenance,tui}.sh \
+            ops/installer/{server-maintenance,panel-update,tui}.sh \
             ops/build/bin/{migrator,zoku,zokuservice,zokumanage} \
             ops/staging/{compose.yaml,postgres.yaml,lan.yaml,Caddyfile} \
             kazoku-website/dist zoku-panel/dist zoku-service/db/migrations \

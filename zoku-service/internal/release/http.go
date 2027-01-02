@@ -66,6 +66,8 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/public/changelogs/{id}", s.changelogs)
 	mux.HandleFunc("GET /api/v1/staff/operations", s.operations)
 	mux.HandleFunc("POST /api/v1/staff/operations", s.operations)
+	mux.HandleFunc("GET /api/v1/staff/server-update", s.panelUpdate)
+	mux.HandleFunc("POST /api/v1/staff/server-update", s.panelUpdate)
 	mux.HandleFunc("POST /api/v1/staff/storage/s3/test", s.testS3Bucket)
 	mux.HandleFunc("GET /api/v1/public/launcher-releases", s.list)
 	mux.HandleFunc("GET /api/v1/public/downloads/{id}", s.download)

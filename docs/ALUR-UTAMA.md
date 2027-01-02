@@ -23,6 +23,7 @@ Masuk sebagai admin. Halaman **Ringkasan** menampilkan apa yang masih perlu disi
 |---|---|
 | Pemain | daftar pemain server, siapa yang sedang bermain, dan ganti password |
 | Sambungan | alamat server, undangan Discord, pengumuman pemeliharaan |
+| Pembaruan server | melihat versi paket dan menjadwalkan update Panel dan API |
 | Modpack | mengunggah ZIP Minimal, Regular, atau High End beserta catatan perubahannya, dan kembali ke versi lama |
 | Launcher | mengunggah, menerbitkan, dan menarik installer |
 | Akun admin | mengundang pengelola dan mengatur perannya |
@@ -30,6 +31,25 @@ Masuk sebagai admin. Halaman **Ringkasan** menampilkan apa yang masih perlu disi
 | Catatan audit | siapa mengubah apa |
 
 Untuk modpack, pilih **Minimal** (hanya mod yang diperlukan, untuk RAM 8 GB atau kurang), **Regular** (ditambah mod opsional), atau **High End** (tampilan paling lengkap, untuk PC kuat), isi versi seperti `1.2.0`, tulis judul dan catatan perubahan, lalu unggah satu ZIP. Catatannya tampil di beranda dan popup pembaruan launcher. Semuanya harus bisa masuk server yang sama, jadi mod tambahan di Regular dan High End harus mod sisi pemain. Versi yang gagal boleh diunggah ulang.
+
+### Update server dari Panel
+
+Pasang paket server yang menyediakan `ops/installer/panel-update.sh` lewat updater terminal. Aktifkan penjadwal satu kali dari akun Linux yang sama dengan pemasang server. Skrip memakai `bash`, `curl`, dan `flock`. Gunakan direktori konfigurasi pemasangan yang sebenarnya, dengan `storage` bawaan di dalamnya.
+
+```sh
+config="${ZOKU_INSTALL_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/zoku-install}"
+active=$(cat "$config/install-root")
+install -m 700 "$active/ops/installer/panel-update.sh" "$config/panel-update.sh"
+ZOKU_INSTALL_CONFIG_DIR="$config" bash "$config/panel-update.sh"
+```
+
+Masukkan baris yang dicetak oleh perintah ini ke `crontab -e` milik akun pemasang. Pastikan layanan cron berjalan.
+
+```sh
+printf '* * * * * ZOKU_INSTALL_CONFIG_DIR="%s" bash "%s/panel-update.sh" >> "%s/panel-update.log" 2>&1\n' "$config" "$config" "$config"
+```
+
+Buka **Server → Pembaruan server** sebagai admin. Setelah masuk ulang, tombol **Perbarui Panel dan API** menjadwalkan versi yang ditampilkan. Host memeriksa permintaan pada jadwal berikutnya, menjalankan updater resmi dari GitHub, dan memulai ulang layanan. Untuk menonaktifkan fitur ini, hapus baris jadwalnya dari crontab.
 
 Contoh isi arsip:
 

@@ -29,7 +29,7 @@
   function create() {
     const selected = file, next = version.trim(), destination = s3Available ? storage : 'disk'
     if (!selected || !validFile || !isVersion(next) || used) return
-    void tools.run(async () => {
+    void tools.runUpload(async () => {
       // Unggahan yang pernah gagal dilanjutkan, bukan dibuat dua kali.
       const draft = releases.find(item => item.target === target && item.version === next && item.state === 'draft')
       const id = draft?.id ?? (await tools.api(staff + 'releases', 'POST', { target, version: next, notes: '' })).id

@@ -32,7 +32,7 @@
   function send() {
     const selected = file, next = version.trim(), kind = variant, destination = s3Available ? storage : 'disk'
     if (!selected || !ready) return
-    void tools.run(async () => {
+    void tools.runUpload(async () => {
       percent = 0
       try { await uploadPack(tools, kind, next, selected, { summary: summary.trim(), body: body.trim() }, value => percent = value, destination) }
       finally { percent = null }

@@ -54,9 +54,13 @@ fn installer(
 
 /// Installer yang lebih baru untuk komputer ini, bila ada.
 fn latest() -> Result<Option<(Installer, semver::Version, uuid::Uuid)>> {
-    let os = std::env::consts::OS;
+    let os = if managed_by_deb() {
+        "linux-deb"
+    } else {
+        std::env::consts::OS
+    };
     ensure!(
-        cfg!(target_arch = "x86_64") && matches!(os, "linux" | "windows"),
+        cfg!(target_arch = "x86_64") && matches!(os, "linux" | "windows" | "linux-deb"),
         t("This platform isn't supported", "Platform tidak didukung")
     );
     let current = env!("CARGO_PKG_VERSION");
@@ -89,12 +93,17 @@ pub fn download(
     stop: &AtomicBool,
     progress: impl Fn(String),
 ) -> Result<Option<PathBuf>> {
-    ensure!(!managed_by_deb(), deb_update_hint());
     let Some((item, version, id)) = latest()? else {
         return Ok(None);
     };
     crate::pack::directory(folder)?;
-    let ext = if cfg!(windows) { "exe" } else { "tar.gz" };
+    let ext = if managed_by_deb() {
+        "deb"
+    } else if cfg!(windows) {
+        "exe"
+    } else {
+        "tar.gz"
+    };
     let path = folder.join(format!("ZokuLauncher-{version}.{ext}"));
     // Sisa pembaruan sebelumnya tidak diperlukan lagi.
     for old in std::fs::read_dir(folder)?.flatten() {

@@ -40,7 +40,7 @@ impl Launcher {
                         .child(strong(status, 13.)),
                 ),
             )
-            .child(title("Kazoku Survival", 58.).line_height(relative(1.)))
+            .child(title("Kazoku Survival", 52.).line_height(relative(1.)))
             .when_some(self.maintenance.clone(), |d, text| {
                 d.child(label(text, 15., palette().accent_hover).max_w(px(460.)))
             })
@@ -53,7 +53,24 @@ impl Launcher {
                 ),
                 14.,
                 color(0xdccfdb, 0x463940),
-            ));
+            ))
+            .when(
+                matches!(&self.launcher_check, Load::Done(check) if check.newer.is_some())
+                    || matches!(&self.modpack_check, Load::Done(check) if check.newer.is_some())
+                        && self.ready,
+                |d| {
+                    d.child(
+                        row().child(
+                            button(
+                                "home-updates",
+                                t("View available updates", "Lihat pembaruan tersedia"),
+                                Tone::Plain,
+                            )
+                            .on_click(cx.listener(|ui, _, w, cx| ui.open(Popup::Update, w, cx))),
+                        ),
+                    )
+                },
+            );
         let mut news: Vec<Note> = notes_for(&self.notes, Some(self.variant))
             .into_iter()
             .take(2)

@@ -24,6 +24,7 @@ type Service struct {
 	accountMail       sendAccountMail
 	requireLoginEmail bool
 	curse             *curseForge
+	gamePing          gamePingCache
 }
 
 func Required(name string) string {

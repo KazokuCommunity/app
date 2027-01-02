@@ -138,6 +138,47 @@ impl Launcher {
                 ),
             );
         } else {
+            let available = match &self.extra_updates {
+                Load::Done((updates, failures)) => {
+                    page = page.child(
+                        label(
+                            if *failures == 0 {
+                                tr!(
+                                    "{} mod updates available",
+                                    "{} update mod tersedia",
+                                    updates.len()
+                                )
+                            } else {
+                                tr!(
+                                    "{} updates found. Could not check {failures} mods.",
+                                    "{} update ditemukan. {failures} mod gagal diperiksa.",
+                                    updates.len()
+                                )
+                            },
+                            13.,
+                            palette().muted,
+                        )
+                        .pb_2(),
+                    );
+                    updates.as_slice()
+                }
+                _ => &[],
+            };
+            page = page.child(
+                row()
+                    .pb_2()
+                    .child(if matches!(self.extra_updates, Load::Busy) {
+                        unavailable(t("Checking mods…", "Memeriksa mod…")).into_any_element()
+                    } else {
+                        button(
+                            "check-mod-updates",
+                            t("Check mod updates", "Cek update mod"),
+                            Tone::Plain,
+                        )
+                        .on_click(cx.listener(|ui, _, _, cx| ui.check_extra_updates(cx)))
+                        .into_any_element()
+                    }),
+            );
             let mut list = sheet();
             for (index, extra) in self.extras.iter().enumerate() {
                 let (project, gone, on) =
@@ -147,6 +188,28 @@ impl Launcher {
                         &extra.title,
                         format!("{} · {}", extra.source.name(), extra.file),
                         !on,
+                    )
+                    .when_some(
+                        available
+                            .iter()
+                            .find(|update| {
+                                update.installed.source == extra.source
+                                    && update.installed.project == extra.project
+                                    && update.installed.version == extra.version
+                            })
+                            .cloned(),
+                        |d, update| {
+                            let label = tr!("Update {}", "Update {}", update.release.name);
+                            d.child(if self.busy.is_some() {
+                                unavailable(label).into_any_element()
+                            } else {
+                                button(("extra-update", index), label, Tone::Primary)
+                                    .on_click(cx.listener(move |ui, _, _, cx| {
+                                        ui.update_extra(update.clone(), cx)
+                                    }))
+                                    .into_any_element()
+                            })
+                        },
                     )
                     .child(switch(("extra", index), on).on_click(cx.listener(
                         move |ui, _, _, cx| {

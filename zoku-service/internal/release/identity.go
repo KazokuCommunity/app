@@ -239,7 +239,11 @@ func (s *Service) auth(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Path {
 	case "/auth/session":
-		reply(w, 200, data{"authenticated": true, "csrf_token": p.CSRF, "email_enabled": s.accountMail != nil})
+		session := data{"authenticated": true, "csrf_token": p.CSRF, "email_enabled": s.accountMail != nil}
+		if app.panel {
+			session["profile"] = data{"account_id": p.ID, "display_name": p.Name, "roles": p.Roles}
+		}
+		reply(w, 200, session)
 	case "/auth/check-staff":
 		if !app.panel {
 			fail(w, 403)

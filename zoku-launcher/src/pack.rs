@@ -766,7 +766,15 @@ pub fn install(
     stop: &AtomicBool,
     progress: impl Fn(String),
 ) -> Result<String> {
-    install_profile(root, client, stop, progress, false, Variant::Regular, false)
+    install_profile(
+        root,
+        client,
+        stop,
+        progress,
+        false,
+        Variant::Regular,
+        InstallMode::Sync,
+    )
 }
 /// Modpack yang bisa diunduh sekarang.
 #[derive(Debug, PartialEq)]
@@ -808,6 +816,29 @@ pub fn active_release(client: &Client, wanted: Variant) -> Result<(Value, Varian
 pub fn version_label(version: &str, variant: Variant) -> String {
     format!("{version} ({})", variant.name())
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum InstallMode {
+    Sync,
+    Verify,
+    Play,
+}
+
+#[derive(Debug)]
+pub struct UpdateRequired(pub String);
+
+impl std::fmt::Display for UpdateRequired {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(&tr!(
+            "Download modpack {} before playing.",
+            "Unduh modpack {} sebelum bermain.",
+            self.0
+        ))
+    }
+}
+
+impl std::error::Error for UpdateRequired {}
+
 pub fn install_profile(
     root: &Path,
     client: &Client,
@@ -815,12 +846,22 @@ pub fn install_profile(
     progress: impl Fn(String),
     custom: bool,
     wanted: Variant,
-    thorough: bool,
+    mode: InstallMode,
 ) -> Result<String> {
+    let (active, variant) = active_release(client, wanted)?;
+    if mode == InstallMode::Play && !custom {
+        let version = active["pack_version"]
+            .as_str()
+            .context(t("There's no release yet", "Belum ada rilis"))?;
+        let recorded =
+            fs::read_to_string(profil::dir(root).join(crate::VERSION_LABEL)).unwrap_or_default();
+        if recorded.lines().next() != Some(version_label(version, variant).as_str()) {
+            return Err(UpdateRequired(version.to_owned()).into());
+        }
+    }
     let game = root.join("game");
     directory(&game)?;
     recover(root)?;
-    let (active, variant) = active_release(client, wanted)?;
     let id = active["release_id"]
         .as_str()
         .context(t("There's no release yet", "Belum ada rilis"))?;
@@ -832,7 +873,7 @@ pub fn install_profile(
     directory(&game.join("mods"))?;
     let extras = additional(root, custom, &m.files)?;
     let saved = Saved::load(root);
-    let stamps = if thorough {
+    let stamps = if mode == InstallMode::Verify {
         Stamps::default()
     } else {
         Stamps::load(root)

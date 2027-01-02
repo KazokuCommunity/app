@@ -10,12 +10,33 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 type gamePlayers struct {
 	Online int `json:"online"`
 	Max    int `json:"max"`
+}
+
+// The public website, launcher, and Panel share a short-lived ping result.
+// Keep the address in the key so Panel changes take effect on the next request.
+type gamePingCache struct {
+	mu      sync.Mutex
+	address string
+	checked time.Time
+	players *gamePlayers
+	online  bool
+}
+
+func (c *gamePingCache) status(address string) (*gamePlayers, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.address != address || time.Since(c.checked) >= 10*time.Second {
+		c.players, c.online = pingGame(address, 2*time.Second)
+		c.address, c.checked = address, time.Now()
+	}
+	return c.players, c.online
 }
 
 // Balasan status bisa memuat ikon server (base64), jadi batasnya longgar.
