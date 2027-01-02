@@ -20,7 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const zipPackLimit = 512 << 20
+const zipPackLimit = 1 << 30
 
 // zipChunkLimit membatasi satu bagian. Cloudflare menolak permintaan di atas 100 MB,
 // jadi ZIP dikirim Panel sepotong demi sepotong.
@@ -316,7 +316,11 @@ func (s *Service) prepareZipPack(ctx context.Context, id, version string, size i
 	if err = s.putReleaseObject(ctx, archive.Source, f, size, useS3); err != nil {
 		return nil, err
 	}
-	m := pack{2, id, version, "1.21.1", "21.1.268", 21, packMinLauncher(files), "kazoku", files, archive}
+	minLauncher := packMinLauncher(files)
+	if size > 512<<20 {
+		minLauncher = "0.4.3"
+	}
+	m := pack{2, id, version, "1.21.1", "21.1.268", 21, minLauncher, "kazoku", files, archive}
 	return json.Marshal(m)
 }
 

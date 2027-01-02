@@ -51,6 +51,7 @@ paths:
                     properties:
                       status: {enum: [online, offline, maintenance, unknown]}
                       maintenance_message: {type: string}
+                      join_address: {type: string, description: Alamat Minecraft yang diisi di Panel untuk langsung masuk. Kosong bila belum diisi.}
                       players:
                         description: Jumlah pemain dari server Minecraft; null bila tidak bisa ditanyakan
                         type: [object, 'null']
@@ -596,7 +597,7 @@ paths:
       security: [{cookie: [], csrf: []}, {bearer: []}]
       parameters:
         - {name: version, in: query, required: true, schema: {type: string}, description: Versi modpack x.y.z}
-        - {name: size, in: query, required: true, schema: {type: integer, minimum: 1, maximum: 536870912}, description: Ukuran ZIP dalam byte}
+        - {name: size, in: query, required: true, schema: {type: integer, minimum: 1, maximum: 1073741824}, description: Ukuran ZIP dalam byte}
         - {$ref: '#/components/parameters/Variant'}
         - {name: storage, in: query, schema: {type: string, enum: [disk, s3], default: disk}, description: Lokasi arsip setelah ZIP lolos pemeriksaan}
       requestBody:
@@ -613,7 +614,7 @@ paths:
       responses:
         '201': {description: 'data.id, received, state'}
         '409': {description: Versi sudah pernah diterbitkan atau sedang diproses}
-        '413': {description: ZIP kosong atau melebihi 512 MiB}
+        '413': {description: ZIP kosong atau melebihi 1 GiB}
         default: {$ref: '#/components/responses/Error'}
   /api/v1/staff/modpack-zips/uploads/{id}:
     put:

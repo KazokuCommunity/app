@@ -15,13 +15,13 @@ import (
 )
 
 func (s *Service) status(w http.ResponseWriter, r *http.Request) {
-	var msg, addr, invite string
-	if s.DB.QueryRow(r.Context(), "SELECT maintenance_message,game_status_addr,discord_invite FROM operations").Scan(&msg, &addr, &invite) != nil {
+	var msg, joinAddress, invite string
+	if s.DB.QueryRow(r.Context(), "SELECT maintenance_message,game_status_addr,discord_invite FROM operations").Scan(&msg, &joinAddress, &invite) != nil {
 		fail(w, 503)
 		return
 	}
 	// Isian Panel didahulukan; variabel lingkungan hanya cadangan.
-	addr = cmp.Or(addr, os.Getenv("GAME_STATUS_ADDR"))
+	addr := cmp.Or(joinAddress, os.Getenv("GAME_STATUS_ADDR"))
 	invite = cmp.Or(invite, discordInvite(os.Getenv("DISCORD_INVITE")))
 	state := "unknown"
 	var players *gamePlayers
@@ -39,6 +39,7 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 		"maintenance_message": msg,
 		"players":             players,
 		"discord_invite":      invite,
+		"join_address":        joinAddress,
 	}})
 }
 

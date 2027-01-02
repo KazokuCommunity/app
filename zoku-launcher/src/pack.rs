@@ -126,7 +126,7 @@ fn parse(id: &str, v: Value) -> Result<Pack> {
     if let Some(zip) = &m.archive {
         ensure!(
             zip.size_bytes > 0
-                && zip.size_bytes <= 512 << 20
+                && zip.size_bytes <= 1 << 30
                 && zip.sha256.len() == 64
                 && zip
                     .sha256
@@ -1388,6 +1388,20 @@ mod tests {
                 "size_bytes": 1, "sha256": hash.clone(), "source_id": format!("packs/{id}/{hash}")}],
         });
         assert_eq!(parse(id, manifest.clone())?.pack_version, "1.0.0");
+        let mut archive = manifest.clone();
+        archive["schema_version"] = json!(2);
+        archive["min_launcher"] = json!("0.4.3");
+        archive["archive"] = json!({
+            "size_bytes": 1u64 << 30,
+            "sha256": hash,
+            "source_id": format!("packs/{id}/{hash}")
+        });
+        assert_eq!(
+            parse(id, archive.clone())?.archive.unwrap().size_bytes,
+            1 << 30
+        );
+        archive["archive"]["size_bytes"] = json!((1u64 << 30) + 1);
+        assert!(parse(id, archive).is_err());
         let mut escaped = manifest;
         escaped["files"][0]["path"] = json!("mods/../core.jar");
         assert!(parse(id, escaped).is_err());

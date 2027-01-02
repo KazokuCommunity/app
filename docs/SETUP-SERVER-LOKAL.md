@@ -215,7 +215,7 @@ Di dashboard Cloudflare, buka Tunnel Anda, lalu tambahkan tiga **Public Hostname
 - Isian ini bisa dilihat lagi dari menu installer, **Lihat isian Cloudflare Tunnel**, dan diubah di zokuManage, halaman **Konfigurasi**.
 - Domain API tidak boleh diberi tantangan (Under Attack Mode, Bot Fight Mode, Managed Challenge). Launcher dan server Minecraft bukan browser, jadi tidak bisa melewatinya.
 - Bila cloudflared berjalan di Docker atau komputer lain, jawab **Tidak** pada pertanyaannya. Caddy lalu menerima koneksi dari jaringan, dan URL di atas memakai IP server.
-- Cloudflare menolak kiriman di atas 100 MB. Panel mengirim modpack per 24 MB, jadi ZIP sampai 512 MB tetap bisa diunggah. Installer launcher harus di bawah 100 MB.
+- Cloudflare menolak kiriman di atas 100 MB. Panel mengirim modpack per 24 MiB, jadi ZIP sampai 1 GiB tetap bisa diunggah. Installer launcher harus di bawah 100 MB.
 
 ### PostgreSQL sendiri
 

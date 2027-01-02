@@ -6,6 +6,20 @@ Setiap update dicatat di sini **sebelum** dirilis. Server dan launcher punya nom
 - Baris pertama adalah ringkasan, paling panjang 160 karakter. Di bawahnya daftar perubahan, paling panjang 3000 karakter. Batas ini mengikuti kolom catatan di ZokuPanel.
 - Catatan server terbit di repo publik, jadi jangan tulis rahasia, alamat pribadi, atau celah keamanan yang belum ditutup.
 
+## server-v0.4.8 - 2027-01-02
+
+Panel menerima unggahan ZIP modpack hingga 1 GB, dan API menyediakan alamat Minecraft yang diatur di Panel.
+
+- Unggahan modpack ke disk maupun S3 mendukung ZIP hingga 1 GiB. Paket di atas 512 MiB memerlukan ZokuLauncher 0.4.3 atau lebih baru.
+- Launcher dapat membaca alamat Minecraft dari pengaturan Sambungan di Panel.
+
+## launcher-v0.4.3 - 2027-01-02
+
+Alamat untuk langsung masuk Minecraft mengikuti pengaturan Panel.
+
+- Pengaturan profil menampilkan alamat dari Panel. Saat fitur langsung masuk aktif, Minecraft memakai alamat yang sama. Daftar server modpack tetap menjadi cadangan.
+- Launcher dapat memasang ZIP modpack hingga 1 GiB.
+
 ## server-v0.4.7 - 2027-01-01
 
 Panel menampilkan catatan rilis server, dan website menampilkan catatan rilis ZokuLauncher.

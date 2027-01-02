@@ -156,6 +156,7 @@ struct Launcher {
     maintenance: Option<String>,
     players: Option<(u32, u32)>,
     discord: Option<String>,
+    join_address: Option<String>,
     notes: Vec<check::Note>,
 
     prefs: Prefs,
@@ -279,6 +280,7 @@ impl Launcher {
             maintenance: None,
             players: None,
             discord: None,
+            join_address: None,
             notes: Vec::new(),
             prefs_path,
             memory,
@@ -648,6 +650,7 @@ impl Launcher {
             window: profile.window,
             fullscreen: profile.fullscreen,
             join: profile.join,
+            join_address: self.join_address.clone(),
         })
     }
     fn act(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
@@ -897,6 +900,7 @@ impl Launcher {
                         ui.maintenance = server.message;
                         ui.players = server.players;
                         ui.discord = server.discord;
+                        ui.join_address = server.join_address;
                     }
                     // Gangguan sesaat tidak menyembunyikan tombol Discord.
                     Err(_) => {

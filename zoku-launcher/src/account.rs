@@ -904,6 +904,7 @@ pub struct ServerStatus {
     pub message: Option<String>,
     pub players: Option<(u32, u32)>,
     pub discord: Option<String>,
+    pub join_address: Option<String>,
 }
 
 /// Tautan ini dibuka di komputer pemain, jadi hanya undangan Discord yang diterima.
@@ -944,6 +945,10 @@ fn parse_status(result: &Value) -> ServerStatus {
             .map(str::to_owned),
         players: count("online").zip(count("max")),
         discord: data["discord_invite"].as_str().and_then(discord_link),
+        join_address: data["join_address"]
+            .as_str()
+            .and_then(crate::minecraft::safe_server_address)
+            .map(str::to_owned),
     }
 }
 
@@ -965,12 +970,14 @@ mod status_tests {
         let status = parse_status(&json!({"data": {
             "status": "online", "maintenance_message": "",
             "players": {"online": 12, "max": 50},
-            "discord_invite": "https://discord.gg/abc123"
+            "discord_invite": "https://discord.gg/abc123",
+            "join_address": "zokuy.net:25565"
         }}));
         assert_eq!(status.state, "Online");
         assert_eq!(status.message, None);
         assert_eq!(status.players, Some((12, 50)));
         assert_eq!(status.discord.as_deref(), Some("https://discord.gg/abc123"));
+        assert_eq!(status.join_address.as_deref(), Some("zokuy.net:25565"));
 
         // Service lama tidak mengirim pemain maupun undangan.
         let old = parse_status(
@@ -979,6 +986,11 @@ mod status_tests {
         assert_eq!(old.state, "Offline");
         assert_eq!(old.message.as_deref(), Some("Perbaikan"));
         assert_eq!((old.players, old.discord), (None, None));
+        assert_eq!(old.join_address, None);
+        assert_eq!(
+            parse_status(&json!({"data": {"join_address": "--demo"}})).join_address,
+            None
+        );
         assert_eq!(parse_status(&json!({})).state, "Tidak tersedia");
     }
 

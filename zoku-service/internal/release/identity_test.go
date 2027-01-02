@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -37,8 +38,10 @@ func TestIdentity(t *testing.T) {
 	exec := func(query string, args ...any) { t.Helper(); _, e := db.Exec(ctx, query, args...); must(e) }
 	exec("CREATE SCHEMA " + schema)
 	defer exec("DROP SCHEMA " + schema + " CASCADE")
-	for _, f := range []string{"001_foundation", "002_identity", "003_game", "004_community", "005_native_accounts", "006_account_email", "007_account_management", "008_zip_pack_uploads", "009_account_login_email", "010_drop_signatures", "011_launcher_settings", "012_pack_variants", "013_game_players", "014_chunked_pack_uploads", "015_highend_packs", "016_pack_notes", "017_passkeys", "018_zip_storage", "019_s3_upload_setting", "020_deb_launcher_target"} {
-		sql, e := os.ReadFile("../../db/migrations/" + f + ".sql")
+	migrations, e := filepath.Glob("../../db/migrations/*.sql")
+	must(e)
+	for _, f := range migrations {
+		sql, e := os.ReadFile(f)
 		must(e)
 		exec(strings.Split(string(sql), "-- +goose Down")[0])
 	}
@@ -252,7 +255,7 @@ func TestIdentity(t *testing.T) {
 	call(admin, "POST", staff+"operations", `{"action":"grant","id":"`+playerID+`","plan":"monthly","reason":"uji"}`, etag(1), 403)
 
 	// Alamat server Minecraft dan undangan Discord diisi dari Panel.
-	t.Setenv("GAME_STATUS_ADDR", "")
+	t.Setenv("GAME_STATUS_ADDR", "127.0.0.1:2")
 	t.Setenv("DISCORD_INVITE", "https://discord.gg/cadangan")
 	publicStatus := func() string {
 		return call(session{origin: web}, "GET", "/api/v1/public/servers/kazoku", "", "", 200).Body.String()
@@ -261,14 +264,15 @@ func TestIdentity(t *testing.T) {
 		body, _ := json.Marshal(map[string]string{"action": "connections", "address": address, "discord": invite, "reason": "uji"})
 		call(admin, "POST", staff+"operations", string(body), etag(revision), want)
 	}
-	if got := publicStatus(); !strings.Contains(got, "discord.gg/cadangan") || !strings.Contains(got, `"status":"unknown"`) {
+	if got := publicStatus(); !strings.Contains(got, "discord.gg/cadangan") || !strings.Contains(got, `"join_address":""`) || strings.Contains(got, "127.0.0.1:2") {
 		t.Fatal("tanpa isian Panel harus memakai variabel lingkungan: " + got)
 	}
+	t.Setenv("GAME_STATUS_ADDR", "")
 	connections("mc.example.test", "https://jahat.example/x", 1, 422)
 	connections("bukan alamat", "", 1, 422)
 	connections("mc.example.test:99999", "", 1, 422)
 	connections("127.0.0.1:1", "https://discord.gg/panel", 1, 204)
-	if got := publicStatus(); !strings.Contains(got, "discord.gg/panel") || !strings.Contains(got, `"status":"offline"`) {
+	if got := publicStatus(); !strings.Contains(got, "discord.gg/panel") || !strings.Contains(got, `"status":"offline"`) || !strings.Contains(got, `"join_address":"127.0.0.1:1"`) {
 		t.Fatal("isian Panel harus langsung berlaku: " + got)
 	}
 	saved := call(admin, "GET", staff+"operations", "", "", 200).Body.String()

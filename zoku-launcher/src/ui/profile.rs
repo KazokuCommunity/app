@@ -306,7 +306,9 @@ impl Launcher {
     fn window_tab(&self, cx: &mut Ui) -> Div {
         let profile = self.profile();
         let (full, join) = (profile.fullscreen, profile.join);
-        let server = official_root().and_then(|root| minecraft::first_server(&root.join("game")));
+        let server = self.join_address.clone().or_else(|| {
+            official_root().and_then(|root| minecraft::join_target(None, &root.join("game")))
+        });
         let about = match &server {
             Some(address) => tr!(
                 "Join {address} once the game opens.",

@@ -47,7 +47,7 @@ kazoku-1.2.0.zip
 
 Isi ZIP sama seperti isi folder game. Berkas dan folder apa pun boleh ikut, termasuk folder di dalam `mods/`. Syaratnya `mods/` ada langsung di akar ZIP dan berisi setidaknya satu JAR. NeoForge hanya memuat JAR yang langsung ada di `mods/`, bukan yang ada di dalam subfoldernya.
 
-Panel masih menolak ZIP yang tidak bisa dipasang: nama yang keluar dari folder game (`../`), nama yang tidak sah di Windows (misalnya `CON` atau memakai `?`), dua berkas dengan nama sama, dan ZIP yang rusak. Pesannya menyebut berkas penyebabnya. Gunakan ZIP standar dengan entri tersimpan atau Deflate. Batasnya 512 MiB per unggahan, 4 GiB setelah diekstrak, dan 10.000 berkas.
+Panel masih menolak ZIP yang tidak bisa dipasang: nama yang keluar dari folder game (`../`), nama yang tidak sah di Windows (misalnya `CON` atau memakai `?`), dua berkas dengan nama sama, dan ZIP yang rusak. Pesannya menyebut berkas penyebabnya. Gunakan ZIP standar dengan entri tersimpan atau Deflate. Batasnya 1 GiB per unggahan, 4 GiB setelah diekstrak, dan 10.000 berkas. Paket di atas 512 MiB memerlukan ZokuLauncher 0.4.3 atau lebih baru.
 
 Cara launcher memasang isinya:
 

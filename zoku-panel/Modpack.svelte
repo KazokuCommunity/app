@@ -9,7 +9,7 @@
   let { tools, busy }: { tools: Tools; busy: boolean } = $props()
 
   type Upload = { variant: string; version: string; state: 'uploading' | 'pending' | 'ready' | 'failed'; detail: string }
-  const limit = 512 * 1024 * 1024
+  const limit = 1024 ** 3
   const about: Record<string, string> = { minimal: t('8 GB of RAM or less', 'RAM 8 GB atau kurang'), regular: t('Adds optional mods', 'Ditambah mod opsional'), highend: t('For powerful PCs', 'Untuk PC yang kuat') }
   let active = $state<Record<string, string>>({}), uploads = $state<Upload[]>([]), releases = $state<Release[]>([])
   let variant = $state('regular'), version = $state(''), file = $state<File>(), percent = $state<number | null>(null)
@@ -81,7 +81,7 @@
           <button type="button" class="chip" onclick={() => version = bump(active[variant], 1)}>{bump(active[variant], 1)} {t('new mods', 'mod baru')}</button>
           <button type="button" class="chip" onclick={() => version = bump(active[variant], 0)}>{bump(active[variant], 0)} {t('major change', 'perubahan besar')}</button></p>
       {/if}
-      <FileDrop label={t('Modpack contents', 'Isi modpack')} bind:file accept=".zip" {limit} {percent} hint={t('ZIP, up to 512 MB', 'ZIP, paling besar 512 MB')} />
+      <FileDrop label={t('Modpack contents', 'Isi modpack')} bind:file accept=".zip" {limit} {percent} hint={t('ZIP, up to 1 GB', 'ZIP, paling besar 1 GB')} />
       {#if s3Available}<Choice label={t('Storage', 'Penyimpanan')} bind:value={storage} options={storageOptions} />{/if}
       <Field label={t('Headline', 'Judul perubahan')} bind:value={summary} max={160} placeholder={t('New biomes and bamboo forest fixes', 'Bioma baru dan perbaikan hutan bambu')} hint={t("Shown on the launcher's home page.", 'Tampil di beranda launcher.')} />
       <Field label={t('Changelog', 'Catatan perubahan')} bind:value={body} max={3000} lines={6} placeholder={t('- Mods added\n- What was fixed', '- Mod yang ditambah\n- Yang diperbaiki')} hint={t('One change per line, starting with -.', 'Satu perubahan per baris, diawali tanda -.')} />

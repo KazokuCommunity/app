@@ -18,7 +18,7 @@
       "additionalProperties": false,
       "required": ["size_bytes", "sha256", "source_id"],
       "properties": {
-        "size_bytes": {"type":"integer","minimum":1,"maximum":536870912},
+        "size_bytes": {"type":"integer","minimum":1,"maximum":1073741824},
         "sha256": {"type":"string","pattern":"^[a-f0-9]{64}$"},
         "source_id": {"$ref":"#/$defs/text"}
       }

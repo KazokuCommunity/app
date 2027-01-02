@@ -103,6 +103,7 @@ func exerciseZipPublication(t *testing.T, s *Service, panel, session, csrf strin
 	}
 	part("POST", "?version=3.0.0&size=0", notes, 413)
 	part("POST", fmt.Sprintf("?version=3.0.0&size=%d", zipPackLimit+1), notes, 413)
+	part("POST", "?version=3.0.1&size=1073741824", notes, 201)
 	part("POST", "?version=3.0.0&size=10", nil, 400)
 	part("POST", "?version=3.0.0&size=10", []byte(`{"summary":" ","body":"isi"}`), 422)
 	part("POST", "?version=3.0.0&size=10", []byte(`{"summary":"a","body":"`+strings.Repeat("b", 3001)+`"}`), 422)

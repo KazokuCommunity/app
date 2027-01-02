@@ -232,6 +232,7 @@ pub struct Launch {
     pub window: Option<(u16, u16)>,
     pub fullscreen: bool,
     pub join: bool,
+    pub join_address: Option<String>,
 }
 impl Launch {
     /// Argumen Minecraft untuk jendela dan server tujuan.
@@ -251,20 +252,32 @@ impl Launch {
     }
 }
 
+/// Alamat Panel diprioritaskan; modpack lama masih dapat memakai daftar lokal.
+pub fn join_target(address: Option<&str>, game: &Path) -> Option<String> {
+    address
+        .and_then(safe_server_address)
+        .map(str::to_owned)
+        .or_else(|| first_server(game))
+}
+
 /// Alamat server pertama di servers.dat, yang dibawa modpack.
-pub fn first_server(game: &Path) -> Option<String> {
+fn first_server(game: &Path) -> Option<String> {
     // NBT tanpa kompresi: TAG_String (8), panjang nama 2, "ip", lalu panjang isi.
     const MARK: &[u8] = b"\x08\x00\x02ip";
     let bytes = fs::read(game.join("servers.dat")).ok()?;
     let at = bytes.windows(MARK.len()).position(|part| part == MARK)? + MARK.len();
     let length = usize::from(u16::from_be_bytes([*bytes.get(at)?, *bytes.get(at + 1)?]));
     let ip = std::str::from_utf8(bytes.get(at + 2..at + 2 + length)?).ok()?;
+    safe_server_address(ip).map(str::to_owned)
+}
+
+pub(crate) fn safe_server_address(ip: &str) -> Option<&str> {
     let safe = !ip.is_empty()
         && ip.len() <= 253
         && ip
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b));
-    (safe && !ip.starts_with('-')).then(|| ip.to_owned())
+    (safe && !ip.starts_with('-')).then_some(ip)
 }
 
 /// Menjalankan game sampai selesai. `quit` menghentikannya, `started` dipanggil
@@ -418,7 +431,10 @@ pub fn play(
     .chain(args(&loader, "game"))
     .map(|arg| (arg, true));
     let own = launch
-        .game_args(first_server(&game))
+        .game_args(match launch.join {
+            true => join_target(launch.join_address.as_deref(), &game),
+            false => None,
+        })
         .into_iter()
         .map(|arg| (arg, false));
     for (mut arg, template) in jvm.chain(extra).chain(rest).chain(own) {
@@ -509,6 +525,13 @@ fn jendela_dan_server_mengikuti_profil() -> Result<()> {
         launch.game_args(server.clone()).join(" "),
         "--width 1280 --height 720 --quickPlayMultiplayer main.zokuy.my.id"
     );
+    assert_eq!(
+        launch
+            .game_args(join_target(Some("zokuy.net:25565"), game.path()))
+            .join(" "),
+        "--width 1280 --height 720 --quickPlayMultiplayer zokuy.net:25565"
+    );
+    assert_eq!(join_target(None, game.path()), server);
     launch.fullscreen = true;
     launch.join = false;
     assert_eq!(launch.game_args(server), ["--fullscreen"]);
